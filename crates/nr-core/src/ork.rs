@@ -6,11 +6,12 @@
 //! bottom, absolute), and reads stored simulation data.
 
 use crate::design::{
-    Component, Design, DesignMaterial, FinShape, FlightBranch, FlightEvent, Geometry, ShroudLines,
-    Simulation, Stage,
+    Component, ConfigEvent, Design, DesignMaterial, EventSpec, FinShape, FlightBranch, FlightEvent,
+    Geometry, MotorMount, MountedMotor, ShroudLines, Simulation, Stage,
 };
 use crate::shapes;
 use roxmltree::{Document, Node};
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 use thiserror::Error;
@@ -66,7 +67,125 @@ pub fn read_file(path: &Path) -> Result<Design, OrkError> {
 /// Read a design from the bytes of a `.ork` file.
 pub fn read_bytes(bytes: &[u8]) -> Result<Design, OrkError> {
     let xml = extract_xml(bytes)?;
-    parse_xml(&xml)
+    let mut design = parse_xml(&xml)?;
+    if bytes.starts_with(b"PK") {
+        for (name, text) in thrust_curves(bytes) {
+            let stem = name
+                .rsplit('/')
+                .next()
+                .unwrap_or(&name)
+                .rsplit_once('.')
+                .map_or(name.as_str(), |(a, _)| a)
+                .to_string();
+            let parsed = if name.to_ascii_lowercase().ends_with(".eng") {
+                crate::motor::parse_eng(&text)
+            } else {
+                crate::motor::parse_rse(&text)
+            };
+            match parsed {
+                Ok(mut m) if !m.is_empty() => {
+                    design.motor_data.insert(stem, m.remove(0));
+                }
+                Ok(_) => {}
+                Err(e) => design.warnings.push(format!("motor file {name}: {e}")),
+            }
+        }
+    }
+    Ok(design)
+}
+
+/// Thrust-curve files stored next to the design in a zipped `.ork`.
+fn thrust_curves(bytes: &[u8]) -> Vec<(String, String)> {
+    let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for i in 0..zip.len() {
+        let Ok(mut f) = zip.by_index(i) else { continue };
+        let name = f.name().to_string();
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".rse") || lower.ends_with(".eng") {
+            let mut s = String::new();
+            if f.read_to_string(&mut s).is_ok() {
+                out.push((name, s));
+            }
+        }
+    }
+    out
+}
+
+/// An event setting such as `<deployevent>`/`<deployaltitude>`/`<deploydelay>`
+/// with its per-configuration overrides in `<{per}>` elements.
+fn config_event(n: Node, prefix: &str, per: &str) -> Option<ConfigEvent> {
+    let spec = |m: Node| {
+        text(m, &format!("{prefix}event")).map(|e| EventSpec {
+            event: e.to_ascii_lowercase(),
+            altitude: num(m, &format!("{prefix}altitude")).unwrap_or(0.0),
+            delay: num(m, &format!("{prefix}delay")).unwrap_or(0.0),
+        })
+    };
+    let default = spec(n)?;
+    let per_config = n
+        .children()
+        .filter(|c| c.has_tag_name(per))
+        .filter_map(|c| Some((c.attribute("configid")?.to_string(), spec(c)?)))
+        .collect();
+    Some(ConfigEvent {
+        default,
+        per_config,
+    })
+}
+
+/// Motors in a `<motormount>`.
+fn motor_mount(m: Node, component: usize, cluster: Option<&str>) -> MotorMount {
+    let ign = |n: Node| EventSpec {
+        event: text(n, "ignitionevent")
+            .unwrap_or("automatic")
+            .to_ascii_lowercase(),
+        altitude: 0.0,
+        delay: num(n, "ignitiondelay").unwrap_or(0.0),
+    };
+    let overrides: BTreeMap<String, EventSpec> = m
+        .children()
+        .filter(|c| c.has_tag_name("ignitionconfiguration"))
+        .filter_map(|c| Some((c.attribute("configid")?.to_string(), ign(c))))
+        .collect();
+    let motors = m
+        .children()
+        .filter(|c| c.has_tag_name("motor"))
+        .filter_map(|c| {
+            let id = c.attribute("configid")?.to_string();
+            let delay = text(c, "delay").and_then(|d| d.parse::<f64>().ok());
+            Some((
+                id.clone(),
+                MountedMotor {
+                    digest: text(c, "digest").map(str::to_string),
+                    manufacturer: text(c, "manufacturer").unwrap_or("").into(),
+                    designation: text(c, "designation").unwrap_or("").into(),
+                    diameter: num(c, "diameter").unwrap_or(0.0),
+                    length: num(c, "length").unwrap_or(0.0),
+                    delay,
+                    ignition: overrides.get(&id).cloned(),
+                },
+            ))
+        })
+        .collect();
+    let count = match cluster.unwrap_or("single") {
+        "single" => 1,
+        "double" => 2,
+        c => c
+            .split('-')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1),
+    };
+    MotorMount {
+        component,
+        overhang: num(m, "overhang").unwrap_or(0.0),
+        count,
+        ignition: ign(m),
+        motors,
+    }
 }
 
 fn extract_xml(bytes: &[u8]) -> Result<String, OrkError> {
@@ -436,6 +555,7 @@ impl Builder {
                     name,
                     x,
                     length: len,
+                    separation: config_event(c, "separation", "separationconfiguration"),
                 });
                 let s = self.design.stages.len() - 1;
                 self.add_children(c, None, s, x, len);
@@ -475,8 +595,13 @@ impl Builder {
                 finish: text(c, "finish").map(str::to_string),
                 cd_override: num(c, "overridecd"),
                 cd_override_children: text(c, "overridesubcomponentscd") == Some("true"),
+                deployment: config_event(c, "deploy", "deploymentconfiguration"),
             });
             let idx = self.design.components.len() - 1;
+            if let Some(m) = child(c, "motormount") {
+                let mount = motor_mount(m, idx, text(c, "clusterconfiguration"));
+                self.design.motor_mounts.push(mount);
+            }
             self.add_children(c, Some(idx), stage, x, len);
         }
     }
@@ -737,8 +862,21 @@ fn parse_simulation(n: Node) -> Simulation {
     };
     if let Some(c) = child(n, "conditions") {
         for e in c.children().filter(|e| e.is_element()) {
-            if let Some(v) = e.text().and_then(|t| t.trim().parse::<f64>().ok()) {
-                sim.conditions.insert(e.tag_name().name().to_string(), v);
+            let key = e.tag_name().name().to_string();
+            match e.text().map(str::trim) {
+                Some(t) => match t.parse::<f64>() {
+                    Ok(v) => {
+                        sim.conditions.insert(key, v);
+                    }
+                    Err(_) => {
+                        sim.condition_text.insert(key, t.to_string());
+                    }
+                },
+                None => {
+                    if let Some(m) = e.attribute("model") {
+                        sim.condition_text.insert(key, m.to_string());
+                    }
+                }
             }
         }
     }
@@ -823,6 +961,17 @@ pub fn parse_xml(xml: &str) -> Result<Design, OrkError> {
         },
         auto_inner: Vec::new(),
     };
+    for mc in rocket
+        .children()
+        .filter(|c| c.has_tag_name("motorconfiguration"))
+    {
+        if let Some(id) = mc.attribute("configid") {
+            b.design.configs.push(id.to_string());
+            if mc.attribute("default") == Some("true") {
+                b.design.default_config = Some(id.to_string());
+            }
+        }
+    }
     b.add_children(rocket, None, 0, 0.0, assembly_length(rocket));
     b.resolve_auto_inner();
     if b.design.stages.is_empty() {

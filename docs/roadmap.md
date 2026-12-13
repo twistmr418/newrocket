@@ -49,7 +49,7 @@ Durations assume about two developers working half-time.
 - [x] Normal force and centre of pressure per part (Barrowman, as OpenRocket 23.09 computes it): nose, transitions and body lift, trapezoid, elliptical and freeform fins with fin–fin and body–fin interference, tube fins (Ribner ring airfoil), pods and side boosters, tail cones, and the wind's roll direction for one- and two-fin sets. Matches OpenRocket 23.09 within 0.2 % on C_Nα and 1 mm on CP over 17 example flights (`validation/openrocket/or2309`)
 - [ ] Fin–body interference from NACA Report 1307 (Pitts, Nielsen and Kaattari), which OpenRocket 26 adopted; its stored C_Nα runs about 20 % above classic Barrowman
 - [x] Zero-lift drag as OpenRocket 23.09 computes it: turbulent skin friction with roughness limit and compressibility, nose pressure drag from free-flight data (NASA TR R-100) for every nose shape, boat tails, steps, fin leading and trailing edges, launch lugs (pipe flow), rail buttons (boundary layer), tube fins, base drag, designer overrides, and the axial-drag rise at angle of attack. Friction, pressure, base and total drag each match OpenRocket 23.09 within 1 % on every example flight, up to Mach 1.15
-- [ ] Motor thrust curves (.eng / .rse) and variable mass
+- [x] Motor thrust curves (RockSim `.rse`, RASP `.eng`) with mass and centre of mass over time, read from the `.ork` archive; motor mounts, clusters, pods, per-configuration motors, ignition, separation and deployment events. Thrust and loaded motor mass match OpenRocket 23.09 within 1 % on 35 example flights
 - [ ] 6-DOF integrator with recovery and staging events
 - [ ] Apogee within 2 % of OpenRocket on 20 reference designs
 - [ ] `nr check` simulates designs that have no stored flight
