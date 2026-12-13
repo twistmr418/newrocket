@@ -166,7 +166,10 @@ pub enum Geometry {
         thickness: f64,
     },
     /// Body tube, inner tube, coupler, launch lug.
-    Tube { outer_radius: f64, thickness: f64 },
+    Tube {
+        outer_radius: f64,
+        thickness: f64,
+    },
     FinSet {
         count: u32,
         shape: FinShape,
@@ -175,6 +178,8 @@ pub enum Geometry {
         cant: f64,
         /// Roll position of the first fin around the body, radians.
         roll: f64,
+        /// Edge profile: `square`, `rounded` or `airfoil`.
+        cross_section: String,
         fillet_radius: f64,
         fillet_material: Option<DesignMaterial>,
     },
@@ -197,8 +202,17 @@ pub enum Geometry {
         lines: Option<ShroudLines>,
     },
     /// Shock cord: length, m. Its line material is the part's material.
-    ShockCord { length: f64 },
+    ShockCord {
+        length: f64,
+    },
     /// Mass components, shock cords, rail buttons, assemblies.
+    /// Rail button: diameters and heights, m.
+    RailButton {
+        outer_diameter: f64,
+        inner_diameter: f64,
+        height: f64,
+        inner_height: f64,
+    },
     Other,
 }
 
@@ -270,6 +284,12 @@ pub struct Component {
     /// spacing between instances, m.
     pub instances: u32,
     pub instance_separation: f64,
+    /// OpenRocket surface finish (`normal`, `smooth`, ...), when given.
+    pub finish: Option<String>,
+    /// Drag coefficient set by the designer in place of the computed one,
+    /// and whether it also stands for the parts inside.
+    pub cd_override: Option<f64>,
+    pub cd_override_children: bool,
 }
 
 impl Component {

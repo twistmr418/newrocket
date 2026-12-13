@@ -493,6 +493,11 @@ fn print_design(d: &Design) {
                 inner_radius,
             } => format!("Ø{}/{}", mm(2.0 * outer_radius), mm(2.0 * inner_radius)),
             Geometry::ShockCord { length } => format!("{length:.2} m"),
+            Geometry::RailButton {
+                outer_diameter,
+                height,
+                ..
+            } => format!("Ø{} h{}", mm(*outer_diameter), mm(*height)),
             Geometry::Other => String::new(),
         };
         let indent = {
