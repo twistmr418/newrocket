@@ -72,3 +72,5 @@ CalculiX (`ccx`, GPL) is the solver: free, validated, and installable on every p
   - [x] FE stress maps in the 3D viewer (share of allowable ÷ FS per element)
   - [x] Thin-walled noses (load as surface pressure; checked against a cone under external pressure within 8 %, and FE shows the hoop stress the closed form misses, up to √3× its stress) and transitions (end loads). Material properties are taken at each part's peak temperature. Couplers, solid noses and tail cones are not modelled; thermal stresses come with 2D/3D conduction
 - [ ] 2D/3D heat conduction where 1D through-thickness is too coarse (fin roots, leading edges, nose tips)
+  - [x] Fins (`--fin-conduction`): one 3D finite-volume body per fin, cells clustered at the leading edge; checked against the semi-infinite solid under edge flux (within 3 %) and the 1D wall under face heating (within 1 K). On the supersonic example the faces agree with 1D within 3 K away from the edge, the leading edge heats through to 68 °C mid-plane where the 1D wall shows 36 °C, and the root bond line is reported
+  - [ ] Nose tips (axisymmetric), and thermal stress in the FE models
