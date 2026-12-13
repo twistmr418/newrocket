@@ -1,0 +1,88 @@
+# Desktop app installers for Windows, macOS (Apple silicon and Intel) and
+# Linux. A tag like v0.2.0 builds them all and attaches them to a draft
+# GitHub release to check and publish by hand. Run it from the Actions tab
+# (workflow_dispatch) to build the installers as downloadable artifacts
+# without a release.
+#
+# Installers are not code-signed yet: Windows SmartScreen and macOS
+# Gatekeeper will warn on first launch until signing keys are set up.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  installers:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target aarch64-apple-darwin
+            name: macos-arm64
+          - platform: macos-latest
+            args: --target x86_64-apple-darwin
+            name: macos-x64
+          - platform: ubuntu-22.04
+            args: ""
+            name: linux-x64
+          - platform: windows-latest
+            args: ""
+            name: windows-x64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - name: Linux packages
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+      - name: Front-end packages
+        run: npm ci
+        working-directory: app
+      - uses: tauri-apps/tauri-action@v1
+        id: build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          args: ${{ matrix.args }}
+          # Only a tag makes a (draft) release; a manual run just builds.
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('newrocket {0}', github.ref_name) || '' }}
+          releaseBody: |
+            Desktop installers for this version. Not code-signed yet, so
+            Windows and macOS warn on first launch. FE stress checks need
+            CalculiX (`ccx`) installed separately; everything else is built in.
+          releaseDraft: true
+      - name: Keep the installers (manual runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: newrocket-${{ matrix.name }}
+          # The workspace's target/ is at the repository root.
+          path: |
+            target/**/bundle/**/*.dmg
+            target/**/bundle/**/*.app.tar.gz
+            target/**/bundle/**/*.msi
+            target/**/bundle/**/*-setup.exe
+            target/**/bundle/**/*.deb
+            target/**/bundle/**/*.rpm
+            target/**/bundle/**/*.AppImage
+          if-no-files-found: error
