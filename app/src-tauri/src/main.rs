@@ -41,6 +41,16 @@ struct Session {
     undo: Vec<OrkFile>,
     redo: Vec<OrkFile>,
     dirty: bool,
+    /// Flights the user imported from CSV, kept across edits.
+    imported: Vec<nr_core::design::Simulation>,
+}
+
+impl Session {
+    /// Puts a freshly read design in place, with the imported flights.
+    fn set_design(&mut self, mut d: Design) {
+        d.simulations.extend(self.imported.iter().cloned());
+        self.design = d;
+    }
 }
 
 struct AppState {
@@ -241,8 +251,65 @@ fn edit(
         let old = std::mem::replace(cur_mut(s)?, next);
         s.undo.push(old);
         s.redo.clear();
-        s.design = design;
+        s.set_design(design);
         s.dirty = true;
+        Ok(workspace(s, m))
+    })
+}
+
+/// Adds a flight exported as CSV (OpenRocket's export, with the "#" header
+/// comments) as a flight to check along. Returns the workspace; the new
+/// flight is the last in its list.
+/// A flight exported as CSV (OpenRocket's export, with its "#" header
+/// comments), as a simulation of `design` named after the file.
+fn imported_flight(design: &Design, p: &Path) -> Result<nr_core::design::Simulation, String> {
+    let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut branch =
+        nr_core::flightcsv::parse(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    if branch.name.is_empty() {
+        branch.name = "Sustainer".into();
+    }
+    let col_max = |n: &str| {
+        branch
+            .column(n)
+            .map(|c| {
+                c.iter()
+                    .cloned()
+                    .filter(|v| v.is_finite())
+                    .fold(f64::NAN, f64::max)
+            })
+            .filter(|v| v.is_finite())
+    };
+    let mut summary = std::collections::BTreeMap::new();
+    for (key, col) in [
+        ("maxaltitude", "altitude"),
+        ("maxmach", "mach_number"),
+        ("maxvelocity", "velocity_total"),
+    ] {
+        if let Some(v) = col_max(col) {
+            summary.insert(key.to_string(), v);
+        }
+    }
+    Ok(nr_core::design::Simulation {
+        name: format!(
+            "Imported: {}",
+            p.file_stem().unwrap_or_default().to_string_lossy()
+        ),
+        motor_config: design.default_config.clone(),
+        summary,
+        branches: vec![branch],
+        ..Default::default()
+    })
+}
+
+/// Adds a flight from CSV as one more flight to check along (the last in
+/// the workspace's list), kept across edits.
+#[tauri::command]
+fn import_flight_csv(path: String, state: St) -> Result<Workspace, String> {
+    with_session(&state, |s, m| {
+        let sim = imported_flight(&s.design, Path::new(&path))?;
+        s.imported.push(sim.clone());
+        s.design.simulations.push(sim);
         Ok(workspace(s, m))
     })
 }
@@ -265,6 +332,7 @@ fn open_design(path: String, state: St) -> Result<Workspace, String> {
         undo: Vec::new(),
         redo: Vec::new(),
         dirty: false,
+        imported: Vec::new(),
     };
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
@@ -301,7 +369,7 @@ fn set_part_material(id: String, library_id: String, state: St) -> Result<Worksp
 fn undo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let prev = s.undo.pop().ok_or("nothing to undo")?;
-        s.design = load(&prev)?;
+        s.set_design(load(&prev)?);
         let old = std::mem::replace(cur_mut(s)?, prev);
         s.redo.push(old);
         s.dirty = true;
@@ -313,7 +381,7 @@ fn undo(state: St) -> Result<Workspace, String> {
 fn redo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let next = s.redo.pop().ok_or("nothing to redo")?;
-        s.design = load(&next)?;
+        s.set_design(load(&next)?);
         let old = std::mem::replace(cur_mut(s)?, next);
         s.undo.push(old);
         s.dirty = true;
@@ -567,6 +635,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            import_flight_csv,
             disperse,
             load_log,
             edit_part,
@@ -612,6 +681,7 @@ mod tests {
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
+            imported: Vec::new(),
         }
     }
 
@@ -650,6 +720,39 @@ mod tests {
             }
         }
         csv
+    }
+
+    #[test]
+    fn imported_csv_flight_is_checked_like_a_stored_one() {
+        let m = materials();
+        let mut s = session();
+        let csv = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/openrocket/flights/dual-parachute-si.csv");
+        let sim = imported_flight(&s.design, &csv).unwrap();
+        assert!(sim.summary["maxaltitude"] > 100.0);
+        s.imported.push(sim.clone());
+        s.design.simulations.push(sim);
+        let n = s.design.simulations.len();
+        // The flight survives a re-read of the design after an edit.
+        let fresh = load(s.file.as_ref().unwrap()).unwrap();
+        s.set_design(fresh);
+        assert_eq!(s.design.simulations.len(), n);
+        let w = workspace(&s, &m);
+        assert!(w.simulations.last().unwrap().has_data);
+        let mut d = s.design.clone();
+        let out = check::run(
+            &mut d,
+            &m.lib,
+            &m.aliases,
+            &CheckOptions {
+                sim: Some(n - 1),
+                fly_missing: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(out.sim, n - 1);
+        assert!(!out.report.parts.is_empty());
     }
 
     #[test]
