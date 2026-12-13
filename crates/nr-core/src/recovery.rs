@@ -242,7 +242,25 @@ pub fn analyse(
             if e.kind != "recoverydevicedeployment" {
                 continue;
             }
-            let Some(src) = e.source.as_deref() else {
+            // CSV exports do not name the device: use the only one there is.
+            let only_device = || {
+                let mut ids = design
+                    .components
+                    .iter()
+                    .filter(|c| matches!(c.geometry, Geometry::Recovery { .. }))
+                    .map(|c| c.id.as_str());
+                match (ids.next(), ids.next()) {
+                    (Some(id), None) => Some(id),
+                    _ => None,
+                }
+            };
+            let Some(src) = e.source.as_deref().or_else(only_device) else {
+                if !warnings
+                    .iter()
+                    .any(|w: &String| w.contains("does not name"))
+                {
+                    warnings.push("the flight data does not name which recovery device deployed and the design has several; opening loads not computed".into());
+                }
                 continue;
             };
             // Stage branches repeat the shared history: count each event once.

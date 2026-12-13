@@ -247,7 +247,11 @@ pub fn parse(text: &str) -> Result<FlightBranch, CsvError> {
             // "# Event LIFTOFF occurred at t=0.016 seconds"
             if let Some(rest) = t.trim_start_matches(comment).trim().strip_prefix("Event ") {
                 let mut parts = rest.split_whitespace();
-                let kind = parts.next().unwrap_or_default().to_lowercase();
+                let kind = parts
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .replace('_', "");
                 let time = rest
                     .split("t=")
                     .nth(1)

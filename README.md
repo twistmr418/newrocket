@@ -28,7 +28,8 @@ cargo build --release
 
 Run a simulation in OpenRocket and save first: `nr check` reads the stored
 flight (by default the one with the highest Mach number; `--sim N` picks
-another). Useful options:
+another). Or export the flight from OpenRocket as CSV (Simulation → Export
+data, all variables) and pass it with `--flight flight.csv`. Useful options:
 
 | Option | Meaning |
 | --- | --- |
