@@ -12,7 +12,8 @@ licensed GPLv3 so OpenRocket's proven code can be reused, and it will import
 **Status: Phase 1 working end to end.** Give it an OpenRocket design with a
 stored flight and it heats every part along that flight, works out the loads,
 checks stress, buckling, fin bending and flutter, works out each
-parachute's opening load and each section's landing speed and energy, and
+parachute's opening load (checked against the tube, shock cord, shroud lines
+and bulkhead) and each section's landing speed and energy, and
 gives each part a verdict, with a 3D viewer. Paper, plywood, balsa, fibreglass, phenolic,
 PLA, PETG and polystyrene have conservative strength data; cardboard fins
 and hot wood or paper parts still show NO DATA for stresses. See the [roadmap](docs/roadmap.md).
@@ -30,7 +31,7 @@ another). Useful options:
 
 | Option | Meaning |
 | --- | --- |
-| `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable) |
+| `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable); for a rated shock cord, for example `--assign "Shock cord=mil-w-5625-9-16"` |
 | `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg; the resin's Tg also sets how much strength and stiffness hot composite parts keep |
 | `--gust 9` | design crosswind gust for bending loads, m/s |
 | `--fs 1.5` | factor of safety on stresses |

@@ -90,9 +90,36 @@ fn worst(statuses: impl Iterator<Item = Status>) -> Status {
 }
 
 impl Report {
-    /// Add checks made elsewhere (such as recovery loads) to a part and
-    /// update its verdict and the overall verdict.
-    pub fn add_checks(&mut self, component: usize, checks: &[Check]) {
+    /// Add checks made elsewhere (such as recovery loads) to a part, adding
+    /// the part when it is not yet listed (internal parts such as bulkheads
+    /// and shock cords), and update its verdict and the overall verdict.
+    pub fn add_checks(
+        &mut self,
+        design: &Design,
+        component: usize,
+        library_id: Option<&str>,
+        checks: &[Check],
+    ) {
+        if !self.parts.iter().any(|p| p.component == component) {
+            let c = &design.components[component];
+            self.parts.push(PartReport {
+                component,
+                name: c.name.clone(),
+                kind: c.kind.clone(),
+                stage: c.stage,
+                x: c.x,
+                length: c.length,
+                material: c.material.as_ref().map(|m| m.name.clone()),
+                library_id: library_id.map(str::to_string),
+                peak_surface_temperature: None,
+                peak_surface_time: None,
+                peak_inner_temperature: None,
+                peak_stress: None,
+                utilisation: None,
+                checks: Vec::new(),
+                status: Status::NoData,
+            });
+        }
         if let Some(p) = self.parts.iter_mut().find(|p| p.component == component) {
             p.checks.extend(checks.iter().cloned());
             p.status = worst(p.checks.iter().map(|c| c.status));

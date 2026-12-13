@@ -37,6 +37,7 @@ Durations assume about two developers working half-time.
 - [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
 - [ ] Shock-layer edge conditions for surface heating above Mach 1
 - [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)
-- [ ] Shock cord, anchor and bulkhead checks at deployment
+- [x] Shock cord, shroud line and bulkhead checks at deployment (rated lines from the library or the rating in the material name; bulkheads as centrally loaded plates, Roark)
+- [ ] Breaking loads for common rocketry cords (Kevlar, elastic, Spectra) from a citable source; eye bolts and glue joints
 - [ ] Launch-rail loads
 - [ ] Compare verdicts with 3 flown rockets (gate to Phase 2)

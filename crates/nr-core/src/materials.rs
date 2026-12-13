@@ -33,6 +33,8 @@ pub const PROPERTY_UNITS: &[(&str, &str)] = &[
     ("shear_strength", "Pa"),
     ("elongation", "1"),
     ("thermal_expansion", "1/K"),
+    // Lines and webbing: minimum breaking load of one strand, N.
+    ("breaking_load", "N"),
 ];
 
 /// Known temperature limits (all in K).

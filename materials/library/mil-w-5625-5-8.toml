@@ -1,0 +1,15 @@
+id = "mil-w-5625-5-8"
+name = "Tubular nylon webbing, MIL-W-5625, 5/8 in"
+category = "line"
+description = "Mil-spec tubular nylon webbing. Not matched to OpenRocket's generic tubular nylon automatically, because commercial webbing of the same width can be weaker: assign it with --assign \"Shock cord=mil-w-5625-5-8\" when your webbing is certified to MIL-W-5625 (now PIA-W-5625)."
+
+[sources.bally-5625]
+title = "Bally Ribbon Mills, MIL-W-5625K tubular nylon webbing (pattern 8444) tensile ratings"
+url = "https://www.ballyribbon.com/mil-spec/nylon-webbing/tubular"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 10008.5
+source = "bally-5625"
+note = "2250 lb tensile rating for the 5/8 in width. Knots and sewn joints lower it; the factor of safety covers only the load uncertainty."
