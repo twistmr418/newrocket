@@ -300,7 +300,7 @@ pub fn analyse(
                     Some(m) => {
                         match property(
                             m,
-                            &["compressive_strength", "yield_strength"],
+                            &["compressive_strength", "yield_strength", "tensile_strength"],
                             temp,
                             composite_tg(m, opts).as_ref(),
                         ) {
