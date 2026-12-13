@@ -221,6 +221,10 @@ pub struct Component {
     pub cg: f64,
     /// The mass override already includes all sub-parts.
     pub overrides_children: bool,
+    /// OpenRocket instance count (rail buttons, lugs, rings) and the axial
+    /// spacing between instances, m.
+    pub instances: u32,
+    pub instance_separation: f64,
 }
 
 impl Component {
@@ -299,6 +303,9 @@ pub struct Simulation {
     pub motor_config: Option<String>,
     /// Summary values from the file (`maxaltitude`, `maxmach`, ...).
     pub summary: BTreeMap<String, f64>,
+    /// Numeric launch conditions (`launchrodlength`, `launchrodangle` in
+    /// degrees, `windaverage` in m/s, ...).
+    pub conditions: BTreeMap<String, f64>,
     pub branches: Vec<FlightBranch>,
 }
 

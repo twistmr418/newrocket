@@ -463,6 +463,8 @@ impl Builder {
                 mass,
                 cg,
                 overrides_children,
+                instances: num(c, "instancecount").unwrap_or(1.0).max(1.0) as u32,
+                instance_separation: num(c, "instanceseparation").unwrap_or(0.0),
             });
             let idx = self.design.components.len() - 1;
             self.add_children(c, Some(idx), stage, x, len);
@@ -698,6 +700,13 @@ fn parse_simulation(n: Node) -> Simulation {
             .map(str::to_string),
         ..Default::default()
     };
+    if let Some(c) = child(n, "conditions") {
+        for e in c.children().filter(|e| e.is_element()) {
+            if let Some(v) = e.text().and_then(|t| t.trim().parse::<f64>().ok()) {
+                sim.conditions.insert(e.tag_name().name().to_string(), v);
+            }
+        }
+    }
     let Some(fd) = child(n, "flightdata") else {
         return sim;
     };
