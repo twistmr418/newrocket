@@ -179,6 +179,7 @@ pub fn run(
             .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
             .cloned(),
     );
+    assumptions.push("joints: a coupler is checked in bending (σ = M·r/I) where its body tube ends inside it, taking the whole flight bending moment there and ignoring the glue; with --adhesive the fin root glue line (fin thickness plus both fillets wide) is checked in peel (6·F·y/(c·w²)) and shear (F/(c·w)) at the hottest temperature near the root".to_string());
     assumptions.extend(o.notes.iter().cloned());
     let ropts = ReportOptions {
         adhesive: o.adhesive.clone(),
@@ -197,6 +198,7 @@ pub fn run(
                 .map(|tg| (tg, format!("{} Tg {:.0} °C", r.name, tg - 273.15)))
         }),
         fea: o.fea,
+        adhesive: o.adhesive.clone(),
         ..Default::default()
     };
     let mut warnings = Vec::new();
