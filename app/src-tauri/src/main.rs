@@ -42,6 +42,16 @@ struct Session {
     undo: Vec<OrkFile>,
     redo: Vec<OrkFile>,
     dirty: bool,
+    /// Flights the user imported from CSV, kept across edits.
+    imported: Vec<nr_core::design::Simulation>,
+}
+
+impl Session {
+    /// Puts a freshly read design in place, with the imported flights.
+    fn set_design(&mut self, mut d: Design) {
+        d.simulations.extend(self.imported.iter().cloned());
+        self.design = d;
+    }
 }
 
 struct AppState {
@@ -66,6 +76,10 @@ struct PartInfo {
     /// Editable properties as (OpenRocket element name, value as written).
     properties: Vec<(String, String)>,
     mass: f64,
+    /// How the part is placed: (method, offset in m), as written.
+    position: Option<(String, f64)>,
+    /// The motor in this mount for the default configuration.
+    motor: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +112,18 @@ struct Workspace {
     can_redo: bool,
     /// Parts can be edited here (an `.ork`), not only checked.
     editable: bool,
+    /// Not saved anywhere yet (a new rocket).
+    untitled: bool,
+    /// Stages, for adding nose cones, body tubes and transitions.
+    stages: Vec<StageInfo>,
+    /// Hardware presets for mass components: (name, kg).
+    hardware: Vec<(String, f64)>,
+}
+
+#[derive(Serialize)]
+struct StageInfo {
+    id: String,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -167,6 +193,23 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     .and_then(|f| f.properties(&c.id).ok())
                     .unwrap_or_default(),
                 mass: c.mass,
+                position: s.file.as_ref().and_then(|f| f.position(&c.id)),
+                motor: design
+                    .motor_mounts
+                    .iter()
+                    .find(|m| m.component == index)
+                    .and_then(|m| {
+                        design
+                            .default_config
+                            .as_ref()
+                            .and_then(|c| m.motors.get(c))
+                            .or_else(|| m.motors.values().next())
+                    })
+                    .map(|mm| {
+                        format!("{} {}", mm.manufacturer, mm.designation)
+                            .trim()
+                            .to_string()
+                    }),
             }
         })
         .collect();
@@ -197,6 +240,19 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
         simulations,
         stability: nr_core::stability::at_launch(design, None, 0.3),
         geometry: nr_core::viewer::geometry(design, Some(&al)),
+        untitled: s.path.as_os_str().is_empty(),
+        stages: design
+            .stages
+            .iter()
+            .map(|st| StageInfo {
+                id: st.id.clone(),
+                name: st.name.clone(),
+            })
+            .collect(),
+        hardware: nr_core::orkbuild::HARDWARE
+            .iter()
+            .map(|h| (h.0.to_string(), h.1))
+            .collect(),
         warnings: design.warnings.clone(),
         dirty: s.dirty,
         can_undo: !s.undo.is_empty(),
@@ -242,7 +298,7 @@ fn edit(
         let old = std::mem::replace(cur_mut(s)?, next);
         s.undo.push(old);
         s.redo.clear();
-        s.design = design;
+        s.set_design(design);
         s.dirty = true;
         Ok(workspace(s, m))
     })
@@ -256,6 +312,60 @@ fn add_motor_files(paths: Vec<String>, state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         s.design.warnings.retain(|w| !w.contains("thrust curve"));
         thrustcurve::fill(&mut s.design);
+        Ok(workspace(s, m))
+    })
+}
+
+/// A flight exported as CSV (OpenRocket's export, with its "#" header
+/// comments), as a simulation of `design` named after the file.
+fn imported_flight(design: &Design, p: &Path) -> Result<nr_core::design::Simulation, String> {
+    let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut branch =
+        nr_core::flightcsv::parse(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    if branch.name.is_empty() {
+        branch.name = "Sustainer".into();
+    }
+    let col_max = |n: &str| {
+        branch
+            .column(n)
+            .map(|c| {
+                c.iter()
+                    .cloned()
+                    .filter(|v| v.is_finite())
+                    .fold(f64::NAN, f64::max)
+            })
+            .filter(|v| v.is_finite())
+    };
+    let mut summary = std::collections::BTreeMap::new();
+    for (key, col) in [
+        ("maxaltitude", "altitude"),
+        ("maxmach", "mach_number"),
+        ("maxvelocity", "velocity_total"),
+    ] {
+        if let Some(v) = col_max(col) {
+            summary.insert(key.to_string(), v);
+        }
+    }
+    Ok(nr_core::design::Simulation {
+        name: format!(
+            "Imported: {}",
+            p.file_stem().unwrap_or_default().to_string_lossy()
+        ),
+        motor_config: design.default_config.clone(),
+        summary,
+        branches: vec![branch],
+        ..Default::default()
+    })
+}
+
+/// Adds a flight from CSV as one more flight to check along (the last in
+/// the workspace's list), kept across edits.
+#[tauri::command]
+fn import_flight_csv(path: String, state: St) -> Result<Workspace, String> {
+    with_session(&state, |s, m| {
+        let sim = imported_flight(&s.design, Path::new(&path))?;
+        s.imported.push(sim.clone());
+        s.design.simulations.push(sim);
         Ok(workspace(s, m))
     })
 }
@@ -278,9 +388,81 @@ fn open_design(path: String, state: St) -> Result<Workspace, String> {
         undo: Vec::new(),
         redo: Vec::new(),
         dirty: false,
+        imported: Vec::new(),
     };
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
+    Ok(w)
+}
+
+/// A new rocket from the starter design, not yet saved anywhere.
+#[tauri::command]
+fn new_design(name: Option<String>, state: St) -> Result<Workspace, String> {
+    let file = OrkFile::new_rocket(name.as_deref().unwrap_or("New rocket"));
+    let design = load(&file)?;
+    let s = Session {
+        path: PathBuf::new(),
+        file: Some(file),
+        design,
+        undo: Vec::new(),
+        redo: Vec::new(),
+        dirty: true,
+        imported: Vec::new(),
+    };
+    let w = workspace(&s, &mats(&state));
+    *state.session.lock().map_err(|e| e.to_string())? = Some(s);
+    Ok(w)
+}
+
+#[tauri::command]
+fn add_part(
+    parent: String,
+    kind: String,
+    label: Option<String>,
+    state: St,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        f.add_part(&parent, &kind, label.as_deref()).map(|_| ())
+    })
+}
+
+#[tauri::command]
+fn remove_part(id: String, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.remove_part(&id))
+}
+
+#[tauri::command]
+fn place_part(id: String, method: String, offset: f64, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_position(&id, &method, offset))
+}
+
+/// Motors matching `query` (a designation like "I211", or an impulse
+/// class like "H"), from this computer and ThrustCurve.org.
+#[tauri::command]
+async fn search_motors(
+    query: String,
+    diameter: Option<f64>,
+) -> Result<Vec<thrustcurve::MotorChoice>, String> {
+    tauri::async_runtime::spawn_blocking(move || thrustcurve::find_motors(&query, diameter))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Puts a motor in a mount and fetches its thrust curve if needed.
+#[tauri::command]
+fn set_motor(
+    mount: String,
+    manufacturer: String,
+    designation: String,
+    diameter: f64,
+    length: f64,
+    delay: Option<f64>,
+    state: St,
+) -> Result<Workspace, String> {
+    let w = edit(&state, |f, _| {
+        f.set_motor(&mount, &manufacturer, &designation, diameter, length, delay)
+    })?;
+    // `edit` re-read the design, which looks the curve up (and fetches it).
     Ok(w)
 }
 
@@ -314,7 +496,7 @@ fn set_part_material(id: String, library_id: String, state: St) -> Result<Worksp
 fn undo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let prev = s.undo.pop().ok_or("nothing to undo")?;
-        s.design = load(&prev)?;
+        s.set_design(load(&prev)?);
         let old = std::mem::replace(cur_mut(s)?, prev);
         s.redo.push(old);
         s.dirty = true;
@@ -326,7 +508,7 @@ fn undo(state: St) -> Result<Workspace, String> {
 fn redo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let next = s.redo.pop().ok_or("nothing to redo")?;
-        s.design = load(&next)?;
+        s.set_design(load(&next)?);
         let old = std::mem::replace(cur_mut(s)?, next);
         s.undo.push(old);
         s.dirty = true;
@@ -339,6 +521,9 @@ fn redo(state: St) -> Result<Workspace, String> {
 fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let to = path.map(PathBuf::from).unwrap_or_else(|| s.path.clone());
+        if to.as_os_str().is_empty() {
+            return Err("choose where to save this new design (Save as)".into());
+        }
         if nr_core::designfile::is_design_file(&to) {
             // Exporting as a design file keeps the .ork open for editing.
             let mut d = s.design.clone();
@@ -584,6 +769,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_design,
             add_motor_files,
+            import_flight_csv,
+            new_design,
+            add_part,
+            remove_part,
+            place_part,
+            search_motors,
+            set_motor,
             disperse,
             load_log,
             edit_part,
@@ -629,6 +821,7 @@ mod tests {
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
+            imported: Vec::new(),
         }
     }
 
@@ -667,6 +860,39 @@ mod tests {
             }
         }
         csv
+    }
+
+    #[test]
+    fn imported_csv_flight_is_checked_like_a_stored_one() {
+        let m = materials();
+        let mut s = session();
+        let csv = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/openrocket/flights/dual-parachute-si.csv");
+        let sim = imported_flight(&s.design, &csv).unwrap();
+        assert!(sim.summary["maxaltitude"] > 100.0);
+        s.imported.push(sim.clone());
+        s.design.simulations.push(sim);
+        let n = s.design.simulations.len();
+        // The flight survives a re-read of the design after an edit.
+        let fresh = load(s.file.as_ref().unwrap()).unwrap();
+        s.set_design(fresh);
+        assert_eq!(s.design.simulations.len(), n);
+        let w = workspace(&s, &m);
+        assert!(w.simulations.last().unwrap().has_data);
+        let mut d = s.design.clone();
+        let out = check::run(
+            &mut d,
+            &m.lib,
+            &m.aliases,
+            &CheckOptions {
+                sim: Some(n - 1),
+                fly_missing: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(out.sim, n - 1);
+        assert!(!out.report.parts.is_empty());
     }
 
     #[test]
@@ -757,6 +983,17 @@ mod fixtures {
             std::fs::write(dir.join(name), v.json()).unwrap();
         };
         write("workspace.json", &workspace(&s, &m));
+        let file = OrkFile::new_rocket("New rocket");
+        let fresh = Session {
+            path: PathBuf::new(),
+            design: load(&file).unwrap(),
+            file: Some(file),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dirty: true,
+            imported: Vec::new(),
+        };
+        write("new.json", &workspace(&fresh, &m));
         let lib: Vec<MaterialInfo> = library_of(&m);
         write("library.json", &lib);
         write("material.json", &matlib::detail(&m, "al-6061-t6").unwrap());

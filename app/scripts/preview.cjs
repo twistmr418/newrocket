@@ -18,14 +18,20 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
   page.on('console', (m) => console.log('console', m.type(), m.text()));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.exposeFunction('__fx', (n) => fx(n));
-  await page.addInitScript(() => {
+  await page.addInitScript((start) => {
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 0,
       invoke: async (cmd, args) => {
         const j = async (n) => JSON.parse(await window.__fx(n));
         switch (cmd) {
           case 'library': return j('library.json');
-          case 'startup_file': return '/x/Dual parachute deployment.ork';
+          case 'startup_file': return start || null;
+          case 'new_design': case 'add_part': case 'remove_part': case 'place_part': case 'set_motor': return j('new.json');
+          case 'search_motors': await new Promise(r => setTimeout(r, 300)); return [
+            { manufacturer: 'AeroTech', designation: 'I211W-M', common_name: 'I211', diameter: 0.038, length: 0.298, total_impulse: 438, average_thrust: 211, burn_time: 2.1, delays: [6, 8, 10, 14], source: 'ThrustCurve.org' },
+            { manufacturer: 'Cesaroni', designation: '395I216-14A', common_name: 'I216', diameter: 0.038, length: 0.249, total_impulse: 395, average_thrust: 216, burn_time: 1.8, delays: [14], source: 'ThrustCurve.org' },
+            { manufacturer: 'AeroTech', designation: 'I218R', common_name: 'I218', diameter: 0.054, length: 0.156, total_impulse: 390, average_thrust: 218, burn_time: 1.8, delays: [], source: 'this computer' },
+          ];
           case 'open_design': case 'undo': case 'redo': case 'edit_part': case 'rename_part': case 'set_part_material': case 'save_design': return j('workspace.json');
           case 'flight': return j('flight.json');
           case 'disperse': return j('landings.json');
@@ -43,7 +49,7 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
         }
       },
     };
-  });
+  }, process.env.NR_START === undefined ? '/x/Dual parachute deployment.ork' : process.env.NR_START);
   await page.goto('http://localhost:4173/');
   await page.waitForTimeout(4000);
   for (const a of process.argv.slice(2)) {

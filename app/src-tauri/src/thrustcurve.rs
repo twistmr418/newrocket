@@ -32,7 +32,7 @@ fn agent() -> ureq::Agent {
 }
 
 /// Search results for one query.
-fn search(a: &ureq::Agent, key: &str, value: &str) -> Result<Vec<Value>, String> {
+fn search_by(a: &ureq::Agent, key: &str, value: &str) -> Result<Vec<Value>, String> {
     let r: Value = a
         .get(&format!("{API}/search.json"))
         .query(key, value)
@@ -60,7 +60,7 @@ fn find(a: &ureq::Agent, m: &MountedMotor) -> Result<Option<Value>, String> {
                 })
     };
     for key in ["designation", "commonName"] {
-        let hits = search(a, key, &m.designation)?;
+        let hits = search_by(a, key, &m.designation)?;
         if let Some(v) = hits.into_iter().find(|v| {
             maker_ok(v)
                 && (norm(v["designation"].as_str().unwrap_or("")) == want
@@ -153,6 +153,155 @@ fn fetch(a: &ureq::Agent, m: &MountedMotor, dir: &Path) -> Result<PathBuf, Strin
     ));
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// A motor the user can pick.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct MotorChoice {
+    pub manufacturer: String,
+    pub designation: String,
+    pub common_name: Option<String>,
+    /// m
+    pub diameter: f64,
+    /// m
+    pub length: f64,
+    /// N·s
+    pub total_impulse: Option<f64>,
+    /// N
+    pub average_thrust: Option<f64>,
+    /// s
+    pub burn_time: Option<f64>,
+    /// Ejection delays, s; empty for plugged.
+    pub delays: Vec<f64>,
+    /// "this computer" or "ThrustCurve.org".
+    pub source: String,
+}
+
+fn parse_delays(s: &str) -> Vec<f64> {
+    s.split([',', '-'])
+        .filter_map(|d| d.trim().parse::<f64>().ok())
+        .collect()
+}
+
+/// Motors matching `query`: a designation or common name ("I211",
+/// "H128W"), or an impulse class ("H"), optionally only those that fit a
+/// mount of `diameter` m. Motors on this computer come first; then
+/// ThrustCurve.org's, when it can be reached.
+pub fn find_motors(query: &str, diameter: Option<f64>) -> Result<Vec<MotorChoice>, String> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let nq = norm(q);
+    let class = (q.len() == 1 && q.chars().all(|c| c.is_ascii_alphabetic()))
+        .then(|| q.to_ascii_uppercase());
+    let fits = |d: f64| diameter.is_none_or(|m| d <= m + 0.0005 && d >= m - 0.0125);
+    let mut out: Vec<MotorChoice> = Vec::new();
+    // On this computer: the app's motor folder, the user's sources, OpenRocket's.
+    let extra: Vec<PathBuf> = MOTOR_DIR
+        .get()
+        .iter()
+        .filter(|d| d.exists())
+        .map(|d| d.to_path_buf())
+        .collect();
+    let db = nr_core::motordb::MotorDb::discover(&extra);
+    for e in &db.entries {
+        let m = &e.motor;
+        let name_hit = norm(&m.designation).starts_with(&nq)
+            || e.common_name
+                .as_deref()
+                .is_some_and(|c| norm(c).starts_with(&nq));
+        let class_hit = class.as_deref().is_some_and(|c| {
+            m.designation
+                .to_ascii_uppercase()
+                .trim_start_matches(|ch: char| ch.is_ascii_digit())
+                .starts_with(c)
+        });
+        if (name_hit || class_hit) && fits(m.diameter) {
+            out.push(MotorChoice {
+                manufacturer: m.manufacturer.clone(),
+                designation: m.designation.clone(),
+                common_name: e.common_name.clone(),
+                diameter: m.diameter,
+                length: m.length,
+                total_impulse: Some(m.total_impulse()),
+                average_thrust: (m.burn_time() > 0.0).then(|| m.total_impulse() / m.burn_time()),
+                burn_time: Some(m.burn_time()),
+                delays: m.delays.iter().cloned().filter(|d| d.is_finite()).collect(),
+                source: "this computer".into(),
+            });
+        }
+    }
+    // ThrustCurve.org.
+    let a = agent();
+    let mut req = a
+        .get(&format!("{API}/search.json"))
+        .query("maxResults", "60");
+    req = match &class {
+        Some(c) => req.query("impulseClass", c),
+        None => req.query("commonName", q),
+    };
+    if let Some(d) = diameter.filter(|_| class.is_some()) {
+        req = req.query("diameter", &format!("{:.0}", d * 1000.0));
+    }
+    let mut online = req.call().ok().and_then(|r| r.into_json::<Value>().ok());
+    if class.is_none()
+        && online
+            .as_ref()
+            .is_none_or(|v| v["results"].as_array().is_none_or(|r| r.is_empty()))
+    {
+        online = a
+            .get(&format!("{API}/search.json"))
+            .query("designation", q)
+            .query("maxResults", "60")
+            .call()
+            .ok()
+            .and_then(|r| r.into_json::<Value>().ok());
+    }
+    for v in online
+        .as_ref()
+        .and_then(|v| v["results"].as_array())
+        .into_iter()
+        .flatten()
+    {
+        let (Some(d), Some(l)) = (v["diameter"].as_f64(), v["length"].as_f64()) else {
+            continue;
+        };
+        let (d, l) = (d / 1000.0, l / 1000.0);
+        if !fits(d) {
+            continue;
+        }
+        let maker = v["manufacturerAbbrev"]
+            .as_str()
+            .or(v["manufacturer"].as_str())
+            .unwrap_or("")
+            .to_string();
+        let designation = v["designation"].as_str().unwrap_or("").to_string();
+        if out.iter().any(|o| {
+            norm(&o.designation) == norm(&designation)
+                && norm(&o.manufacturer).starts_with(&norm(&maker)[..norm(&maker).len().min(4)])
+        }) {
+            continue;
+        }
+        out.push(MotorChoice {
+            manufacturer: maker,
+            designation,
+            common_name: v["commonName"].as_str().map(str::to_string),
+            diameter: d,
+            length: l,
+            total_impulse: v["totImpulseNs"].as_f64(),
+            average_thrust: v["avgThrustN"].as_f64(),
+            burn_time: v["burnTimeS"].as_f64(),
+            delays: parse_delays(v["delays"].as_str().unwrap_or("")),
+            source: "ThrustCurve.org".into(),
+        });
+    }
+    out.sort_by(|a, b| {
+        a.total_impulse
+            .unwrap_or(0.0)
+            .total_cmp(&b.total_impulse.unwrap_or(0.0))
+    });
+    Ok(out)
 }
 
 /// Copies thrust-curve files the user picked into the app's motor folder.

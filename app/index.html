@@ -17,6 +17,7 @@
       <span id="fileName"></span><span id="dirty" class="dirty" title="Unsaved changes" hidden></span>
     </div>
     <div class="tools">
+      <button id="new" class="ghost" title="Start a new rocket (Ctrl+N)">New</button>
       <button id="open" class="ghost" title="Open an OpenRocket design (Ctrl+O)">Open</button>
       <button id="save" class="ghost" title="Save (Ctrl+S)" disabled>Save</button>
       <button id="saveAs" class="ghost" title="Save as a new file" disabled>Save as</button>
@@ -78,10 +79,15 @@
 
   <section id="welcome" class="welcome">
     <h1>Will it survive?</h1>
-    <p>Open an OpenRocket design to see it on the pad. Change parts and materials, then run the check: every part's heating, stress and flutter margin, and the flight replayed in 3D.</p>
-    <button id="welcomeOpen" class="primary big">Open a design</button>
+    <p>Build a rocket here or open an OpenRocket design. Pick parts, materials and a motor, then run the check: every part's heating, stress and flutter margin, and the flight replayed in 3D.</p>
+    <div class="welcome-actions">
+      <button id="welcomeNew" class="primary big">Build a new rocket</button>
+      <button id="welcomeOpen" class="ghost big">Open a design</button>
+    </div>
     <p class="muted small">Or drop a <code>.ork</code> path on the command line: <code>nr-app rocket.ork</code></p>
   </section>
+
+  <dialog id="motorPicker" class="motor-picker" aria-label="Choose a motor"></dialog>
 
   <section id="materials" class="materials-sheet" role="dialog" aria-modal="true" aria-label="Materials" hidden></section>
 

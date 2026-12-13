@@ -15,7 +15,7 @@ import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
-import type { CheckReply, Flight, Landings, MaterialInfo, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -71,7 +71,7 @@ const fmt = {
 const STATUS_LABEL: Record<string, string> = { pass: "Pass", marginal: "Marginal", fail: "Fail", no_data: "No data" };
 
 /** OpenRocket property names in the words a builder uses. */
-const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" }> = {
+const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" | "g" | "m" }> = {
   length: { label: "Length", unit: "mm" },
   thickness: { label: "Wall thickness", unit: "mm" },
   radius: { label: "Outer radius", unit: "mm" },
@@ -86,6 +86,9 @@ const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" }> = {
   fincount: { label: "Number of fins", unit: "count" },
   diameter: { label: "Diameter", unit: "mm" },
   cd: { label: "Drag coefficient", unit: "" },
+  mass: { label: "Mass", unit: "g" },
+  packedlength: { label: "Packed length", unit: "mm" },
+  cordlength: { label: "Cord length", unit: "m" },
 };
 
 const KIND: Record<string, string> = {
@@ -172,6 +175,22 @@ async function addMotors() {
 }
 $("addMotors").addEventListener("click", addMotors);
 
+/** A flight exported as CSV becomes one more flight to check along. */
+async function importFlightCsv() {
+  if (!state.ws) return;
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Flight data (CSV)", extensions: ["csv", "txt"] }] });
+  if (typeof path !== "string") return;
+  const ws = await call<Workspace>("import_flight_csv", { path });
+  if (!ws) return;
+  setWorkspace(ws, false);
+  const added = ws.simulations[ws.simulations.length - 1];
+  const sel = $<HTMLSelectElement>("sim");
+  sel.value = String(added.index);
+  sel.dispatchEvent(new Event("change"));
+  if (state.check) state.stale = true;
+  toast(`${added.name} added. Run the check to follow this flight.`);
+}
+
 async function openDialog() {
   const path = await open({
     multiple: false,
@@ -192,8 +211,8 @@ async function applyEdit(cmd: string, args: Record<string, unknown>) {
 async function saveDesign(as: boolean) {
   if (!state.ws) return;
   let path: string | null = null;
-  if (as) {
-    const base = state.ws.path.replace(/(\.nr)?\.(ork|toml)$/i, "");
+  if (as || state.ws.untitled) {
+    const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml)$/i, "");
     const filters = [
       { name: "OpenRocket design", extensions: ["ork"] },
       { name: "newrocket design (text, for version control)", extensions: ["toml"] },
@@ -275,6 +294,7 @@ function renderFlights(ws: Workspace, fresh: boolean) {
     const facts = [s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null, s.apogee != null ? `${Math.round(s.apogee)} m` : null].filter(Boolean);
     sel.append(new Option(`${s.name}${facts.length ? `, ${facts.join(", ")}` : ""}`, String(s.index)));
   }
+  sel.append(new Option("Import a flight CSV…", "import"));
   sel.disabled = false;
   if (!fresh) sel.value = keep;
 }
@@ -387,10 +407,15 @@ function renderInspector() {
     return;
   }
   $("inspector").innerHTML = part ? partPanel(part) : designPanel(ws);
-  if (part) wirePartPanel(part);
   for (const b of document.querySelectorAll<HTMLButtonElement>("#inspector .part-jump")) {
     b.addEventListener("click", () => select(Number(b.dataset.index), true));
   }
+  if (part) wirePartPanel(part);
+  else
+    document.getElementById("addSection")?.addEventListener("change", (e) => {
+      const k = (e.target as HTMLSelectElement).value;
+      if (k && ws.stages.length) addPart(ws.stages[ws.stages.length - 1].id, k);
+    });
 }
 
 /** The flight in numbers and plots, beside the 3D replay. */
@@ -498,6 +523,12 @@ function designPanel(ws: Workspace): string {
       <div class="readout"><b>${fmt.mm(s.cp)}<small>mm</small></b><span>CP from the tip</span></div>
     </div>
     <p class="sub small">${s.motors.length ? `Motor: ${esc(s.motors.join(", "))}.` : "No motor in the default configuration."} CP at Mach 0.3.</p>`;
+  if (ws.editable && ws.stages.length) {
+    out += `<h3>Build</h3><div class="build-row"><select id="addSection" aria-label="Add an outside part">
+      <option value="">Add to the airframe…</option>
+      <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
+      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>`;
+  }
   const c = state.check;
   if (c) {
     const counts: Record<string, number> = {};
@@ -528,6 +559,7 @@ function propValue(raw: string, unit: string): { value: string; auto: boolean } 
   const num = Number(rest);
   if (rest === "" || !Number.isFinite(num)) return { value: "", auto };
   if (unit === "mm") return { value: (num * 1000).toFixed(num < 0.01 ? 2 : 1), auto };
+  if (unit === "g") return { value: (num * 1000).toFixed(num < 0.01 ? 1 : 0), auto };
   return { value: String(num), auto };
 }
 
@@ -541,7 +573,7 @@ function partPanel(p: PartInfo): string {
       const v = propValue(raw, meta.unit);
       const step = meta.unit === "count" ? "1" : meta.unit === "mm" ? "0.1" : "0.01";
       return `<label for="f-${k}">${meta.label}</label>
-        <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit === "mm" ? "<span>mm</span>" : ""}</div>`;
+        <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit && meta.unit !== "count" ? `<span>${meta.unit}</span>` : ""}</div>`;
     })
     .join("");
   let out = `<input class="title-input" id="pname" value="${esc(p.name)}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
@@ -551,7 +583,8 @@ function partPanel(p: PartInfo): string {
     out += `<h3>Material</h3><div class="material">${mats}
       <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}. <button class="link" id="pmatInfo">See its data</button>` : "Not in the materials library, so its strength can't be checked. Pick a library material, or <button class=\"link\" id=\"pmatAdd\">add yours</button>."}</p></div>`;
   }
-  if (fields) out += `<h3>Dimensions</h3><div class="fields">${fields}</div>`;
+  if (fields) out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
+  if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   if (r) {
     const peak = r.peak_temperature != null ? `Peak skin ${fmt.c(r.peak_temperature)}. ` : "";
@@ -595,10 +628,200 @@ function wirePartPanel(p: PartInfo) {
       const v = Number(input.value);
       if (input.value === "" || !Number.isFinite(v)) return;
       const unit = input.dataset.unit;
-      const value = unit === "mm" ? String(v / 1000) : unit === "count" ? String(Math.round(v)) : String(v);
+      const value = unit === "mm" || unit === "g" ? String(v / 1000) : unit === "count" ? String(Math.round(v)) : String(v);
       applyEdit("edit_part", { id: p.id, property: input.dataset.prop, value });
     });
     input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
+  }
+  if (state.ws?.editable) wireBuildSection(p);
+}
+
+// ---------- building from scratch ----------
+
+/** Parts that go inside a tube, in the order a builder thinks of them. */
+const INSIDE: [string, string][] = [
+  ["trapezoidfinset", "Fins (trapezoidal)"],
+  ["ellipticalfinset", "Fins (elliptical)"],
+  ["innertube", "Motor mount tube"],
+  ["centeringring", "Centering ring"],
+  ["tubecoupler", "Coupler"],
+  ["bulkhead", "Bulkhead"],
+  ["engineblock", "Engine block"],
+  ["parachute", "Parachute"],
+  ["streamer", "Streamer"],
+  ["shockcord", "Shock cord"],
+  ["railbutton", "Rail button"],
+  ["launchlug", "Launch lug"],
+  ["masscomponent", "Mass"],
+];
+const HOLDS_PARTS = new Set(["nosecone", "bodytube", "transition", "innertube", "tubecoupler"]);
+const MOTOR_KINDS = new Set(["innertube", "bodytube"]);
+const PLACE_METHODS: [string, string][] = [
+  ["top", "from its parent's top"],
+  ["middle", "from its parent's middle"],
+  ["bottom", "from its parent's bottom"],
+  ["after", "after the part above"],
+];
+
+function buildSection(p: PartInfo): string {
+  let out = "";
+  if (MOTOR_KINDS.has(p.kind)) {
+    out += `<h3>Motor</h3><div class="build-row motor-row">
+      <span>${p.motor ? esc(p.motor) : "No motor"}</span>
+      <button id="pickMotor" class="${p.motor ? "ghost" : "primary"}">${p.motor ? "Change motor" : "Choose a motor"}</button></div>`;
+  }
+  if (p.position && p.kind !== "stage") {
+    const [method, offset] = p.position;
+    const known = PLACE_METHODS.some(([m]) => m === method);
+    const opts = (known ? PLACE_METHODS : [...PLACE_METHODS, [method, method] as [string, string]])
+      .map(([m, label]) => `<option value="${m}" ${m === method ? "selected" : ""}>${label}</option>`)
+      .join("");
+    out += `<h3>Position</h3><div class="build-row place-row">
+      <div class="unit-input"><input id="placeOff" type="number" step="1" value="${(offset * 1000).toFixed(1)}" aria-label="Offset"><span>mm</span></div>
+      <select id="placeMethod" aria-label="Measured">${opts}</select></div>`;
+  }
+  const holds = HOLDS_PARTS.has(p.kind);
+  if (holds || p.kind !== "stage") {
+    out += `<h3>Build</h3><div class="build-row">`;
+    if (holds) {
+      const hw = (state.ws?.hardware ?? [])
+        .map(([name, kg]) => `<option value="hw:${esc(name)}">${esc(name)}, ${fmt.kg(kg)}</option>`)
+        .join("");
+      out += `<select id="addInside" aria-label="Add a part inside"><option value="">Add inside…</option>
+        <optgroup label="Parts">${INSIDE.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</optgroup>
+        <optgroup label="Hardware and mass">${hw}</optgroup></select>`;
+    }
+    out += `<button id="removePart" class="ghost danger">Remove this part</button></div>`;
+  }
+  return out;
+}
+
+function wireBuildSection(p: PartInfo) {
+  document.getElementById("pickMotor")?.addEventListener("click", () => openMotorPicker(p));
+  const off = document.getElementById("placeOff") as HTMLInputElement | null;
+  const method = document.getElementById("placeMethod") as HTMLSelectElement | null;
+  const place = () => {
+    const v = Number(off!.value);
+    if (off!.value === "" || !Number.isFinite(v)) return;
+    applyEdit("place_part", { id: p.id, method: method!.value, offset: v / 1000 });
+  };
+  off?.addEventListener("change", place);
+  off?.addEventListener("keydown", (e) => e.key === "Enter" && off.blur());
+  method?.addEventListener("change", place);
+  document.getElementById("addInside")?.addEventListener("change", (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    if (!v) return;
+    if (v.startsWith("hw:")) addPart(p.id, "masscomponent", v.slice(3));
+    else addPart(p.id, v);
+  });
+  document.getElementById("removePart")?.addEventListener("click", async () => {
+    await applyEdit("remove_part", { id: p.id });
+    select(null);
+  });
+}
+
+async function addPart(parent: string, kind: string, label?: string) {
+  if (!state.ws) return;
+  const before = new Set(state.ws.parts.map((q) => q.id));
+  await applyEdit("add_part", { parent, kind, label: label ?? null });
+  const added = state.ws?.parts.find((q) => !before.has(q.id));
+  if (added) {
+    select(added.index, false);
+    toast(`Added ${added.name}. Set its size, material and position on the right.`);
+  }
+}
+
+async function newDesign() {
+  const ws = await call<Workspace>("new_design", { name: "New rocket" });
+  if (!ws) return;
+  setWorkspace(ws, true);
+  const mount = ws.parts.find((q) => q.kind === "innertube");
+  if (mount) select(mount.index, false);
+  toast("A starter rocket: 66 mm airframe, 38 mm motor mount, three fins and a parachute. Choose a motor, then change any part.", "info", 9000);
+}
+
+// ---------- motor picker ----------
+
+function motorDiameter(p: PartInfo): number | null {
+  const num = (k: string) => {
+    const raw = p.properties.find(([key]) => key === k)?.[1];
+    const v = Number((raw ?? "").replace("auto", "").trim());
+    return raw != null && Number.isFinite(v) && v > 0 ? v : null;
+  };
+  const outer = num("outerradius") ?? num("radius");
+  const inner = num("innerradius") ?? (outer != null && num("thickness") != null ? outer - num("thickness")! : outer);
+  return inner != null && inner > 0 ? inner * 2 : null;
+}
+
+function openMotorPicker(p: PartInfo) {
+  const d = $<HTMLDialogElement>("motorPicker");
+  const dia = motorDiameter(p);
+  d.innerHTML = `<form method="dialog" class="mp-head">
+      <h2>Choose a motor</h2>
+      <p class="sub small">For ${esc(p.name)}${dia ? `, about ${(dia * 1000).toFixed(0)} mm inside` : ""}. Type a motor like I211 or H128, or an impulse class like H.</p>
+      <div class="mp-search"><input id="mpQuery" type="search" placeholder="I211, H, J350…" aria-label="Motor" autocomplete="off">
+      <button id="mpGo" class="primary" type="button">Search</button><button class="ghost" value="close" aria-label="Close">Close</button></div>
+    </form>
+    <ul id="mpList" class="mp-list"><li class="mp-empty">Motors from this computer and ThrustCurve.org appear here.</li></ul>`;
+  d.showModal();
+  const q = $<HTMLInputElement>("mpQuery");
+  q.focus();
+  const go = () => searchMotors(p, q.value.trim(), dia);
+  $("mpGo").addEventListener("click", go);
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      go();
+    }
+  });
+  d.addEventListener("click", (e) => e.target === d && d.close());
+}
+
+async function searchMotors(p: PartInfo, query: string, dia: number | null) {
+  if (!query) return;
+  const list = $("mpList");
+  list.innerHTML = `<li class="mp-empty">Searching…</li>`;
+  const found = await call<MotorChoice[]>("search_motors", { query, diameter: /^[a-o]$/i.test(query) && dia ? dia : null });
+  if (!found) {
+    list.innerHTML = `<li class="mp-empty">The search failed. Add the motor's .eng file under Settings instead.</li>`;
+    return;
+  }
+  if (!found.length) {
+    list.innerHTML = `<li class="mp-empty">No motor called ${esc(query)}. Try the designation printed on the motor, like I211W, or just its class, like I.</li>`;
+    return;
+  }
+  list.innerHTML = found
+    .map((m, i) => {
+      const fits = dia == null || m.diameter <= dia + 0.0005;
+      const delays = m.delays.length
+        ? `<select data-delay="${i}" aria-label="Ejection delay">${m.delays.map((s) => `<option value="${s}">${s} s</option>`).join("")}<option value="">Plugged</option></select>`
+        : `<span class="mp-plug">Plugged</span>`;
+      const facts = [
+        `${(m.diameter * 1000).toFixed(0)} × ${(m.length * 1000).toFixed(0)} mm`,
+        m.total_impulse != null ? `${m.total_impulse.toFixed(0)} N·s` : null,
+        m.average_thrust != null ? `${m.average_thrust.toFixed(0)} N average` : null,
+        m.burn_time != null ? `${m.burn_time.toFixed(1)} s burn` : null,
+      ].filter(Boolean).join(", ");
+      return `<li class="${fits ? "" : "mp-wide"}">
+        <div class="mp-name"><b>${esc(m.common_name ?? m.designation)}</b><span>${esc(m.manufacturer)} ${esc(m.designation)}</span></div>
+        <p>${facts}. ${fits ? "" : "Too wide for this mount. "}<em>From ${esc(m.source)}.</em></p>
+        <div class="mp-use">${delays}<button class="primary" data-use="${i}">Use</button></div></li>`;
+    })
+    .join("");
+  for (const b of list.querySelectorAll<HTMLButtonElement>("button[data-use]")) {
+    b.addEventListener("click", async () => {
+      const i = Number(b.dataset.use);
+      const m = found[i];
+      const sel = list.querySelector<HTMLSelectElement>(`select[data-delay="${i}"]`);
+      const delay = sel && sel.value !== "" ? Number(sel.value) : null;
+      b.disabled = true;
+      b.textContent = "Getting its thrust curve…";
+      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay });
+      $<HTMLDialogElement>("motorPicker").close();
+      const missing = state.ws?.warnings.find((w) => w.includes("thrust curve"));
+      if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
+      else toast(`${m.common_name ?? m.designation} loaded. Run the check to fly it.`);
+    });
   }
 }
 
@@ -909,7 +1132,15 @@ function setCam(cam: "range" | "chase") {
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
   b.addEventListener("click", () => setCam(b.dataset.cam as "range" | "chase"));
 }
-$("sim").addEventListener("change", () => {
+let lastSim = "";
+$("sim").addEventListener("change", async () => {
+  const sel = $<HTMLSelectElement>("sim");
+  if (sel.value === "import") {
+    sel.value = lastSim;
+    await importFlightCsv();
+    return;
+  }
+  lastSim = sel.value;
   state.flight = null;
   if (state.mode === "flight") {
     applyMode("model");
@@ -938,6 +1169,8 @@ const materials = new MaterialsSheet(
 );
 $("materialsBtn").addEventListener("click", () => (materials.isOpen ? materials.close() : materials.open(state.library)));
 $("welcomeOpen").addEventListener("click", openDialog);
+$("welcomeNew").addEventListener("click", newDesign);
+$("new").addEventListener("click", newDesign);
 $("save").addEventListener("click", () => saveDesign(false));
 $("saveAs").addEventListener("click", () => saveDesign(true));
 $("undo").addEventListener("click", () => applyEdit("undo", {}));
@@ -960,7 +1193,10 @@ document.addEventListener("keydown", (e) => {
   const typing = (e.target as HTMLElement).matches("input, select, textarea");
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
-  if (mod && k === "o") {
+  if (mod && k === "n") {
+    e.preventDefault();
+    newDesign();
+  } else if (mod && k === "o") {
     e.preventDefault();
     openDialog();
   } else if (mod && k === "s") {

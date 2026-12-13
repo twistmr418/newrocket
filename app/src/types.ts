@@ -56,6 +56,8 @@ export interface PartInfo {
   library_id: string | null;
   properties: [string, string][];
   mass: number;
+  position: [string, number] | null;
+  motor: string | null;
 }
 
 export interface SimulationInfo {
@@ -92,6 +94,22 @@ export interface Workspace {
   can_undo: boolean;
   can_redo: boolean;
   editable: boolean;
+  untitled: boolean;
+  stages: { id: string; name: string }[];
+  hardware: [string, number][];
+}
+
+export interface MotorChoice {
+  manufacturer: string;
+  designation: string;
+  common_name: string | null;
+  diameter: number;
+  length: number;
+  total_impulse: number | null;
+  average_thrust: number | null;
+  burn_time: number | null;
+  delays: number[];
+  source: string;
 }
 
 export interface MaterialInfo {
