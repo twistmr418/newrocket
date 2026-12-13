@@ -109,6 +109,21 @@ impl Mesh {
         self.node_sets.get(name).map_or(&[], |v| v.as_slice())
     }
 
+    /// Unit normal of an element from its corner diagonals.
+    pub fn element_normal(&self, e: usize) -> [f64; 3] {
+        let n = |k: usize| self.nodes[self.elements[e][k]];
+        let (a, b, c, d) = (n(0), n(1), n(2), n(3));
+        let u = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let w = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
+        let x = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        let l = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+        [x[0] / l, x[1] / l, x[2] / l]
+    }
+
     /// Area of each element (from its corners, split in two triangles).
     pub fn element_area(&self, e: usize) -> f64 {
         let n = |k: usize| self.nodes[self.elements[e][k]];
