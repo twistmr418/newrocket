@@ -192,6 +192,27 @@ const MODES = [
   { id:"util", label:"Structural margin" },
   { id:"verdict", label:"Verdict" },
 ];
+// FE stress (nr check --fea): nearest element of the part's FE map.
+const FE_ANY = D.parts.some(p => (p.fe_map || []).length);
+if (FE_ANY) MODES.splice(3, 0, { id:"fe", label:"FE stress" });
+function feAt(p, s) {
+  const m = p.fe_map || [];
+  if (!m.length) return NaN;
+  if (s.fe !== undefined) return s.fe;
+  let best = Infinity, v = NaN;
+  if (p.kind === "fin") {
+    for (const e of m) { const d = (e[0] - s.cx) ** 2 + (e[1] - s.sy) ** 2; if (d < best) { best = d; v = e[2]; } }
+  } else {
+    const r = (p.profile && p.profile[0][1]) || 1;
+    for (const e of m) {
+      let da = Math.abs(e[1] - (s.a || 0)) % (2 * Math.PI); if (da > Math.PI) da = 2 * Math.PI - da;
+      const d = ((e[0] - s.x) / r) ** 2 + da * da;
+      if (d < best) { best = d; v = e[2]; }
+    }
+  }
+  s.fe = v;
+  return v;
+}
 let mode = "peak", time = 0;
 const ctl = document.getElementById("controls");
 MODES.forEach(m => {
@@ -202,8 +223,14 @@ MODES.forEach(m => {
 });
 const range = () => mode === "peak" ? D.peak_range : D.temperature_range;
 const tEnd = D.flight_end;
-function colourFor(p, x, cx, sy) {
+function colourFor(p, x, cx, sy, s) {
   if (mode === "verdict") return hex(STATUS[p.status].color);
+  if (mode === "fe") {
+    const v = s ? feAt(p, s) : NaN;
+    if (!isFinite(v) || !p.fe_allowable) return NEUTRAL;
+    const u = v * D.factor_of_safety / p.fe_allowable;
+    return u > 1 ? hex(STATUS.fail.color) : ramp(HEAT, u);
+  }
   if (mode === "util") {
     const u = p.kind === "fin" ? p.utilisation : utilAt(p, x);
     if (u == null || !isFinite(u)) return NEUTRAL;
@@ -222,6 +249,12 @@ function legend() {
     L.innerHTML = (mode === "peak" ? "Peak surface temperature" : "Surface temperature") +
       '<div class="ramp" style="background:' + g + '"></div><div class="ends"><span>' + C(tMin).toFixed(0) +
       " °C</span><span>" + C(tMax).toFixed(0) + " °C</span></div>Grey: not analysed";
+  } else if (mode === "fe") {
+    const g = "linear-gradient(90deg," + [0, .25, .5, .75, 1].map(f => rgbCss(ramp(HEAT, f))).join(",") + ")";
+    L.innerHTML = "FE von Mises stress under each part's worst load, as a share of its allowable ÷ FS " + D.factor_of_safety +
+      '<div class="ramp" style="background:' + g + '"></div><div class="ends"><span>0 %</span><span>100 %</span></div>' +
+      '<div class="row"><span class="dot" style="background:' + STATUS.fail.color + '"></span>Above allowable ÷ FS</div>' +
+      "Grey: not modelled or no allowable. Tubes are shown with the bending plane vertical.";
   } else {
     const rows = mode === "util"
       ? [["pass", "Within allowable ÷ FS " + D.factor_of_safety], ["marginal", "Within allowable, below FS"], ["fail", "Above allowable"], ["no_data", "No strength data (grey)"]]
@@ -246,7 +279,7 @@ function lathe(p) {
       const P = (x, r, a) => [x, r * Math.cos(a), r * Math.sin(a)];
       const N = a => [nx, nr * Math.cos(a), nr * Math.sin(a)];
       const quad = [[x0, r0, a0], [x1, r1, a0], [x1, r1, a1], [x0, r0, a0], [x1, r1, a1], [x0, r0, a1]];
-      for (const [x, r, a] of quad) { pos.push(...P(x, r, a)); nor.push(...N(a)); smp.push({ x }); }
+      for (const [x, r, a] of quad) { pos.push(...P(x, r, a)); nor.push(...N(a)); smp.push({ x, a }); }
     }
   }
   // Closing disc at the aft end of the last body part.
@@ -340,7 +373,7 @@ function build() {
     const dim = selected >= 0 && m.index !== selected;
     P.push(...m.pos); N.push(...m.nor);
     for (const s of m.smp) {
-      let col = colourFor(m.part, s.x, s.cx, s.sy);
+      let col = colourFor(m.part, s.x, s.cx, s.sy, s);
       if (dim) col = col.map(v => v * 0.25 + 0.7);
       Cc.push(...col);
     }
@@ -436,6 +469,9 @@ function hover(e) {
   const T = p.kind === "fin" ? finTemp(p, h.s.cx, h.s.sy, mode === "time" ? "time" : "peak", time) : bodyTemp(p, h.s.x, mode === "time" ? "time" : "peak", time);
   const lines = [];
   if (isFinite(T)) lines.push((mode === "time" ? "Temperature at " + time.toFixed(1) + " s: " : "Peak temperature: ") + C(T).toFixed(0) + " °C");
+ const fe = feAt(p, h.s);
+  if (isFinite(fe)) lines.push("FE stress here: " + (fe / 1e6).toFixed(2) + " MPa" +
+    (p.fe_allowable ? " (" + (100 * fe * D.factor_of_safety / p.fe_allowable).toFixed(0) + " % of allowable ÷ FS)" : ""));
   if (p.peak_stress != null) lines.push("Peak stress: " + (p.peak_stress / 1e6).toFixed(2) + " MPa");
   if (p.utilisation != null) lines.push("Worst structural check: " + (100 * p.utilisation).toFixed(0) + " % of allowable ÷ FS");
   lines.push("x = " + (h.s.x * 1000).toFixed(0) + " mm from the nose tip");

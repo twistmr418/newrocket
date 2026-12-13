@@ -61,6 +61,12 @@ pub struct PartStrength {
     pub stress_profile: Vec<[f64; 2]>,
     /// Utilisation at each checked station against the lowest allowable: [x, −].
     pub utilisation_profile: Vec<[f64; 2]>,
+    /// FE von Mises stress per element (`--fea`), Pa: tubes [x from the
+    /// nose tip, angle round the axis (rad), stress]; fins [chord fraction
+    /// from the root leading edge, span fraction, stress].
+    pub fe_map: Vec<[f64; 3]>,
+    /// Allowable stress the FE map is judged against, Pa.
+    pub fe_allowable: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -258,6 +264,8 @@ pub fn analyse(
         let mut checks = Vec::new();
         let mut peak_stress = None;
         let mut stress_profile: Vec<[f64; 2]> = Vec::new();
+        let mut fe_map: Vec<[f64; 3]> = Vec::new();
+        let mut fe_allowable: Option<f64> = None;
         let mut utilisation_profile: Vec<[f64; 2]> = Vec::new();
         let mut utilisation: Option<f64> = None;
         let mut note_util = |u: f64| {
@@ -338,10 +346,14 @@ pub fn analyse(
                                     .map_or(opts.default_poisson, |p| p.0);
                                 if opts.fea && c.kind == "bodytube" {
                                     let allow = allow_min;
-                                    checks.extend(fea::tube(
+                                    fe_allowable = allow;
+                                    let (fe_checks, map) = fea::tube(
                                         &tube, c.length, worst.2, worst.3, worst.1, e_mod, nu,
                                         allow, fs,
-                                    ));
+                                    );
+                                    checks.extend(fe_checks);
+                                    fe_map =
+                                        map.into_iter().map(|[x, a, s]| [c.x + x, a, s]).collect();
                                 }
                                 let cr = tube.buckling_stress(e_mod, nu);
                                 note_util(worst.0 * fs / cr);
@@ -556,6 +568,7 @@ pub fn analyse(
                     tg.as_ref(),
                 )
                 .ok();
+                fe_allowable = allow.as_ref().map(|a| a.0);
                 let root = shape.root_chord();
                 let tip = shape.equivalent_tip_chord();
                 let sweep = match shape {
@@ -590,7 +603,10 @@ pub fn analyse(
                             density: rho,
                             shear_modulus: fin_g,
                         };
-                        checks.extend(fea::fin(&fin, &samples, allow, fs, opts.flutter_ratio));
+                        let (fe_checks, map) =
+                            fea::fin(&fin, &samples, allow, fs, opts.flutter_ratio);
+                        checks.extend(fe_checks);
+                        fe_map = map;
                     }
                     (Err(err), _) => checks.push(no_data("FE fin", err, None)),
                     _ => checks.push(no_data(
@@ -609,6 +625,8 @@ pub fn analyse(
                 utilisation,
                 stress_profile,
                 utilisation_profile,
+                fe_map,
+                fe_allowable,
             });
         }
     }
