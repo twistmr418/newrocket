@@ -657,6 +657,78 @@ impl OrkFile {
     }
 }
 
+/// Marks a mass component as a part imported from a STEP file, in the
+/// part's `<comment>` (which OpenRocket keeps): the file and which of its
+/// axes runs along the rocket.
+const STEP_TAG: &str = "newrocket STEP part: ";
+
+/// A part imported from CAD (a STEP file), as measured from its mesh.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StepPart {
+    /// The STEP file.
+    pub path: String,
+    /// The CAD axis (`x`, `y` or `z`, `-` prefix for reversed) along the
+    /// rocket, nose first.
+    pub axis: String,
+    /// Mass, kg.
+    pub mass: f64,
+    /// Length along the rocket axis, m.
+    pub length: f64,
+    /// Largest distance from the rocket axis, m.
+    pub radius: f64,
+    /// Centre of mass from the part's front end, m.
+    pub cg: f64,
+}
+
+impl OrkFile {
+    /// Add a part imported from a STEP file inside `parent_id`: a mass
+    /// component with the part's mass, length and centre of mass, which
+    /// OpenRocket reads too; the app draws the CAD mesh in its place.
+    pub fn add_step_part(
+        &mut self,
+        parent_id: &str,
+        name: &str,
+        part: &StepPart,
+    ) -> Result<String, String> {
+        let ok = |v: f64| v.is_finite() && v >= 0.0;
+        if !(ok(part.mass) && part.length > 0.0 && ok(part.radius) && ok(part.cg)) {
+            return Err("the STEP part needs a mass, a length and a centre of mass".into());
+        }
+        if !matches!(part.axis.trim_start_matches('-'), "x" | "y" | "z") {
+            return Err(format!("unknown axis '{}'", part.axis));
+        }
+        let id = self.add_part(parent_id, "masscomponent", None)?;
+        self.rename(&id, name)?;
+        self.put(&id, "mass", "", &part.mass.to_string())?;
+        self.put(&id, "packedlength", "", &part.length.to_string())?;
+        self.put(&id, "packedradius", "", &part.radius.to_string())?;
+        self.put(&id, "overridecg", "", &part.cg.min(part.length).to_string())?;
+        self.put(
+            &id,
+            "comment",
+            "",
+            &escape(&format!("{STEP_TAG}{} | axis={}", part.path, part.axis)),
+        )?;
+        Ok(id)
+    }
+
+    /// The STEP file and axis of a part added by [`OrkFile::add_step_part`].
+    pub fn step_source(&self, id: &str) -> Option<(String, String)> {
+        let (range, _) = self.element(id).ok()?;
+        let doc = self.doc().ok()?;
+        let node = doc.descendants().find(|n| n.range() == range)?;
+        let text = node
+            .children()
+            .find(|c| c.has_tag_name("comment"))?
+            .text()?
+            .trim()
+            .to_string();
+        let rest = text.strip_prefix(STEP_TAG)?;
+        let (path, axis) = rest.rsplit_once(" | axis=")?;
+        Some((path.to_string(), axis.trim().to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -776,5 +848,39 @@ mod tests {
         let d = f.design().unwrap();
         assert_eq!(d.motor_mounts[0].motors.len(), 1);
         assert_eq!(d.motor_mounts[0].motors[&cfg].designation, "I211W");
+    }
+
+    #[test]
+    fn a_step_part_keeps_its_mass_cg_and_file() {
+        let mut f = OrkFile::new_rocket("T");
+        let d = f.design().unwrap();
+        let body = d
+            .components
+            .iter()
+            .find(|c| c.kind == "bodytube")
+            .unwrap()
+            .id
+            .clone();
+        let part = StepPart {
+            path: "C:\\cad\\av bay sled.step".into(),
+            axis: "-z".into(),
+            mass: 0.042,
+            length: 0.12,
+            radius: 0.03,
+            cg: 0.05,
+        };
+        let id = f.add_step_part(&body, "Av bay sled", &part).unwrap();
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(c.kind, "masscomponent");
+        assert_eq!(c.name, "Av bay sled");
+        assert!((c.mass - 0.042).abs() < 1e-12);
+        assert!((c.cg - 0.05).abs() < 1e-12, "cg {}", c.cg);
+        assert!((c.length - 0.12).abs() < 1e-12);
+        assert_eq!(
+            f.step_source(&id),
+            Some(("C:\\cad\\av bay sled.step".to_string(), "-z".to_string()))
+        );
+        assert!(f.step_source(&body).is_none());
     }
 }

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { HEAT, STRESS, STATUS, sample } from "./ramps";
+import type { CadPart } from "./step";
 import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
-import { hardware } from "./hardware";
+import { hardware, type Hardware } from "./hardware";
 
 export type ColourMode = "model" | "heat" | "stress" | "verdict";
 
@@ -134,14 +135,17 @@ export class Rocket {
   /** Motor nozzle exit, in rocket coordinates. */
   readonly nozzleY: number;
 
-  constructor(readonly geo: Geometry) {
+  /** `cad`: meshes of parts imported from STEP files, by part index, in
+   * rocket coordinates from the part's front end (see step.ts). */
+  constructor(readonly geo: Geometry, cad: Map<number, CadPart> = new Map()) {
     this.length = geo.length;
     this.radius = geo.max_radius;
     const L = geo.length;
     const byIdx = new Map(geo.parts.map((q) => [q.index, q] as const));
     for (const p of geo.parts) {
       // Mass-only parts (eye bolts, cords, retainers...) get a model from their name.
-      const hw = p.shape === "other" ? hardware(p, L, this.bayRadius(p, byIdx), p.parent != null ? byIdx.get(p.parent) ?? null : null) : null;
+      const printed = cad.get(p.index);
+      const hw = printed ? cadHardware(printed, L - p.x, this.bayRadius(p, byIdx)) : p.shape === "other" ? hardware(p, L, this.bayRadius(p, byIdx), p.parent != null ? byIdx.get(p.parent) ?? null : null) : null;
       const g = hw ? hw.meshes : this.build(p, L);
       if (!g) continue;
       const internal = hw ? !hw.external : !(p.shape === "body" || p.shape === "fins" || p.shape === "tubefins" || p.shape === "lug" || p.shape === "railbutton");
@@ -512,4 +516,16 @@ export class Rocket {
       pm.data.dispose();
     }
   }
+}
+
+/** A 3D-printed part from CAD, in a matte printed-plastic finish. It shows
+ * outside when it is wider than the bay it sits in (a fin can, a nose). */
+function cadHardware(part: CadPart, top: number, bayR: number): Hardware {
+  const mesh = new THREE.Mesh(part.geometry.clone());
+  mesh.position.y = top;
+  return {
+    meshes: [mesh],
+    look: { color: "#ebe7dc", roughness: 0.62, metalness: 0, sheen: 0.4, sheenRoughness: 0.8, sheenColor: "#ffffff" },
+    external: part.radius > bayR * 1.02,
+  };
 }

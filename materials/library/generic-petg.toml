@@ -57,3 +57,9 @@ unit = "W/(m*K)"
 source = "tychanicz-2025"
 note = "100 % infill FFF discs (Zortrax PET-G), ASTM E1530 guarded heat flow, table 5. The series starts at a 20 °C set point (mean sample temperature 22 °C), which is given here as 20 °C."
 curve = [[293.15, 0.198], [303.15, 0.198], [313.15, 0.208], [323.15, 0.211], [332.93, 0.207]]
+
+[properties.density]
+unit = "kg/m^3"
+value = 1250.0
+source = "polylite-petg"
+note = "Filament, ISO 1183 at 23 °C: 1.25 g/cm³. A printed part is lighter by its infill and voids."

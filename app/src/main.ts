@@ -15,6 +15,7 @@ import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
+import { AXES, longestAxis, measure, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -135,7 +136,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(new Rocket(ws.geometry), fresh || first);
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), fresh || first);
   $("welcome").hidden = true;
   for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
@@ -150,6 +151,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   renderInspector();
   stage.rocket?.select(state.selected);
   applyMode(fresh || state.mode === "flight" ? "model" : state.mode);
+  loadCad(ws);
 }
 
 async function openPath(path: string) {
@@ -317,7 +319,7 @@ function renderTree() {
     b.style.paddingLeft = `${8 + p.depth * 14}px`;
     b.setAttribute("aria-selected", String(p.index === state.selected));
     const r = partResult(p.index);
-    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(p.name)}</span><span class="kd">${esc(KIND[p.kind] ?? p.kind)}</span>`;
+    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(p.name)}</span><span class="kd">${p.step ? "3D print" : esc(KIND[p.kind] ?? p.kind)}</span>`;
     b.addEventListener("click", () => select(p.index === state.selected ? null : p.index, true));
     // Rest the pointer (or keyboard focus) on a part for a moment to read
     // what it is, what it does and where it goes.
@@ -583,6 +585,10 @@ function partPanel(p: PartInfo): string {
     out += `<h3>Material</h3><div class="material">${mats}
       <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}. <button class="link" id="pmatInfo">See its data</button>` : "Not in the materials library, so its strength can't be checked. Pick a library material, or <button class=\"link\" id=\"pmatAdd\">add yours</button>."}</p></div>`;
   }
+  if (p.step) {
+    const cad = cadCache.get(cadKey(p.step));
+    out += `<p class="sub small">3D-printed part from <b>${esc(p.step[0].split(/[\\/]/).pop() ?? "")}</b>${cad ? `, ${fmt.mm(cad.length)} mm long, centre of mass ${fmt.mm(cad.cg)} mm from its front` : cad === null ? ". The file can't be read, so it is drawn as a plain mass" : ""}.</p>`;
+  }
   if (fields) out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
   if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
@@ -689,7 +695,8 @@ function buildSection(p: PartInfo): string {
         .join("");
       out += `<select id="addInside" aria-label="Add a part inside"><option value="">Add inside…</option>
         <optgroup label="Parts">${INSIDE.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</optgroup>
-        <optgroup label="Hardware and mass">${hw}</optgroup></select>`;
+        <optgroup label="Hardware and mass">${hw}</optgroup>
+        <optgroup label="From CAD"><option value="step">3D-printed part (.step file)…</option></optgroup></select>`;
     }
     out += `<button id="removePart" class="ghost danger">Remove this part</button></div>`;
   }
@@ -711,7 +718,9 @@ function wireBuildSection(p: PartInfo) {
   document.getElementById("addInside")?.addEventListener("change", (e) => {
     const v = (e.target as HTMLSelectElement).value;
     if (!v) return;
-    if (v.startsWith("hw:")) addPart(p.id, "masscomponent", v.slice(3));
+    (e.target as HTMLSelectElement).value = "";
+    if (v === "step") importStep(p);
+    else if (v.startsWith("hw:")) addPart(p.id, "masscomponent", v.slice(3));
     else addPart(p.id, v);
   });
   document.getElementById("removePart")?.addEventListener("click", async () => {
@@ -738,6 +747,125 @@ async function newDesign() {
   const mount = ws.parts.find((q) => q.kind === "innertube");
   if (mount) select(mount.index, false);
   toast("A starter rocket: 66 mm airframe, 38 mm motor mount, three fins and a parachute. Choose a motor, then change any part.", "info", 9000);
+}
+
+// ---------- parts from CAD (STEP) ----------
+
+/** Measured CAD parts by "file|axis"; null when the file can't be read. */
+const cadCache = new Map<string, CadPart | null>();
+const cadKey = (s: [string, string]) => `${s[0]}|${s[1]}`;
+
+function cadFor(ws: Workspace): Map<number, CadPart> {
+  const out = new Map<number, CadPart>();
+  for (const p of ws.parts) {
+    const c = p.step && cadCache.get(cadKey(p.step));
+    if (c) out.set(p.index, c);
+  }
+  return out;
+}
+
+/** Mesh the STEP files of a design's CAD parts, then redraw the rocket. */
+async function loadCad(ws: Workspace) {
+  const todo = ws.parts.filter((p) => p.step && !cadCache.has(cadKey(p.step)));
+  if (!todo.length) return;
+  for (const p of todo) {
+    const [path, axis] = p.step!;
+    try {
+      const bytes = await invoke<ArrayBuffer>("read_step", { path });
+      cadCache.set(cadKey(p.step!), measure(await readStep(new Uint8Array(bytes)), axis as Axis));
+    } catch (e) {
+      cadCache.set(cadKey(p.step!), null);
+      toast(`${p.name}: can't read ${path.split(/[\\/]/).pop()} (${String(e)}). It is drawn as a plain mass until the file is back.`, "error", 9000);
+    }
+  }
+  if (state.ws !== ws || state.replay) return;
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), false);
+  stage.rocket?.select(state.selected);
+  applyMode(state.mode);
+}
+
+async function importStep(parent: PartInfo) {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "STEP CAD file", extensions: ["step", "stp", "STEP", "STP"] }] });
+  if (typeof path !== "string") return;
+  const file = path.split(/[\\/]/).pop() ?? path;
+  toast(`Reading ${file}…`, "info", 20000);
+  let meshes: RawMesh[];
+  try {
+    const bytes = await invoke<ArrayBuffer>("read_step", { path });
+    meshes = await readStep(new Uint8Array(bytes));
+  } catch (e) {
+    toast(`Can't read ${file}: ${String(e)}`, "error", 9000);
+    return;
+  }
+  $("toast").hidden = true;
+  openStepDialog(parent, path, file, meshes);
+}
+
+function openStepDialog(parent: PartInfo, path: string, file: string, meshes: RawMesh[]) {
+  const d = $<HTMLDialogElement>("stepDialog");
+  let axis: Axis = longestAxis(meshes);
+  let part = measure(meshes, axis);
+  const plastics = state.library.filter((m) => m.density != null && /plastic|polymer|print/i.test(`${m.category} ${m.name}`));
+  const mats = plastics.length ? plastics : state.library.filter((m) => m.density != null);
+  const pla = mats.find((m) => /\bPLA\b/i.test(m.name)) ?? mats[0];
+  const axisLabel = (a: Axis) => `${a.startsWith("-") ? "−" : "+"}${a.replace("-", "").toUpperCase()} points to the nose`;
+  d.innerHTML = `<form method="dialog" class="mp-head">
+      <h2>Add a 3D-printed part</h2>
+      <p class="sub small">${esc(file)}, inside ${esc(parent.name)}. Its mass, length and centre of mass go into the design; the app draws the CAD model in its place.</p>
+    </form>
+    <div class="step-body">
+      <div class="step-fields">
+        <label for="stName">Name</label><input id="stName" type="text" value="${esc(file.replace(/\.(step|stp)$/i, ""))}">
+        <label for="stAxis">Rocket axis</label><select id="stAxis">${AXES.map((a) => `<option value="${a}" ${a === axis ? "selected" : ""}>${axisLabel(a)}</option>`).join("")}</select>
+        <label for="stMat">Printed in</label><select id="stMat">${mats.map((m) => `<option value="${m.id}" ${m === pla ? "selected" : ""}>${esc(m.name)}, ${m.density!.toFixed(0)} kg/m³</option>`).join("")}</select>
+        <label for="stFill">Solid fraction</label><div class="unit-input"><input id="stFill" type="number" min="1" max="100" step="1" value="100"><span>%</span></div>
+        <label for="stMass">Mass</label><div class="unit-input"><input id="stMass" type="number" min="0" step="0.1"><span>g</span></div>
+      </div>
+      <div class="readouts" id="stRead"></div>
+      <p class="sub small" id="stNote"></p>
+    </div>
+    <div class="step-actions"><button class="ghost" id="stCancel">Cancel</button><button class="primary" id="stAdd">Add part</button></div>`;
+  d.showModal();
+  const massInput = $<HTMLInputElement>("stMass");
+  let massEdited = false;
+  const density = () => state.library.find((m) => m.id === $<HTMLSelectElement>("stMat").value)?.density ?? 1240;
+  const estimate = () => density() * part.volume * Math.min(1, Math.max(0.01, Number($<HTMLInputElement>("stFill").value) / 100));
+  const update = () => {
+    if (!massEdited) massInput.value = (estimate() * 1000).toFixed(1);
+    $("stRead").innerHTML = `
+      <div class="readout"><b>${fmt.mm(part.length)}<small>mm</small></b><span>Long</span></div>
+      <div class="readout"><b>${fmt.mm(part.radius * 2)}<small>mm</small></b><span>Widest across</span></div>
+      <div class="readout"><b>${(part.volume * 1e6).toFixed(1)}<small>cm³</small></b><span>Solid volume</span></div>
+      <div class="readout"><b>${fmt.mm(part.cg)}<small>mm</small></b><span>CG from its front</span></div>`;
+    $("stNote").textContent = `${part.open ? "The model has gaps, so its volume may be off: check the mass. " : ""}Mass is the material's density times the solid volume and the solid fraction. Your slicer's weight estimate (or a scale) is better: type it in. The centre of mass assumes the part is evenly filled.`;
+  };
+  update();
+  $<HTMLSelectElement>("stAxis").addEventListener("change", (e) => {
+    axis = (e.target as HTMLSelectElement).value as Axis;
+    part = measure(meshes, axis);
+    update();
+  });
+  $("stMat").addEventListener("change", update);
+  $("stFill").addEventListener("input", update);
+  massInput.addEventListener("input", () => (massEdited = true));
+  $("stCancel").addEventListener("click", () => d.close());
+  $("stAdd").addEventListener("click", async () => {
+    const mass = Number(massInput.value) / 1000;
+    if (!(mass > 0)) {
+      toast("Give the part a mass.", "error");
+      return;
+    }
+    const name = $<HTMLInputElement>("stName").value.trim() || file;
+    cadCache.set(cadKey([path, axis]), part);
+    const before = new Set(state.ws?.parts.map((q) => q.id));
+    await applyEdit("add_step_part", { parent: parent.id, name, part: { path, axis, mass, length: part.length, radius: part.radius, cg: part.cg } });
+    d.close();
+    const added = state.ws?.parts.find((q) => !before.has(q.id));
+    if (added) {
+      select(added.index, false);
+      toast(`Added ${added.name}, ${fmt.kg(mass)}. Place it with Position on the right.`);
+    }
+  });
 }
 
 // ---------- motor picker ----------
@@ -1010,7 +1138,7 @@ function stopFlight() {
   stage.stopFollow();
   state.playing = false;
   if (state.ws) {
-    stage.setRocket(new Rocket(state.ws.geometry), false);
+    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws)), false);
     stage.rocket?.select(state.selected);
   }
   stage.toHero();

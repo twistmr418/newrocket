@@ -80,6 +80,9 @@ struct PartInfo {
     position: Option<(String, f64)>,
     /// The motor in this mount for the default configuration.
     motor: Option<String>,
+    /// For a part imported from CAD: the STEP file and the CAD axis along
+    /// the rocket.
+    step: Option<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -210,6 +213,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .trim()
                             .to_string()
                     }),
+                step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
             }
         })
         .collect();
@@ -412,6 +416,26 @@ fn new_design(name: Option<String>, state: St) -> Result<Workspace, String> {
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
     Ok(w)
+}
+
+/// The bytes of a STEP file, meshed in the window by OpenCascade.
+#[tauri::command]
+fn read_step(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Adds a part imported from a STEP file, measured in the window.
+#[tauri::command]
+fn add_step_part(
+    parent: String,
+    name: String,
+    part: nr_core::orkbuild::StepPart,
+    state: St,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        f.add_step_part(&parent, &name, &part).map(|_| ())
+    })
 }
 
 #[tauri::command]
@@ -768,6 +792,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            read_step,
+            add_step_part,
             add_motor_files,
             import_flight_csv,
             new_design,
@@ -994,6 +1020,27 @@ mod fixtures {
             imported: Vec::new(),
         };
         write("new.json", &workspace(&fresh, &m));
+        // The starter rocket with a 3D-printed av-bay sled from a STEP file.
+        if let Ok(step) = std::env::var("NR_STEP") {
+            let mut fresh = fresh;
+            let f = fresh.file.as_mut().unwrap();
+            let d = f.design().unwrap();
+            let body = d.components.iter().find(|c| c.kind == "bodytube").unwrap();
+            let part = nr_core::orkbuild::StepPart {
+                path: step,
+                axis: "-z".into(),
+                mass: 0.046,
+                length: 0.12,
+                radius: 0.0305,
+                cg: 0.06,
+            };
+            let id = f
+                .add_step_part(&body.id.clone(), "Av-bay sled", &part)
+                .unwrap();
+            f.set_position(&id, "top", 0.05).unwrap();
+            fresh.design = load(fresh.file.as_ref().unwrap()).unwrap();
+            write("new_step.json", &workspace(&fresh, &m));
+        }
         let lib: Vec<MaterialInfo> = library_of(&m);
         write("library.json", &lib);
         write("material.json", &matlib::detail(&m, "al-6061-t6").unwrap());

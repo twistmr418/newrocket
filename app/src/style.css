@@ -338,3 +338,12 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .part-guide .facts { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line, rgba(22, 24, 29, 0.08)); font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 @keyframes guide-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .part-guide { animation: none; } }
+
+/* Adding a part from CAD */
+.step-body { padding: 16px 22px 4px; overflow-y: auto; }
+.step-fields { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; align-items: center; margin-bottom: 16px; }
+.step-fields label { color: var(--ink-2); font-size: 13px; }
+.step-fields select, .step-fields input[type=text] { color: var(--ink); width: 100%; }
+.step-fields .unit-input { width: 120px; }
+.step-body .readouts { margin-bottom: 8px; }
+.step-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 18px; border-top: 1px solid var(--line); }

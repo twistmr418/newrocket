@@ -46,3 +46,9 @@ unit = "W/(m*K)"
 source = "tychanicz-2025"
 note = "100 % infill FFF discs (Zortrax PLA), ASTM E1530 guarded heat flow, table 5. The series starts at a 20 °C set point (mean sample temperature 22 °C), which is given here as 20 °C. Not measured above 50 °C."
 curve = [[293.15, 0.182], [303.15, 0.184], [313.15, 0.194], [323.15, 0.202]]
+
+[properties.density]
+unit = "kg/m^3"
+value = 1170.0
+source = "polylite-pla"
+note = "Filament, ISO 1183 at 23 °C: 1.17 g/cm³. A printed part is lighter by its infill and voids."
