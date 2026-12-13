@@ -175,6 +175,10 @@ it, or import one someone sent you.
 
 ![Materials library](docs/images/app-materials.png)
 
+**Plugins** are Python scripts that add your own checks, such as club
+rules, after the built-in ones: `nr check rocket.ork --plugin my_rules.py`,
+or drop them in the app's plugins folder. See [docs/plugins.md](docs/plugins.md).
+
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
 

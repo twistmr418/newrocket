@@ -159,6 +159,7 @@ export interface CheckReply {
   report: { status: Status; simulation: string; max_mach: number };
   flight: Flight | null;
   notes: string[];
+  plugins: { name: string; checks: number; notes: string[]; error: string | null }[];
 }
 
 export interface LandingStats {

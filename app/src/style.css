@@ -265,3 +265,4 @@ button.link { padding: 0; border: 0; color: var(--kapton); text-decoration: unde
 #matForm .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; max-width: 900px; margin-top: 14px; }
 #matForm .rm { justify-self: start; color: var(--muted); }
 .form-error { color: #ffb4b4; background: rgba(220,60,61,.12); padding: 8px 12px; border-radius: var(--r-sm); max-width: 900px; }
+.switch small code { word-break: break-all; font-size: 11px; }
