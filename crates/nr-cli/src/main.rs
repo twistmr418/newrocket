@@ -320,7 +320,7 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         ),
     ]);
     if a.fea {
-        assumptions.push("--fea: body tubes and transitions are CalculiX shells clamped at the aft end with the worst axial load and bending moment at the front, and thin-walled noses carry them as surface pressure (stress away from the clamp, linear buckling × SP-8007 knockdown; solid or thick noses, tail cones and couplers not modelled; material properties at the part's peak temperature, no thermal stress); fins are plates clamped at the root (modes, modal flutter at every flight point, root stress with the worst normal force spread evenly)".to_string());
+        assumptions.push("--fea: body tubes and transitions are CalculiX shells clamped at the aft end with the worst axial load and bending moment at the front, and thin-walled noses carry them as surface pressure (stress away from the clamp, linear buckling × SP-8007 knockdown; solid or thick noses, tail cones and couplers not modelled; material properties at the part's peak temperature; with --conduction also thermal stress at the moment of the largest temperature spread, from each node's mid-wall temperature and through-wall gradient, with tubes and noses free to expand and fin roots held rigidly); fins are plates clamped at the root (modes, modal flutter at every flight point, root stress with the worst normal force spread evenly)".to_string());
     }
     let rec_opts = RecoveryOptions {
         opening_shock_factor: a.opening_shock,

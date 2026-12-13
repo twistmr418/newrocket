@@ -79,6 +79,7 @@ fn thermal_check(
     name: &str,
     mesh: &Mesh,
     fixes: Vec<Load>,
+    support: &str,
     field: &ThermalField,
     e: f64,
     nu: f64,
@@ -106,13 +107,14 @@ fn thermal_check(
         Ok(res) => {
             let peak = res.max_von_mises();
             let what = format!(
-                "FE thermal stress {} at {:.1} s (mid-surface {:.0}–{:.0} °C, through-wall gradient up to {:.1} K/mm, α {:.1e}/K; linear through the wall)",
+                "FE thermal stress {} at {:.1} s (mid-surface {:.0}–{:.0} °C, through-wall gradient up to {:.1} K/mm, α {:.1e}/K; linear through the wall; {})",
                 mpa(peak),
                 field.time,
                 lo - 273.15,
                 hi - 273.15,
                 g_max / 1000.0,
-                field.alpha
+                field.alpha,
+                support
             );
             match allow {
                 Some(a) => verdict_check(
@@ -132,6 +134,40 @@ fn thermal_check(
         }
         Err(err) => no_data(name, err, Some(field.time)),
     }
+}
+
+/// Six statically determinate supports on one ring of a shell of
+/// revolution about the x axis: three points held axially, and each held
+/// tangentially just enough to stop rigid-body motion. The ring is free to
+/// grow, so a uniform temperature rise gives no stress and the thermal
+/// check reports only what the temperature differences cause.
+fn free_ring(mesh: &mut Mesh, ring: &str) -> Vec<Load> {
+    let nodes = mesh.set(ring).to_vec();
+    let pick = |f: &dyn Fn([f64; 3]) -> f64| {
+        *nodes
+            .iter()
+            .max_by(|a, b| f(mesh.nodes[**a]).total_cmp(&f(mesh.nodes[**b])))
+            .expect("ring has nodes")
+    };
+    let top = pick(&|p| p[1]);
+    let bottom = pick(&|p| -p[1]);
+    let side = pick(&|p| p[2]);
+    let mut loads = Vec::new();
+    for (name, node, tangential) in [
+        ("TFREE_A", top, 3u8),
+        ("TFREE_B", bottom, 3),
+        ("TFREE_C", side, 2),
+    ] {
+        mesh.node_sets.insert(name.into(), vec![node]);
+        for dof in [1, tangential] {
+            loads.push(Load::Fix {
+                set: name.into(),
+                first: dof,
+                last: dof,
+            });
+        }
+    }
+    loads
 }
 
 /// Body tube clamped at its aft end, with the worst axial compression `n`
@@ -314,14 +350,13 @@ pub(super) fn revolved(
         Err(err) => out.push(no_data(&stress_name, err, Some(time))),
     }
     if let Some(field) = thermal {
+        let mut free = mesh.clone();
+        let fixes = free_ring(&mut free, "v1");
         out.push(thermal_check(
             &format!("FE {kind} thermal stress"),
-            &mesh,
-            vec![Load::Fix {
-                set: "v1".into(),
-                first: 1,
-                last: 3,
-            }],
+            &free,
+            fixes,
+            "free to expand, so only temperature differences load it",
             field,
             e,
             nu,
@@ -507,6 +542,7 @@ pub(super) fn fin(
                 first: 1,
                 last: 6,
             }],
+            "root held rigidly at launch temperature, conservative where the body tube heats too",
             field,
             fin.youngs_modulus,
             fin.poisson,
