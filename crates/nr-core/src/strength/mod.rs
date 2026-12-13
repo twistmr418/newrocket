@@ -344,13 +344,18 @@ pub fn analyse(
                             Ok((e_mod, label)) => {
                                 let nu = property(m, &["poisson_ratio"], temp, None)
                                     .map_or(opts.default_poisson, |p| p.0);
-                                if opts.fea && c.kind == "bodytube" {
-                                    let allow = allow_min;
-                                    fe_allowable = allow;
-                                    let (fe_checks, map) = fea::tube(
+                                let fe = if !opts.fea {
+                                    None
+                                } else if c.kind == "bodytube" {
+                                    Some(fea::tube(
                                         &tube, c.length, worst.2, worst.3, worst.1, e_mod, nu,
-                                        allow, fs,
-                                    );
+                                        allow_min, fs,
+                                    ))
+                                } else {
+                                    fea_revolved(c, &tube, worst, e_mod, nu, allow_min, fs)
+                                };
+                                if let Some((fe_checks, map)) = fe {
+                                    fe_allowable = allow_min;
                                     checks.extend(fe_checks);
                                     fe_map =
                                         map.into_iter().map(|[x, a, s]| [c.x + x, a, s]).collect();
@@ -631,4 +636,83 @@ pub fn analyse(
         }
     }
     StrengthResult { envelope, parts }
+}
+
+/// FE model of a nose cone or transition (`--fea`), under the worst load
+/// found for it by the closed-form check. Tail cones are not modelled.
+#[allow(clippy::type_complexity)]
+fn fea_revolved(
+    c: &crate::design::Component,
+    tube: &Tube,
+    worst: (f64, f64, f64, f64, f64),
+    e: f64,
+    nu: f64,
+    allow: Option<f64>,
+    fs: f64,
+) -> Option<(Vec<Check>, Vec<[f64; 3]>)> {
+    let (_, time, n, m, _) = worst;
+    let t = tube.wall;
+    let l = c.length;
+    // Solid or thick-walled parts (balsa noses) are not shells.
+    if t > 0.2 * tube.outer_diameter / 2.0 {
+        return None;
+    }
+    match &c.geometry {
+        Geometry::NoseCone {
+            shape,
+            shape_parameter,
+            aft_radius,
+            flipped: false,
+            ..
+        } => {
+            // Mid-surface radius; the tip (first 5 %) is left out.
+            let r = |x: f64| {
+                (crate::shapes::radius(shape, x, *aft_radius, l, *shape_parameter) - t / 2.0)
+                    .max(t / 2.0)
+            };
+            Some(fea::revolved(
+                "nose",
+                &r,
+                0.05 * l,
+                l,
+                fea::Loading::Surface,
+                t,
+                n,
+                m,
+                time,
+                e,
+                nu,
+                allow,
+                fs,
+            ))
+        }
+        Geometry::Transition {
+            shape,
+            fore_radius,
+            aft_radius,
+            ..
+        } => {
+            let r = |x: f64| {
+                (crate::shapes::transition_radius(shape, x, *fore_radius, *aft_radius, l, 1.0)
+                    - t / 2.0)
+                    .max(t / 2.0)
+            };
+            Some(fea::revolved(
+                "transition",
+                &r,
+                0.0,
+                l,
+                fea::Loading::FrontEnd,
+                t,
+                n,
+                m,
+                time,
+                e,
+                nu,
+                allow,
+                fs,
+            ))
+        }
+        _ => None,
+    }
 }
