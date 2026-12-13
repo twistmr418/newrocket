@@ -210,6 +210,9 @@ async function runCheck() {
     fea: $<HTMLInputElement>("fea").checked,
     conduction: $<HTMLInputElement>("conduction").checked,
     fs: Number($<HTMLInputElement>("fs").value) || 1.5,
+    // Body heating at 9 angles from windward to leeward, for the heat map
+    // all the way round.
+    around: 9,
   };
   const started = performance.now();
   if (options.fea || options.conduction) toast("Running the finite-element and conduction models. This takes up to a minute.", "info", 60000);

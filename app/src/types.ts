@@ -111,6 +111,8 @@ export interface Station {
   span: number | null;
   peak: number;
   history: [number, number][];
+  /** The station round the body, windward (azimuth 0) to leeward (π). */
+  around?: { azimuth: number; peak: number; surface: number[] }[];
 }
 
 export interface ScenePart {
