@@ -332,6 +332,51 @@ async fn flight(sim: usize, state: St<'_>) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// A flight log (altimeter CSV) to lay over the simulated flight, with the
+/// measured-versus-simulated comparison and drag/recovery calibration.
+#[tauri::command]
+async fn load_log(path: String, sim: usize, state: St<'_>) -> Result<Value, String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+        log_overlay(&design, sim, &text)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn log_overlay(design: &Design, sim: usize, text: &str) -> Result<Value, String> {
+    use nr_core::flightlog::{self, Summary};
+    use nr_core::sim::SimOptions;
+    let log = flightlog::parse(text)?;
+    let opts = design
+        .simulations
+        .get(sim)
+        .map(SimOptions::from_simulation)
+        .unwrap_or_default();
+    let summary = |s: &Summary| {
+        serde_json::json!({
+            "apogee": s.apogee, "time_to_apogee": s.time_to_apogee,
+            "max_velocity": s.max_velocity, "descent": s.descent,
+            "drogue_descent": s.drogue_descent, "flight_time": s.flight_time,
+        })
+    };
+    let cmp = flightlog::compare(design, &opts, &log).ok();
+    Ok(serde_json::json!({
+        "time": log.time,
+        "altitude": log.height,
+        "speed": log.velocity,
+        "acceleration": log.acceleration,
+        "states": log.states,
+        "notes": log.notes,
+        "measured": cmp.as_ref().map(|c| summary(&c.measured)),
+        "simulated": cmp.as_ref().map(|c| summary(&c.simulated)),
+        "drag_factor": cmp.as_ref().and_then(|c| c.drag_factor),
+        "recovery_factor": cmp.as_ref().and_then(|c| c.recovery_factor),
+        "comparison_notes": cmp.map(|c| c.notes).unwrap_or_default(),
+    }))
+}
+
 /// Monte Carlo landings for one simulation: the file's own uncertainties
 /// when it has them, else the typical club-launch spreads (our assumption,
 /// said so in the reply).
@@ -424,6 +469,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_design,
             disperse,
+            load_log,
             edit_part,
             rename_part,
             set_part_material,
@@ -481,6 +527,39 @@ mod tests {
         assert!(w.stability.margin_calibers > 1.0);
         assert_eq!(w.geometry["parts"].as_array().unwrap().len(), 18);
         assert_eq!(w.geometry["motors"].as_array().unwrap().len(), 1);
+    }
+
+    /// A baro log (Eggtimer style, feet) of the example flown with 20 %
+    /// more drag than the design says.
+    pub(super) fn synthetic_log(d: &Design, sim: usize) -> String {
+        use nr_core::sim::{simulate, SimOptions};
+        use std::fmt::Write;
+        let mut opts = SimOptions::from_simulation(&d.simulations[sim]);
+        opts.variation.drag = 1.2;
+        let t = simulate(d, &opts).unwrap();
+        let t0 = t.event_time("launch").unwrap_or(0.0);
+        let mut csv = String::from("Eggtimer Quantum\nFlight 7\nT,Alt (ft),Other\n");
+        let mut next = 0.0;
+        for i in 0..t.time.len() {
+            let tt = t.time[i] - t0;
+            if tt + 1e-9 >= next {
+                writeln!(csv, "{tt:.3},{:.2},0", t.altitude[i] / 0.3048).unwrap();
+                next += 0.05;
+            }
+        }
+        csv
+    }
+
+    #[test]
+    fn log_overlay_reads_the_log_and_finds_the_extra_drag() {
+        let d = session().design;
+        let v = log_overlay(&d, 2, &synthetic_log(&d, 2)).unwrap();
+        assert!(v["time"].as_array().unwrap().len() > 100);
+        let f = v["drag_factor"].as_f64().unwrap();
+        assert!((f - 1.2).abs() < 0.05, "drag factor {f}");
+        assert!(
+            v["measured"]["apogee"].as_f64().unwrap() < v["simulated"]["apogee"].as_f64().unwrap()
+        );
     }
 
     #[test]
@@ -582,6 +661,8 @@ mod fixtures {
         };
         write("check.json", &reply);
         write("landings.json", &landings(&s.design, 2, Some(60)));
+        let log = super::tests::synthetic_log(&s.design, 2);
+        write("log.json", &log_overlay(&s.design, 2, &log).unwrap());
     }
 
     mod erased {

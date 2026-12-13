@@ -29,6 +29,8 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
           case 'open_design': case 'undo': case 'redo': case 'edit_part': case 'rename_part': case 'set_part_material': case 'save_design': return j('workspace.json');
           case 'flight': return j('flight.json');
           case 'disperse': return j('landings.json');
+          case 'load_log': return j('log.json');
+          case 'plugin:dialog|open': return '/x/flight-log.csv';
           case 'run_check': await new Promise(r => setTimeout(r, 800)); return j('check.json');
           case 'materials_dir': return '/x/materials';
           default: console.log('unmocked', cmd); return null;
