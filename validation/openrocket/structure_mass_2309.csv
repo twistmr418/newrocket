@@ -1,0 +1,12 @@
+design,mass_kg,cg_m,longitudinal_inertia_kgm2,rotational_inertia_kgm2
+3D_printable_nose_cone_and_fins,0.057420,0.214561,0.00057486,0.00001403
+ARC_payload_rocket,0.267512,0.509533,0.02858612,0.00015312
+Airstart_timing,9.859286,0.920263,6.43406492,0.04668342
+Chute_release,0.910744,0.421266,0.09028125,0.00103462
+Deployable_payload,0.065363,0.230803,0.00127668,0.00000899
+Dual_parachute_deployment,1.360777,0.884771,0.16574237,0.00107888
+Pods--airframes_and_winglets,0.058709,0.212237,0.00115817,0.00004550
+Pods--powered_with_recovery_deployment,0.065376,0.054378,0.00044553,0.00004505
+Simulation_scripting,7.003641,1.359885,3.95419666,0.03256921
+Three_stage_low_power_rocket,0.079890,0.315867,0.00221335,0.00003063
+Two_stage_high_power_rocket,1.956061,1.226799,0.51420026,0.00705567
