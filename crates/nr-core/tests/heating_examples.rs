@@ -243,3 +243,43 @@ fn windward_side_is_hotter_and_a_shock_on_a_fin_is_flagged() {
         r2.warnings
     );
 }
+
+#[test]
+fn heat_map_round_the_body_runs_from_windward_to_leeward() {
+    let lib = Library::load_dir(&root().join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root().join("materials/aliases.toml")).unwrap();
+    let d = read_file(&root().join("validation/openrocket/or2309/Dual_parachute_deployment.ork"))
+        .unwrap();
+    let opts = HeatingOptions {
+        gust_speed: 30.0,
+        around: 5,
+        ..Default::default()
+    };
+    let r = analyse(&d, 2, &lib, &aliases, &opts).unwrap();
+    let nose = r.parts.iter().find(|p| p.kind == "nosecone").unwrap();
+    let st = nose
+        .stations
+        .iter()
+        .find(|s| s.label.contains("10%"))
+        .unwrap();
+    assert_eq!(st.around.len(), 5);
+    // Windward first, the same as the station itself.
+    assert_eq!(st.around[0].azimuth, 0.0);
+    assert_eq!(
+        st.around[0].peak_surface_temperature,
+        st.peak_surface_temperature
+    );
+    assert!((st.around[4].azimuth - std::f64::consts::PI).abs() < 1e-12);
+    // Hottest windward, coolest leeward, never warmer going round.
+    for w in st.around.windows(2) {
+        assert!(w[1].peak_surface_temperature <= w[0].peak_surface_temperature + 1e-9);
+    }
+    assert!(st.around[0].peak_surface_temperature > st.around[4].peak_surface_temperature + 0.5);
+    assert_eq!(st.around[2].surface.len(), st.history.len());
+    // Stagnation points and fins are not repeated round the body.
+    assert!(nose
+        .stations
+        .iter()
+        .filter(|s| s.label.contains("tip"))
+        .all(|s| s.around.is_empty()));
+}

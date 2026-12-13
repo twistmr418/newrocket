@@ -102,6 +102,21 @@ function stationTemp(s: Station, t: number | null): number {
   return t == null ? s.peak : interp(s.history, t);
 }
 
+/** Temperature at angle `phi` from windward (0..π) round a body station. */
+function aroundTemp(s: Station, phi: number, t: number | null): number {
+  const ar = s.around;
+  if (!ar || ar.length < 2) return stationTemp(s, t);
+  const at = (k: number) => {
+    if (t == null) return ar[k].peak;
+    const table: [number, number][] = s.history.map((h, j) => [h[0], ar[k].surface[j] ?? h[1]]);
+    return interp(table, t);
+  };
+  let k = 0;
+  while (k < ar.length - 2 && ar[k + 1].azimuth < phi) k++;
+  const f = Math.max(0, Math.min(1, (phi - ar[k].azimuth) / (ar[k + 1].azimuth - ar[k].azimuth || 1)));
+  return at(k) + (at(k + 1) - at(k)) * f;
+}
+
 export class Rocket {
   readonly group = new THREE.Group();
   readonly length: number;
@@ -341,7 +356,9 @@ export class Rocket {
               temp = tsum / wsum;
             } else {
               const x = this.length - pos.getY(i);
-              const table: [number, number][] = sp.stations.map((s) => [s.x, stationTemp(s, t)]);
+              // Windward is +x in the rocket's frame.
+              const phi = Math.abs(Math.atan2(pos.getZ(i), pos.getX(i)));
+              const table: [number, number][] = sp.stations.map((s) => [s.x, aroundTemp(s, phi, t)]);
               temp = interp(table, x);
             }
           }

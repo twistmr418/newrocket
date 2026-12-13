@@ -3,7 +3,7 @@
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
 //! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID]
-//!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
+//!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--around N] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
 //!                             (flown by our simulator when the file has none,
@@ -37,7 +37,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--around N] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     eprintln!("       nr convert <design.ork> <design.nr.toml>");
@@ -60,6 +60,7 @@ struct CheckArgs {
     transition_re: Option<f64>,
     tip_radius: Option<f64>,
     gust: f64,
+    around: usize,
     fs: f64,
     opening_shock: f64,
     assign: Vec<(String, String)>,
@@ -89,6 +90,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         transition_re: None,
         tip_radius: None,
         gust: LoadOptions::default().gust_speed,
+        around: 0,
         fs: StrengthOptions::default().factor_of_safety,
         opening_shock: RecoveryOptions::default().opening_shock_factor,
         assign: Vec::new(),
@@ -128,6 +130,11 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
                     .ok_or("--assign takes \"PART NAME=library-id\"")?;
                 a.assign
                     .push((part.trim().to_string(), id.trim().to_string()));
+            }
+            "--around" => {
+                a.around = val()?
+                    .parse()
+                    .map_err(|_| "--around takes a count, e.g. 9")?
             }
             "--gust" => a.gust = val()?.parse().map_err(|_| "--gust takes m/s")?,
             "--fs" => a.fs = val()?.parse().map_err(|_| "--fs takes a number")?,
@@ -199,6 +206,7 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         transition_re: a.transition_re,
         tip_radius: a.tip_radius,
         gust: a.gust,
+        around: a.around,
         fs: a.fs,
         opening_shock: a.opening_shock,
         assign: a.assign.clone(),

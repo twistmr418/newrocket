@@ -749,6 +749,7 @@ mod fixtures {
         write("flight.json", &nr_core::viewer::flight(&d, 2, 800));
         let options = CheckOptions {
             sim: Some(2),
+            around: 9,
             ..Default::default()
         };
         let mut d = s.design.clone();
