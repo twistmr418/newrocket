@@ -14,6 +14,7 @@ import { HEAT, STRESS, STATUS, css } from "./ramps";
 import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
+import { guideFor } from "./guide";
 import type { CheckReply, Flight, Landings, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -280,9 +281,55 @@ function renderTree() {
     const r = partResult(p.index);
     b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(p.name)}</span><span class="kd">${esc(KIND[p.kind] ?? p.kind)}</span>`;
     b.addEventListener("click", () => select(p.index === state.selected ? null : p.index, true));
+    // Rest the pointer (or keyboard focus) on a part for a moment to read
+    // what it is, what it does and where it goes.
+    b.setAttribute("aria-describedby", "partGuide");
+    const show = () => scheduleGuide(p, b);
+    b.addEventListener("pointerenter", show);
+    b.addEventListener("focus", show);
+    b.addEventListener("pointerleave", hideGuide);
+    b.addEventListener("blur", hideGuide);
+    b.addEventListener("pointerdown", hideGuide);
     li.append(b);
     list.append(li);
   }
+}
+
+// ---------- part guide (hover help in the tree) ----------
+
+const GUIDE_DELAY_MS = 3000;
+let guideTimer = 0;
+
+function scheduleGuide(p: PartInfo, row: HTMLElement) {
+  window.clearTimeout(guideTimer);
+  guideTimer = window.setTimeout(() => showGuide(p, row), GUIDE_DELAY_MS);
+}
+
+function hideGuide() {
+  window.clearTimeout(guideTimer);
+  $("partGuide").hidden = true;
+}
+
+function showGuide(p: PartInfo, row: HTMLElement) {
+  const g = guideFor(p.kind, p.name);
+  const box = $("partGuide");
+  const geo = state.ws?.geometry.parts.find((q) => q.index === p.index);
+  const parent = geo?.parent != null ? state.ws?.parts.find((q) => q.index === geo.parent) : null;
+  const facts = [
+    p.material ? `Material: ${esc(p.material)}` : "",
+    p.mass > 0 ? `Mass: ${fmt.kg(p.mass)}` : "",
+    geo ? `${fmt.mm(geo.x)} mm from the nose tip${parent ? `, in ${esc(parent.name)}` : ""}` : "",
+  ].filter(Boolean);
+  box.innerHTML = `<h4>${esc(p.name)}<small>${esc(KIND[p.kind] ?? p.kind)}</small></h4>
+    ${g ? `<dl><dt>What it is</dt><dd>${esc(g.what)}</dd><dt>What it does</dt><dd>${esc(g.does)}</dd><dt>Where it goes</dt><dd>${esc(g.where)}</dd></dl>` : ""}
+    ${facts.length ? `<p class="facts">${facts.join("<br>")}</p>` : ""}`;
+  box.hidden = false;
+  // Beside the parts panel, level with the row, kept on screen.
+  const r = row.getBoundingClientRect();
+  const panel = row.closest("aside, nav, section")?.getBoundingClientRect() ?? r;
+  const h = box.offsetHeight;
+  box.style.left = `${panel.right + 10}px`;
+  box.style.top = `${Math.max(12, Math.min(window.innerHeight - h - 12, r.top + r.height / 2 - h / 2))}px`;
 }
 
 function silhouette(ws: Workspace): string {
