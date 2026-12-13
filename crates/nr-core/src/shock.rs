@@ -234,6 +234,73 @@ pub fn tangent_cone(m: f64, angle: f64) -> EdgeRatios {
     }
 }
 
+/// Edge conditions on a flat surface (a fin face) inclined at `angle` to the
+/// flow, by the tangent-wedge method: the exact attached oblique shock (weak
+/// solution), Prandtl–Meyer expansion for a negative angle, and modified
+/// Newtonian pressure behind a normal shock once the shock detaches.
+pub fn tangent_wedge(m: f64, angle: f64) -> EdgeRatios {
+    if m <= 1.0 || angle.abs() < 1e-6 {
+        return EdgeRatios::free_stream(m);
+    }
+    if angle < 0.0 {
+        return expand(EdgeRatios::free_stream(m), -angle);
+    }
+    // Deflection rises from 0 at the Mach angle to its maximum, then falls:
+    // find the maximum, then the weak shock below it by bisection.
+    let mu = (1.0 / m).asin();
+    let pi2 = std::f64::consts::FRAC_PI_2;
+    let (mut a, mut b) = (mu, pi2);
+    for _ in 0..100 {
+        let (c1, c2) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+        if oblique_deflection(m, c1) < oblique_deflection(m, c2) {
+            a = c1;
+        } else {
+            b = c2;
+        }
+    }
+    let beta_max = 0.5 * (a + b);
+    if angle >= oblique_deflection(m, beta_max) {
+        let p02 = p0_ratio(m) * normal_shock_p0_ratio(m);
+        let p = 1.0 + (p02 - 1.0) * angle.sin().powi(2);
+        let me = mach_from_p0_ratio(p02 / p);
+        return EdgeRatios {
+            mach: me,
+            pressure: p,
+            temperature: t0_ratio(m) / t0_ratio(me),
+        };
+    }
+    let (mut lo, mut hi) = (mu, beta_max);
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        if oblique_deflection(m, mid) < angle {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let beta = 0.5 * (lo + hi);
+    let mn2 = (m * beta.sin()).powi(2);
+    let pressure = 1.0 + 2.0 * G / (G + 1.0) * (mn2 - 1.0);
+    let rho = (G + 1.0) * mn2 / ((G - 1.0) * mn2 + 2.0);
+    let temperature = pressure / rho;
+    let mn_behind2 = (mn2 + 2.0 / (G - 1.0)) / (2.0 * G / (G - 1.0) * mn2 - 1.0);
+    EdgeRatios {
+        mach: mn_behind2.sqrt() / (beta - angle).sin(),
+        pressure,
+        temperature,
+    }
+}
+
+/// `then` applied to the flow already in state `first` (both as ratios to
+/// their own upstream state), as ratios to the original free stream.
+pub fn compound(first: EdgeRatios, then: EdgeRatios) -> EdgeRatios {
+    EdgeRatios {
+        mach: then.mach,
+        pressure: first.pressure * then.pressure,
+        temperature: first.temperature * then.temperature,
+    }
+}
+
 /// Body flow well behind a nose whose surface meets the free stream at
 /// `nose_angle`: back at free-stream static pressure, but with the total
 /// pressure the nose shock took away (so slightly slower and hotter).
@@ -314,6 +381,23 @@ mod tests {
         let x = expand(EdgeRatios::free_stream(2.0), deg(10.0));
         assert!((x.temperature * t0_ratio(x.mach) - t0_ratio(2.0)).abs() < 1e-9);
         assert!((prandtl_meyer(x.mach) - prandtl_meyer(2.0) - deg(10.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn wedge_matches_oblique_shock_tables() {
+        // NACA 1135 chart: M = 2, 10° wedge: β = 39.31°, p2/p1 = 1.7066,
+        // M2 = 1.6405, ρ2/ρ1 = 1.4584, so T2/T1 = 1.1702.
+        let e = tangent_wedge(2.0, deg(10.0));
+        assert!((e.pressure - 1.7066).abs() < 2e-3, "{}", e.pressure);
+        assert!((e.mach - 1.6405).abs() < 2e-3, "{}", e.mach);
+        assert!((e.temperature - 1.1702).abs() < 2e-3, "{}", e.temperature);
+        // A wedge compresses more than a cone of the same angle.
+        assert!(e.pressure > tangent_cone(2.0, deg(10.0)).pressure);
+        // Past the maximum deflection (about 22.97° at M = 2) the shock detaches.
+        let d = tangent_wedge(2.0, deg(30.0));
+        assert!(d.mach < 2.0 && d.pressure > e.pressure);
+        // Total temperature is kept through the shock.
+        assert!((e.temperature * t0_ratio(e.mach) - t0_ratio(2.0)).abs() < 1e-6);
     }
 
     #[test]

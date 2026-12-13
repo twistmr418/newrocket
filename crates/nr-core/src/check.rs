@@ -147,6 +147,7 @@ pub fn run(
         transition_reynolds: o.transition_re,
         fin_conduction: o.conduction,
         nose_conduction: o.conduction,
+        gust_speed: o.gust,
         ..Default::default()
     };
     if let Some(r) = o.tip_radius {
