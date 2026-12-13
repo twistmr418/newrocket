@@ -1,0 +1,14 @@
+id = "chamis-retention-nasa-example"
+model = "safety.chamis_retention"
+description = "Matrix property retention of a wet epoxy at 250 °F (Tgw 353.3 °F, Tgd 420 °F, reference 70 °F), in °F as in the source."
+reference = "Chamis, Simplified composite micromechanics equations for hygral, thermal and mechanical properties, NASA TM-83320 (1983), worked example: P/P0 = 0.543"
+reference_kind = "published"
+
+[inputs]
+tg_wet = 353.3
+temperature = 250.0
+tg_dry = 420.0
+reference_temperature = 70.0
+
+[expected]
+retention = { value = 0.543, abs_tol = 5e-4 }

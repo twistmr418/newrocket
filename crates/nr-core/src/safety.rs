@@ -50,6 +50,22 @@ pub fn flutter_verdict(flutter_speed: f64, flight_speed: f64, required_ratio: f6
     load_verdict(flutter_speed, flight_speed, required_ratio)
 }
 
+/// Fraction of a matrix-dominated composite property left at temperature
+/// `t`, from Chamis's hygrothermal degradation fit (NASA TM-83320, 1983,
+/// figure 10): P/P0 = √((Tgw − T) / (Tgd − T0)). `tg_wet` is the glass
+/// transition of the resin as it is (equal to `tg_dry` for a dry resin),
+/// `t0` the temperature of the reference value. Zero at or above Tgw; one
+/// at or below T0. Any consistent temperature unit works.
+pub fn chamis_retention(tg_wet: f64, t: f64, tg_dry: f64, t0: f64) -> f64 {
+    if t <= t0 {
+        return 1.0;
+    }
+    if t >= tg_wet || tg_dry <= t0 {
+        return 0.0;
+    }
+    ((tg_wet - t) / (tg_dry - t0)).sqrt().min(1.0)
+}
+
 /// Worst of several verdicts.
 pub fn worst(verdicts: impl IntoIterator<Item = Verdict>) -> Verdict {
     verdicts.into_iter().max().unwrap_or(Verdict::Pass)

@@ -69,6 +69,17 @@ fn regime(inputs: &BTreeMap<String, f64>) -> Result<aerothermal::Regime, String>
 pub fn run_model(model: &str, i: &BTreeMap<String, f64>) -> Result<BTreeMap<String, f64>, String> {
     let mut out = BTreeMap::new();
     match model {
+        "safety.chamis_retention" => {
+            out.insert(
+                "retention".into(),
+                crate::safety::chamis_retention(
+                    get(i, "tg_wet")?,
+                    get(i, "temperature")?,
+                    get(i, "tg_dry")?,
+                    get(i, "reference_temperature")?,
+                ),
+            );
+        }
         "atmosphere.standard" => {
             let a = atmosphere::standard(
                 get(i, "altitude_m")?,

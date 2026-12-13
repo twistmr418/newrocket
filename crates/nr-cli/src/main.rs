@@ -174,6 +174,11 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
     };
     let sopts = StrengthOptions {
         factor_of_safety: a.fs,
+        resin_tg: a.resin.as_deref().and_then(|id| lib.get(id)).and_then(|r| {
+            r.limit("glass_transition_wet")
+                .or_else(|| r.limit("glass_transition"))
+                .map(|tg| (tg, format!("{} Tg {:.0} °C", r.name, tg - 273.15)))
+        }),
         ..Default::default()
     };
     let mut assumptions = assumptions;
@@ -279,7 +284,11 @@ fn print_report(r: &report::Report) {
                 .map(|v| format!("{:.2} MPa", v / 1e6))
                 .unwrap_or_else(|| "-".into()),
             p.utilisation
-                .map(|v| format!("{:.0}%", 100.0 * v))
+                .map(|v| if v >= 99.0 {
+                    ">999%".to_string()
+                } else {
+                    format!("{:.0}%", 100.0 * v)
+                })
                 .unwrap_or_else(|| "-".into())
         );
         for c in &p.checks {
