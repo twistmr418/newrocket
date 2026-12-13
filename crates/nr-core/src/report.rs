@@ -82,6 +82,25 @@ pub struct Report {
     pub status: Status,
 }
 
+fn worst(statuses: impl Iterator<Item = Status>) -> Status {
+    statuses
+        .filter(|s| *s != Status::NoData)
+        .max()
+        .unwrap_or(Status::NoData)
+}
+
+impl Report {
+    /// Add checks made elsewhere (such as recovery loads) to a part and
+    /// update its verdict and the overall verdict.
+    pub fn add_checks(&mut self, component: usize, checks: &[Check]) {
+        if let Some(p) = self.parts.iter_mut().find(|p| p.component == component) {
+            p.checks.extend(checks.iter().cloned());
+            p.status = worst(p.checks.iter().map(|c| c.status));
+        }
+        self.status = worst(self.parts.iter().map(|p| p.status));
+    }
+}
+
 /// Options that affect verdicts.
 #[derive(Debug, Clone)]
 pub struct ReportOptions {

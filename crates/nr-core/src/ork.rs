@@ -667,6 +667,15 @@ impl Builder {
                 outer_radius: auto_radius("outerradius", prev_r, w),
                 thickness,
             },
+            // OpenRocket's default parachute Cd when it is left on auto.
+            "parachute" => Geometry::Recovery {
+                cd: num(c, "cd").or(Some(0.8)),
+                area: std::f64::consts::PI * num(c, "diameter").unwrap_or(0.0).powi(2) / 4.0,
+            },
+            "streamer" => Geometry::Recovery {
+                cd: num(c, "cd"),
+                area: num(c, "striplength").unwrap_or(0.0) * num(c, "stripwidth").unwrap_or(0.0),
+            },
             _ => Geometry::Other,
         }
     }

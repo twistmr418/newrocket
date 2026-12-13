@@ -174,7 +174,10 @@ pub enum Geometry {
         outer_radius: f64,
         inner_radius: f64,
     },
-    /// Recovery devices, mass components, shock cords, rail buttons, assemblies.
+    /// Parachute or streamer: drag coefficient (None when `auto` and not
+    /// known) and reference area, m².
+    Recovery { cd: Option<f64>, area: f64 },
+    /// Mass components, shock cords, rail buttons, assemblies.
     Other,
 }
 
