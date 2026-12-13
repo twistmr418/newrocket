@@ -34,6 +34,8 @@ separately from the Rust code so one mistake is not copied into both.
 | CSV flight reader, SI and imperial | 1 flight, 10 columns | cross-code (OpenRocket exporter) |
 | Layered-wall conduction | semi-infinite slab; thin metal wall; energy conservation | analytic |
 | Stagnation heating (sphere, swept cylinder) | Mach 2 tip, Mach 3 leading edge | hand calculation |
+| Part masses and CGs | 278 parts in 16 OpenRocket examples: 97 % within 5 %, total within 2 % | cross-code (OpenRocket) |
+| Flight loads | every stored flight: tail carries exactly the thrust and no bending moment (free-body closure); modelled CP within 5 % of length of OpenRocket's in 80 % of flights | closure + cross-code |
 | Heating along stored flights | every station of every OpenRocket example stays between the coldest air and the hottest total temperature; faster flight heats more | physical bounds |
 
 ## Next cases (Phase 1)

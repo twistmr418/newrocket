@@ -17,15 +17,21 @@ Durations assume about two developers working half-time.
 - [x] CI: format, lint, tests, Python bindings
 - [x] Materials database format, loader, validation, 4 sourced seed materials
 - [x] Validation suite: 10 reference cases (published, analytic, hand calculation)
-- [ ] Push to GitHub and turn on CI
-- [ ] OpenRocket cross-code harness (run OpenRocket headless on reference designs)
+- [x] Push to GitHub and turn on CI
+- [x] OpenRocket cross-code harness (OpenRocket's own JUnit run dumps positions and masses: `validation/openrocket/`)
 - [ ] Grow materials library (see materials/README.md gaps)
 
-## Phase 1 first tasks
+## Phase 1 checklist
 
-1. `.ork` reader: unzip, parse the XML component tree into the design model (geometry, materials, fin planforms, wall thicknesses).
-2. OpenRocket flight CSV reader: time, altitude, velocity, Mach, angle of attack, accelerations.
-3. Station model: split each component's surface into stations with running length from its leading edge.
-4. 1D layered-wall transient conduction (finite differences) for composites.
-5. Load-case extraction and shear/moment diagrams.
-6. Per-part safety report (JSON first, then PDF) and a minimal Three.js viewer.
+- [x] `.ork` reader: component tree, positions (311 parts match OpenRocket), materials, fin planforms, wall thicknesses, stored flights
+- [x] OpenRocket flight CSV reader, any units
+- [x] Per-part mass and CG (275 of 278 parts within 5 % of OpenRocket, total within 0.1 %)
+- [x] Heating stations and 1D layered-wall transient conduction
+- [x] Load cases: axial compression and bending moment along the airframe from lift-off to apogee, with design gust and inertial relief
+- [x] Airframe stress, shell buckling, fin root bending, fin flutter
+- [x] Per-part safety report (text and JSON) and a self-contained 3D heat and margin viewer (`nr check --html`)
+- [ ] Strength and stiffness data for paper tubes, plywood, balsa and fibreglass tubes (most hobby parts show NO DATA for stresses today)
+- [ ] Strength curves at temperature (today strength is only known near room temperature, so hot parts show NO DATA for stress)
+- [ ] Shock-layer edge conditions for surface heating above Mach 1
+- [ ] Deployment, landing and launch-rail loads
+- [ ] Compare verdicts with 3 flown rockets (gate to Phase 2)

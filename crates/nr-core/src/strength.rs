@@ -48,6 +48,10 @@ pub struct PartStrength {
     pub peak_stress: Option<f64>,
     /// Highest utilisation (applied · FS / allowable) over all checks.
     pub utilisation: Option<f64>,
+    /// Peak stress at each checked station along the part: [x, Pa].
+    pub stress_profile: Vec<[f64; 2]>,
+    /// Utilisation at each checked station against the lowest allowable: [x, −].
+    pub utilisation_profile: Vec<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,20 +100,18 @@ fn property(m: &Material, names: &[&str], t: f64) -> Result<(f64, String), Strin
         match m.property_at(n, t) {
             Ok(v) => return Ok((v, n.replace('_', " "))),
             Err(e) if m.properties.contains_key(*n) => {
-                // No data at the flight temperature: fall back to the
-                // room-temperature value and say so. The temperature check
-                // judges whether the part is too hot to keep its strength.
-                if let Ok(v) = m.property_at(n, ROOM) {
-                    return Ok((
+                // Project rule: never use a value outside its temperature
+                // range. Say what the room-temperature value is, so the user
+                // knows what data would settle it.
+                last = match m.property_at(n, ROOM) {
+                    Ok(v) => format!(
+                        "{e}; the room-temperature {} is {:.3e}, with no value recorded at {:.0} °C",
+                        n.replace('_', " "),
                         v,
-                        format!(
-                            "room-temperature {} (no data at {:.0} °C)",
-                            n.replace('_', " "),
-                            t - 273.15
-                        ),
-                    ));
-                }
-                last = e.to_string()
+                        t - 273.15
+                    ),
+                    Err(_) => e.to_string(),
+                };
             }
             Err(_) => {}
         }
@@ -206,6 +208,8 @@ pub fn analyse(
         let mat = library_material(design, ci, heating, lib, aliases);
         let mut checks = Vec::new();
         let mut peak_stress = None;
+        let mut stress_profile: Vec<[f64; 2]> = Vec::new();
+        let mut utilisation_profile: Vec<[f64; 2]> = Vec::new();
         let mut utilisation: Option<f64> = None;
         let mut note_util = |u: f64| utilisation = Some(utilisation.map_or(u, |x: f64| x.max(u)));
 
@@ -213,6 +217,7 @@ pub fn analyse(
             // Worst combined compressive stress over stations and time.
             let mut worst = (0.0, 0.0, 0.0, 0.0, 0.0); // stress, time, N, M, buckling-equivalent
             let mut worst_tube = None;
+            let mut allow_min: Option<f64> = None;
             for &(x, r, t) in &sections {
                 if r <= 0.0 || t <= 0.0 {
                     continue;
@@ -222,14 +227,17 @@ pub fn analyse(
                     wall: t.min(r),
                 };
                 let k = loads.station(x);
+                let mut here: f64 = 0.0;
                 for s in &loads.samples {
                     let (n, m) = (s.axial[k].max(0.0), s.moment[k]);
                     let sigma = tube.peak_compressive_stress(n, m);
+                    here = here.max(sigma);
                     if sigma > worst.0 {
                         worst = (sigma, s.time, n, m, 0.0);
                         worst_tube = Some(tube);
                     }
                 }
+                stress_profile.push([x, here]);
             }
             if let Some(tube) = worst_tube {
                 peak_stress = Some(worst.0);
@@ -245,6 +253,7 @@ pub fn analyse(
                         match property(m, &["compressive_strength", "yield_strength"], temp) {
                             Ok((allow, label)) => {
                                 note_util(worst.0 * fs / allow);
+                                allow_min = Some(allow_min.map_or(allow, |a| a.min(allow)));
                                 checks.push(verdict_check(
                                     "airframe stress",
                                     allow,
@@ -266,6 +275,7 @@ pub fn analyse(
                                     .map_or(opts.default_poisson, |p| p.0);
                                 let cr = tube.buckling_stress(e_mod, nu);
                                 note_util(worst.0 * fs / cr);
+                                allow_min = Some(allow_min.map_or(cr, |a| a.min(cr)));
                                 checks.push(verdict_check(
                                     "shell buckling",
                                     cr,
@@ -288,6 +298,12 @@ pub fn analyse(
                         Some(worst.1),
                     )),
                 }
+            }
+            if let Some(a) = allow_min {
+                utilisation_profile = stress_profile
+                    .iter()
+                    .map(|p| [p[0], p[1] * fs / a])
+                    .collect();
             }
         }
 
@@ -409,6 +425,8 @@ pub fn analyse(
                 checks,
                 peak_stress,
                 utilisation,
+                stress_profile,
+                utilisation_profile,
             });
         }
     }

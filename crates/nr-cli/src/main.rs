@@ -4,7 +4,7 @@
 //! nr inspect <design.ork>     list parts, materials and stored flights
 //! nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
-//!          [--assign "PART=ID"]... [--json OUT]
+//!          [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
 //!                             and report per-part verdicts
 //! ```
@@ -16,11 +16,13 @@ use nr_core::materials::{Aliases, Library};
 use nr_core::report::{self, ReportOptions};
 use nr_core::strength::{self, StrengthOptions};
 use std::path::{Path, PathBuf};
+
+mod viewer;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--assign PART=ID]... [--json OUT]");
+    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--assign PART=ID]... [--json OUT] [--html OUT]");
     ExitCode::from(2)
 }
 
@@ -36,6 +38,7 @@ struct CheckArgs {
     fs: f64,
     assign: Vec<(String, String)>,
     json: Option<PathBuf>,
+    html: Option<PathBuf>,
 }
 
 fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
@@ -56,6 +59,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         fs: StrengthOptions::default().factor_of_safety,
         assign: Vec::new(),
         json: None,
+        html: None,
     };
     while let Some(flag) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{flag} needs a value"));
@@ -85,6 +89,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--gust" => a.gust = val()?.parse().map_err(|_| "--gust takes m/s")?,
             "--fs" => a.fs = val()?.parse().map_err(|_| "--fs takes a number")?,
             "--json" => a.json = Some(PathBuf::from(val()?)),
+            "--html" => a.html = Some(PathBuf::from(val()?)),
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -222,6 +227,17 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         )
         .map_err(|e| e.to_string())?;
         println!("\nfull results written to {}", path.display());
+    }
+    if let Some(path) = &a.html {
+        let page = viewer::render(
+            &design,
+            &rep,
+            &heating,
+            strength_result.as_ref(),
+            sopts.factor_of_safety,
+        );
+        std::fs::write(path, page).map_err(|e| e.to_string())?;
+        println!("3D viewer written to {}", path.display());
     }
     Ok(rep.status)
 }

@@ -60,7 +60,7 @@ pub enum MaterialError {
     },
     #[error("{material}: {message}")]
     Invalid { material: String, message: String },
-    #[error("{material}.{property}: no data at {temperature} K (valid {min}..{max} K)")]
+    #[error("{material}.{property}: no data at {temperature:.1} K (valid {min:.1}..{max:.1} K)")]
     OutOfRange {
         material: String,
         property: String,
