@@ -34,6 +34,7 @@ pub mod thermal;
 pub mod validation;
 
 /// Physical constants used across modules.
+pub mod conduction;
 pub mod constants {
     /// Specific gas constant of dry air, J/(kg·K) (US Standard Atmosphere 1976).
     pub const R_AIR: f64 = 287.052_87;

@@ -89,3 +89,109 @@ fn faster_flight_heats_more() {
     assert!(mach(fast) > mach(slow) + 0.1);
     assert!(peak_nose(fast) > peak_nose(slow) + 1.0);
 }
+
+/// 3D fin conduction on the supersonic example: away from the leading
+/// edge the faces agree with the 1D stations (heat runs mostly through the
+/// thickness there), the leading edge heats through deeper than a 1D wall
+/// can show, nothing exceeds the flight's total temperature, and the root
+/// bond line is reported.
+#[test]
+fn conduction_bodies_agree_with_1d_away_from_edges() {
+    let lib = Library::load_dir(&root().join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root().join("materials/aliases.toml")).unwrap();
+    let d = read_file(&root().join("validation/openrocket/examples/Dual parachute deployment.ork"))
+        .unwrap();
+    let si = d
+        .simulations
+        .iter()
+        .position(|s| s.branches.first().is_some_and(|b| !b.is_empty()))
+        .unwrap();
+    let one = analyse(&d, si, &lib, &aliases, &HeatingOptions::default()).unwrap();
+    let three = analyse(
+        &d,
+        si,
+        &lib,
+        &aliases,
+        &HeatingOptions {
+            fin_conduction: true,
+            nose_conduction: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let fins = |r: &nr_core::heating::HeatingResult| {
+        r.parts
+            .iter()
+            .find(|p| p.kind.contains("fin"))
+            .unwrap()
+            .stations
+            .clone()
+    };
+    let (a, b) = (fins(&one), fins(&three));
+    let find = |v: &[nr_core::heating::StationResult], l: &str| {
+        v.iter().find(|s| s.label.starts_with(l)).unwrap().clone()
+    };
+    for l in [
+        "25% chord, 50% span",
+        "75% chord, 50% span",
+        "75% chord, 10% span",
+    ] {
+        let (s1, s3) = (find(&a, l), find(&b, l));
+        assert!(
+            (s1.peak_surface_temperature - s3.peak_surface_temperature).abs() < 3.0,
+            "{l}: 1D {} vs 3D {}",
+            s1.peak_surface_temperature,
+            s3.peak_surface_temperature
+        );
+    }
+    let (le1, le3) = (
+        find(&a, "leading edge, 50% span"),
+        find(&b, "leading edge, 50% span"),
+    );
+    assert!(le3.peak_inner_temperature > le1.peak_inner_temperature);
+    let b0 = d.simulations[si].branches.first().unwrap();
+    let t_total = b0
+        .column("air_temperature")
+        .unwrap()
+        .iter()
+        .zip(b0.column("mach_number").unwrap())
+        .filter(|(t, m)| t.is_finite() && m.is_finite())
+        .map(|(t, m)| t * (1.0 + 0.2 * m * m))
+        .fold(0.0, f64::max);
+    for s in &b {
+        assert!(s.peak_surface_temperature <= t_total + 0.5, "{}", s.label);
+        assert!(
+            s.peak_inner_temperature <= s.peak_surface_temperature + 0.5,
+            "{}",
+            s.label
+        );
+    }
+    assert!(b.iter().any(|s| s.label.starts_with("root bond line")));
+    // Nose: along the cone the 2D body agrees with the 1D stations; the
+    // sharp tip, solid near the point, heats right through.
+    let nose = |r: &nr_core::heating::HeatingResult| {
+        r.parts
+            .iter()
+            .find(|p| p.kind == "nosecone")
+            .unwrap()
+            .stations
+            .clone()
+    };
+    let (n1, n2) = (nose(&one), nose(&three));
+    for l in ["30% length", "50% length", "90% length"] {
+        let (s1, s2) = (find(&n1, l), find(&n2, l));
+        assert!(
+            (s1.peak_surface_temperature - s2.peak_surface_temperature).abs() < 3.0
+                && (s1.peak_inner_temperature - s2.peak_inner_temperature).abs() < 3.0,
+            "{l}: 1D {}/{} vs 2D {}/{}",
+            s1.peak_surface_temperature,
+            s1.peak_inner_temperature,
+            s2.peak_surface_temperature,
+            s2.peak_inner_temperature
+        );
+    }
+    let tip = find(&n2, "tip");
+    assert!(tip.peak_inner_temperature > find(&n1, "tip").peak_inner_temperature);
+    assert!(tip.peak_surface_temperature <= t_total + 0.5);
+    assert!(n2.iter().any(|s| s.label.starts_with("aft end")));
+}

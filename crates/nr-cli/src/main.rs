@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
@@ -34,7 +34,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
@@ -47,6 +47,7 @@ struct CheckArgs {
     log: Option<PathBuf>,
     simulate: bool,
     fea: bool,
+    conduction: bool,
     motors: Vec<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
@@ -74,6 +75,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         log: None,
         simulate: false,
         fea: false,
+        conduction: false,
         motors: Vec::new(),
         materials: default_materials,
         adhesive: None,
@@ -96,6 +98,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--log" => a.log = Some(PathBuf::from(val()?)),
             "--simulate" => a.simulate = true,
             "--fea" => a.fea = true,
+            "--conduction" | "--fin-conduction" => a.conduction = true,
             "--motors" => a.motors.push(PathBuf::from(val()?)),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
@@ -220,6 +223,8 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
     };
     let mut hopts = HeatingOptions {
         transition_reynolds: a.transition_re,
+        fin_conduction: a.conduction,
+        nose_conduction: a.conduction,
         ..Default::default()
     };
     if let Some(r) = a.tip_radius {
@@ -242,6 +247,9 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         "fins heated equally on both faces; leading edges are semicircles of the fin thickness"
             .to_string(),
     ];
+    if a.conduction {
+        assumptions.push("--conduction: each fin is one 3D body (24 × 10 × 12 cells), so leading-edge heat spreads along the chord and towards the root; fins that are not trapezoids are modelled as their equivalent trapezoid; the root is insulated from the body tube (conservative for the bond line). Each nose cone is one axisymmetric body (40 rings along the profile × 12 through the wall; solid noses down to the axis), so tip heat spreads aft; its inner face and shoulder are insulated".to_string());
+    }
     assumptions.extend(
         sim_notes
             .iter()

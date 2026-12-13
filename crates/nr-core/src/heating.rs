@@ -28,6 +28,12 @@ pub struct HeatingOptions {
     pub max_dt: f64,
     /// Cells through each wall.
     pub cells: usize,
+    /// Model fins with 3D conduction (chordwise, spanwise and through the
+    /// thickness) instead of separate 1D stations.
+    pub fin_conduction: bool,
+    /// Model nose cones with 2D axisymmetric conduction (along the profile
+    /// and through the wall) instead of separate 1D stations.
+    pub nose_conduction: bool,
 }
 
 impl Default for HeatingOptions {
@@ -38,6 +44,8 @@ impl Default for HeatingOptions {
             emissivity: 0.85,
             max_dt: 0.02,
             cells: 12,
+            fin_conduction: false,
+            nose_conduction: false,
         }
     }
 }
@@ -422,6 +430,32 @@ pub fn analyse(
             }
         };
         let history = stage_history(design, branches, c.stage);
+        if opts.nose_conduction {
+            if let Geometry::NoseCone {
+                thickness,
+                flipped: false,
+                ..
+            } = &c.geometry
+            {
+                if *thickness > 0.0 {
+                    part.stations = run_nose_2d(c, *thickness, &mat, &history, opts);
+                    part.material = Some(mat);
+                    parts.push(part);
+                    continue;
+                }
+            }
+        }
+        if opts.fin_conduction {
+            if let Geometry::FinSet {
+                shape, thickness, ..
+            } = &c.geometry
+            {
+                part.stations = run_fin_3d(c, shape, *thickness, &mat, &history, opts, nose_angle);
+                part.material = Some(mat);
+                parts.push(part);
+                continue;
+            }
+        }
         for spec in specs {
             part.stations
                 .push(run_station(&spec, &mat, &history, opts, nose_angle));
@@ -434,6 +468,460 @@ pub fn analyse(
         max_mach,
         warnings,
     })
+}
+
+/// A fin set heated as one 3D body (see [`crate::conduction`]). Reports
+/// stations at the same places as the 1D model (leading edge, 25 % and 75 %
+/// chord at 10, 50 and 90 % span) plus the root bond line at 25, 50 and
+/// 75 % chord; "inner" is the mid-plane.
+fn run_fin_3d(
+    c: &Component,
+    shape: &FinShape,
+    thickness: f64,
+    mat: &WallMaterial,
+    hist: &[(&FlightBranch, usize)],
+    opts: &HeatingOptions,
+    nose_angle: f64,
+) -> Vec<StationResult> {
+    use crate::conduction::{FinBody, FinConduction};
+    let root = shape.root_chord();
+    let tip = shape.equivalent_tip_chord();
+    let (sweep, le_sweep) = match shape {
+        FinShape::Trapezoid { sweep, height, .. } if *height > 0.0 => {
+            (*sweep, (sweep / height).atan())
+        }
+        _ => ((root - tip) / 2.0, 0.0),
+    };
+    let body = FinBody {
+        root_chord: root,
+        tip_chord: tip,
+        sweep,
+        span: shape.height(),
+        thickness,
+        conductivity: mat.conductivity,
+        density: mat.density,
+        specific_heat: mat.specific_heat,
+        emissivity: opts.emissivity,
+    };
+    let t_init = hist
+        .first()
+        .map(|(b, i)| col(b, "air_temperature", *i))
+        .filter(|t| t.is_finite())
+        .unwrap_or(288.15);
+    let (nx, ny, nz) = (24, 10, 12);
+    let mut fin = FinConduction::stretched(body.clone(), nx, ny, nz, 2.0, t_init);
+    // Reported points: (label, column, row, chord fraction, span fraction).
+    let row = |eta: f64| ((eta * ny as f64) as usize).min(ny - 1);
+    let col_at = |f: f64| {
+        (0..nx)
+            .min_by(|&a, &b| {
+                (fin.chord_fraction(a) - f)
+                    .abs()
+                    .total_cmp(&(fin.chord_fraction(b) - f).abs())
+            })
+            .unwrap_or(0)
+    };
+    let mut points: Vec<(String, usize, usize)> = Vec::new();
+    for eta in [0.1, 0.5, 0.9] {
+        let tag = format!("{:.0}% span", eta * 100.0);
+        points.push((format!("leading edge, {tag} (3D)"), 0, row(eta)));
+        for f in [0.25, 0.75] {
+            points.push((
+                format!("{:.0}% chord, {tag} (3D)", f * 100.0),
+                col_at(f),
+                row(eta),
+            ));
+        }
+    }
+    for f in [0.25, 0.5, 0.75] {
+        points.push((
+            format!("root bond line, {:.0}% chord (3D)", f * 100.0),
+            col_at(f),
+            0,
+        ));
+    }
+    let mut res: Vec<StationResult> = points
+        .iter()
+        .map(|(label, i, j)| {
+            let eta = fin.eta(*j);
+            let le_x = c.x + eta * sweep;
+            StationResult {
+                label: label.clone(),
+                x: le_x + if *i == 0 { 0.0 } else { fin.run_length(*i, *j) },
+                span_fraction: eta,
+                kind: if *i == 0 {
+                    StationKind::Stagnation {
+                        radius: thickness / 2.0,
+                        cylinder: true,
+                        sweep: le_sweep,
+                    }
+                } else {
+                    StationKind::Surface {
+                        run_length: fin.run_length(*i, *j),
+                        cone: false,
+                    }
+                },
+                wall_thickness: thickness,
+                peak_surface_temperature: t_init,
+                peak_surface_time: 0.0,
+                peak_inner_temperature: t_init,
+                peak_inner_time: 0.0,
+                peak_heat_flux: 0.0,
+                history: Vec::new(),
+            }
+        })
+        .collect();
+    let mut edges = std::collections::HashMap::new();
+    let sample_every = (hist.len() / 300).max(1);
+    let max_dt = opts.max_dt;
+    for w in 1..hist.len() {
+        let (b0, i0) = hist[w - 1];
+        let (b1, i1) = hist[w];
+        let (t0, t1) = (col(b0, "time", i0), col(b1, "time", i1));
+        let span = t1 - t0;
+        if span.is_nan() || span <= 0.0 {
+            continue;
+        }
+        let mid = |n: &str| {
+            let (a, b) = (col(b0, n, i0), col(b1, n, i1));
+            if a.is_finite() && b.is_finite() {
+                0.5 * (a + b)
+            } else if b.is_finite() {
+                b
+            } else {
+                a
+            }
+        };
+        let flow = (
+            mid("velocity_total"),
+            mid("mach_number"),
+            mid("air_temperature"),
+            mid("air_pressure"),
+        );
+        let ta = flow.2;
+        // Films for this flight interval, at the wall temperatures it
+        // starts with.
+        let mut faces = vec![(0.0, ta); nx * ny];
+        for j in 0..ny {
+            for i in 0..nx {
+                let kind = StationKind::Surface {
+                    run_length: fin.run_length(i, j).max(1e-4),
+                    cone: false,
+                };
+                faces[j * nx + i] = film(
+                    &kind,
+                    Edge::BehindNose,
+                    flow,
+                    fin.surface_temperature(i, j),
+                    opts,
+                    nose_angle,
+                    &mut edges,
+                );
+            }
+        }
+        let le_kind = StationKind::Stagnation {
+            radius: thickness / 2.0,
+            cylinder: true,
+            sweep: le_sweep,
+        };
+        let le = film(
+            &le_kind,
+            Edge::BehindNose,
+            flow,
+            t_init,
+            opts,
+            nose_angle,
+            &mut edges,
+        );
+        let n = (span / slow_step(max_dt, flow.1)).ceil().max(1.0) as usize;
+        let dt = span / n as f64;
+        for kstep in 0..n {
+            fin.step(dt, &|i, j, _| faces[j * nx + i], &|_, _| le, ta);
+            let t = t0 + dt * (kstep + 1) as f64;
+            for (r, (_, i, j)) in res.iter_mut().zip(&points) {
+                let ts = if *i == 0 {
+                    fin.edge_temperature(*j)
+                } else {
+                    fin.surface_temperature(*i, *j)
+                };
+                let ti = fin.mid_temperature(*i, *j);
+                if ts > r.peak_surface_temperature {
+                    r.peak_surface_temperature = ts;
+                    r.peak_surface_time = t;
+                }
+                if ti > r.peak_inner_temperature {
+                    r.peak_inner_temperature = ti;
+                    r.peak_inner_time = t;
+                }
+                let (h, tr) = if *i == 0 { le } else { faces[j * nx + i] };
+                r.peak_heat_flux = r.peak_heat_flux.max(h * (tr - ts));
+            }
+        }
+        if w % sample_every == 0 {
+            for (r, (_, i, j)) in res.iter_mut().zip(&points) {
+                let ts = if *i == 0 {
+                    fin.edge_temperature(*j)
+                } else {
+                    fin.surface_temperature(*i, *j)
+                };
+                r.history.push([t1, ts, fin.mid_temperature(*i, *j)]);
+            }
+        }
+    }
+    res
+}
+
+/// Time step for the 2D/3D bodies: the 1D step while the flow heats, a
+/// longer one (still implicit and stable) below Mach 0.3, where films are
+/// weak and the descent is long.
+fn slow_step(max_dt: f64, mach: f64) -> f64 {
+    if mach.is_finite() && mach >= 0.3 {
+        max_dt
+    } else {
+        max_dt.max(0.25)
+    }
+}
+
+/// A nose cone heated as one axisymmetric body (see
+/// [`crate::conduction::NoseConduction`]): stagnation heating on the tip
+/// ring, cone heating with tangent-cone edge conditions elsewhere. Reports
+/// the tip and the 10–90 % length stations of the 1D model plus the aft
+/// end (the shoulder joint); "inner" is the inner face.
+fn run_nose_2d(
+    c: &Component,
+    thickness: f64,
+    mat: &WallMaterial,
+    hist: &[(&FlightBranch, usize)],
+    opts: &HeatingOptions,
+) -> Vec<StationResult> {
+    use crate::conduction::NoseConduction;
+    let r = |x: f64| c.geometry.radius_at(x, c.length).unwrap_or(0.0);
+    let t_init = hist
+        .first()
+        .map(|(b, i)| col(b, "air_temperature", *i))
+        .filter(|t| t.is_finite())
+        .unwrap_or(288.15);
+    let (ns, nz) = (40, 12);
+    let mut nose = NoseConduction::new(
+        &r,
+        c.length,
+        thickness,
+        mat.conductivity,
+        mat.density,
+        mat.specific_heat,
+        opts.emissivity,
+        ns,
+        nz,
+        1.5,
+        t_init,
+    );
+    // Surface angles rounded to 1° so rings share tangent-cone solutions.
+    let step = 1f64.to_radians();
+    let angle_key: Vec<i64> = (0..ns)
+        .map(|i| (profile_angle(c, nose.x(i)) / step).round() as i64)
+        .collect();
+    let nearest = |x: f64| {
+        (0..ns)
+            .min_by(|&a, &b| (nose.x(a) - x).abs().total_cmp(&(nose.x(b) - x).abs()))
+            .unwrap_or(0)
+    };
+    let mut points: Vec<(String, usize)> = vec![("tip (2D)".into(), 0)];
+    for f in [0.1, 0.3, 0.5, 0.7, 0.9] {
+        points.push((
+            format!("{:.0}% length (2D)", f * 100.0),
+            nearest(f * c.length),
+        ));
+    }
+    points.push(("aft end, shoulder joint (2D)".into(), ns - 1));
+    let mut res: Vec<StationResult> = points
+        .iter()
+        .map(|(label, i)| StationResult {
+            label: label.clone(),
+            x: c.x + if *i == 0 { 0.0 } else { nose.x(*i) },
+            span_fraction: 0.0,
+            kind: if *i == 0 {
+                StationKind::Stagnation {
+                    radius: opts.nose_tip_radius,
+                    cylinder: false,
+                    sweep: 0.0,
+                }
+            } else {
+                StationKind::Surface {
+                    run_length: nose.run_length(*i),
+                    cone: true,
+                }
+            },
+            wall_thickness: nose.wall[*i],
+            peak_surface_temperature: t_init,
+            peak_surface_time: 0.0,
+            peak_inner_temperature: t_init,
+            peak_inner_time: 0.0,
+            peak_heat_flux: 0.0,
+            history: Vec::new(),
+        })
+        .collect();
+    let mut edges: std::collections::HashMap<
+        i64,
+        std::collections::HashMap<i64, shock::EdgeRatios>,
+    > = Default::default();
+    let tip_kind = StationKind::Stagnation {
+        radius: opts.nose_tip_radius,
+        cylinder: false,
+        sweep: 0.0,
+    };
+    let sample_every = (hist.len() / 300).max(1);
+    for w in 1..hist.len() {
+        let (b0, i0) = hist[w - 1];
+        let (b1, i1) = hist[w];
+        let (t0, t1) = (col(b0, "time", i0), col(b1, "time", i1));
+        let span = t1 - t0;
+        if span.is_nan() || span <= 0.0 {
+            continue;
+        }
+        let mid = |n: &str| {
+            let (a, b) = (col(b0, n, i0), col(b1, n, i1));
+            if a.is_finite() && b.is_finite() {
+                0.5 * (a + b)
+            } else if b.is_finite() {
+                b
+            } else {
+                a
+            }
+        };
+        let flow = (
+            mid("velocity_total"),
+            mid("mach_number"),
+            mid("air_temperature"),
+            mid("air_pressure"),
+        );
+        let ta = flow.2;
+        let films: Vec<(f64, f64)> = (0..ns)
+            .map(|i| {
+                let kind = if i == 0 {
+                    tip_kind.clone()
+                } else {
+                    StationKind::Surface {
+                        run_length: nose.run_length(i).max(1e-4),
+                        cone: true,
+                    }
+                };
+                film(
+                    &kind,
+                    Edge::Surface(angle_key[i] as f64 * step),
+                    flow,
+                    nose.surface_temperature(i),
+                    opts,
+                    0.0,
+                    edges.entry(angle_key[i]).or_default(),
+                )
+            })
+            .collect();
+        let n = (span / slow_step(opts.max_dt, flow.1)).ceil().max(1.0) as usize;
+        let dt = span / n as f64;
+        for kstep in 0..n {
+            nose.step(dt, &|i, _| films[i], ta);
+            let t = t0 + dt * (kstep + 1) as f64;
+            for (r, (_, i)) in res.iter_mut().zip(&points) {
+                let ts = nose.surface_temperature(*i);
+                let ti = nose.inner_temperature(*i);
+                if ts > r.peak_surface_temperature {
+                    r.peak_surface_temperature = ts;
+                    r.peak_surface_time = t;
+                }
+                if ti > r.peak_inner_temperature {
+                    r.peak_inner_temperature = ti;
+                    r.peak_inner_time = t;
+                }
+                let (h, tr) = films[*i];
+                r.peak_heat_flux = r.peak_heat_flux.max(h * (tr - ts));
+            }
+        }
+        if w % sample_every == 0 {
+            for (r, (_, i)) in res.iter_mut().zip(&points) {
+                r.history
+                    .push([t1, nose.surface_temperature(*i), nose.inner_temperature(*i)]);
+            }
+        }
+    }
+    res
+}
+
+/// Heat transfer coefficient and recovery temperature at a station for one
+/// flight sample (speed, Mach, air temperature, air pressure) and wall
+/// temperature `tw`.
+fn film(
+    kind: &StationKind,
+    edge: Edge,
+    (v, m, ta, pa): (f64, f64, f64, f64),
+    tw: f64,
+    opts: &HeatingOptions,
+    nose_angle: f64,
+    edges: &mut std::collections::HashMap<i64, shock::EdgeRatios>,
+) -> (f64, f64) {
+    if !(v > 1.0 && m.is_finite() && ta.is_finite() && pa.is_finite()) {
+        return (0.0, ta);
+    }
+    match *kind {
+        StationKind::Surface { run_length, cone } => {
+            let flow = if m > 1.0 {
+                let key = (m * 500.0).round() as i64;
+                let e = *edges.entry(key).or_insert_with(|| {
+                    let mk = key as f64 / 500.0;
+                    match edge {
+                        Edge::Surface(angle) => shock::tangent_cone(mk, angle),
+                        Edge::BehindNose => shock::behind_nose(mk, nose_angle),
+                    }
+                });
+                let te = ta * e.temperature;
+                LocalFlow {
+                    x: run_length,
+                    velocity: e.mach * (GAMMA_AIR * R_AIR * te).sqrt(),
+                    pressure: pa * e.pressure,
+                    temperature: te,
+                    mach: e.mach,
+                }
+            } else {
+                LocalFlow {
+                    x: run_length,
+                    velocity: v,
+                    pressure: pa,
+                    temperature: ta,
+                    mach: m,
+                }
+            };
+            let lam = aerothermal::flat_plate(&flow, tw, Regime::Laminar);
+            let turbulent = opts
+                .transition_reynolds
+                .is_none_or(|re| lam.reynolds_ref > re);
+            let r = if turbulent {
+                if cone {
+                    aerothermal::sharp_cone(&flow, tw, Regime::Turbulent)
+                } else {
+                    aerothermal::flat_plate(&flow, tw, Regime::Turbulent)
+                }
+            } else if cone {
+                aerothermal::sharp_cone(&flow, tw, Regime::Laminar)
+            } else {
+                lam
+            };
+            (r.h, r.t_recovery)
+        }
+        StationKind::Stagnation {
+            radius,
+            cylinder,
+            sweep,
+        } => {
+            let shape = if cylinder {
+                Blunt::Cylinder
+            } else {
+                Blunt::Sphere
+            };
+            (
+                aerothermal::stagnation_h(ta, pa, m, radius, shape, sweep),
+                aerothermal::stagnation_temperature(ta, m),
+            )
+        }
+    }
 }
 
 fn run_station(
@@ -495,72 +983,16 @@ fn run_station(
             mid("air_temperature"),
             mid("air_pressure"),
         );
-        let (h, tr) = if v > 1.0 && m.is_finite() && ta.is_finite() && pa.is_finite() {
-            match spec.kind {
-                StationKind::Surface { run_length, cone } => {
-                    let flow = if m > 1.0 {
-                        let key = (m * 500.0).round() as i64;
-                        let e = *edges.entry(key).or_insert_with(|| {
-                            let mk = key as f64 / 500.0;
-                            match spec.edge {
-                                Edge::Surface(angle) => shock::tangent_cone(mk, angle),
-                                Edge::BehindNose => shock::behind_nose(mk, nose_angle),
-                            }
-                        });
-                        let te = ta * e.temperature;
-                        LocalFlow {
-                            x: run_length,
-                            velocity: e.mach * (GAMMA_AIR * R_AIR * te).sqrt(),
-                            pressure: pa * e.pressure,
-                            temperature: te,
-                            mach: e.mach,
-                        }
-                    } else {
-                        LocalFlow {
-                            x: run_length,
-                            velocity: v,
-                            pressure: pa,
-                            temperature: ta,
-                            mach: m,
-                        }
-                    };
-                    let tw = wall.temperature[0];
-                    let lam = aerothermal::flat_plate(&flow, tw, Regime::Laminar);
-                    let turbulent = opts
-                        .transition_reynolds
-                        .is_none_or(|re| lam.reynolds_ref > re);
-                    let r = if turbulent {
-                        if cone {
-                            aerothermal::sharp_cone(&flow, tw, Regime::Turbulent)
-                        } else {
-                            aerothermal::flat_plate(&flow, tw, Regime::Turbulent)
-                        }
-                    } else if cone {
-                        aerothermal::sharp_cone(&flow, tw, Regime::Laminar)
-                    } else {
-                        lam
-                    };
-                    (r.h, r.t_recovery)
-                }
-                StationKind::Stagnation {
-                    radius,
-                    cylinder,
-                    sweep,
-                } => {
-                    let shape = if cylinder {
-                        Blunt::Cylinder
-                    } else {
-                        Blunt::Sphere
-                    };
-                    (
-                        aerothermal::stagnation_h(ta, pa, m, radius, shape, sweep),
-                        aerothermal::stagnation_temperature(ta, m),
-                    )
-                }
-            }
-        } else {
-            (0.0, ta)
-        };
+        let tw = wall.temperature[0];
+        let (h, tr) = film(
+            &spec.kind,
+            spec.edge,
+            (v, m, ta, pa),
+            tw,
+            opts,
+            nose_angle,
+            &mut edges,
+        );
         let n = (span / opts.max_dt).ceil().max(1.0) as usize;
         let dt = span / n as f64;
         for k in 0..n {

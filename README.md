@@ -40,6 +40,7 @@ variables) and pass it with `--flight flight.csv`. Useful options:
 | `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable); for a rated shock cord, for example `--assign "Shock cord=mil-w-5625-9-16"` |
 | `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg; the resin's Tg also sets how much strength and stiffness hot composite parts keep |
 | `--fea` | also model each body tube and fin set with the CalculiX finite-element solver (`ccx`, free; on Debian/Ubuntu `apt install calculix-ccx`, or set `NR_CCX`): tube stress and buckling, fin modes, modal flutter along the flight and fin root stress |
+| `--conduction` | heat each fin as one 3D body and each nose cone as one axisymmetric body, so heat from leading edges and the nose tip spreads along the part and towards joints such as the fin root bond line (slower; the default treats each station as a 1D wall) |
 | `--gust 9` | design crosswind gust for bending loads, m/s |
 | `--fs 1.5` | factor of safety on stresses |
 | `--opening-shock 1.5` | peak parachute opening force over the steady drag at the deployment speed (a design assumption: reefed or slow-filling canopies are lower, fast-opening ones higher) |
