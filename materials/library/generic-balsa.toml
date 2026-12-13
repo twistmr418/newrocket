@@ -1,7 +1,7 @@
 id = "generic-balsa"
 name = "Balsa (generic)"
 category = "wood"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry used when a design names balsa. Strength values are the low end of the seasoned range, so verdicts lean conservative."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -24,3 +24,29 @@ unit = "J/(kg*K)"
 value = 2900.0
 source = "et-c"
 note = "Balsa, 2.9 kJ/(kg·K)."
+
+[sources.woodsolutions-balsa]
+title = "WoodSolutions (Forest and Wood Products Australia), Balsa species page, mechanical properties"
+url = "https://www.woodsolutions.com.au/wood-species/hardwood/balsa"
+accessed = "2026-12-13"
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 8.8e+06
+basis = "minimum"
+source = "woodsolutions-balsa"
+note = "Modulus of rupture, seasoned, low end of 8.8–25.5. The page gives no unit; the site lists strengths in MPa."
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 4.9e+06
+basis = "minimum"
+source = "woodsolutions-balsa"
+note = "Maximum crushing strength, seasoned, low end of 4.9–17.6 (MPa, as above). Parallel to grain."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 1.8e+09
+basis = "minimum"
+source = "woodsolutions-balsa"
+note = "Modulus of elasticity, seasoned, low end of 1.8–6.4 (GPa, as above)."

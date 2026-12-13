@@ -1,0 +1,48 @@
+id = "fw251-glass-epoxy-tube"
+name = "Filament-wound glass/epoxy tube, high-temperature grade (Norplex-Micarta FW251)"
+category = "composite"
+description = "E-glass filament wound in a high-temperature epoxy. Datasheet values for 1.00 x 2.50 in and 1.50 x 3.25 in tubes; the lower of the two sizes is used. Hobby G12 tubes use other resins: assign this entry only to tubes of this or an equivalent grade."
+
+[sources.norplex-fw251]
+title = "Norplex-Micarta, Technical Data Bulletin FW251"
+url = "https://www.norplex-micarta.com/wp-content/uploads/2020/11/TDB_FW251.pdf"
+accessed = "2026-12-13"
+
+# Condition A (as received, about 23 °C) and 300 °F (422 K) values. The room
+# value is held down to -40 °C, the library's convention for room-temperature
+# data; between 23 °C and 300 °F the value is interpolated, never extrapolated.
+
+[properties.density]
+unit = "kg/m^3"
+value = 2000.0
+source = "norplex-fw251"
+note = "2.0 g/cm³, ASTM D792."
+
+[properties.compressive_strength]
+unit = "Pa"
+curve = [[233.15, 2.0133e8], [296.15, 2.0133e8], [422.04, 1.2548e8]]
+source = "norplex-fw251"
+note = "Axial, ASTM D695: 29,200 psi at condition A, 18,200 psi at 300 °F."
+
+[properties.tensile_strength]
+unit = "Pa"
+curve = [[233.15, 6.2053e7], [296.15, 6.2053e7], [422.04, 4.8263e7]]
+source = "norplex-fw251"
+note = "Axial, ASTM D3039: 9,000 psi at condition A, 7,000 psi at 300 °F."
+
+[properties.flexural_strength]
+unit = "Pa"
+curve = [[233.15, 1.4410e8], [296.15, 1.4410e8], [422.04, 1.0480e8]]
+source = "norplex-fw251"
+note = "ASTM D790: 20,900 psi at condition A, 15,200 psi at 300 °F."
+
+[properties.youngs_modulus]
+unit = "Pa"
+curve = [[233.15, 4.1369e9], [296.15, 4.1369e9], [422.04, 2.7579e9]]
+source = "norplex-fw251"
+note = "Axial compressive modulus, ASTM D695: 0.6 Msi at condition A, 0.4 Msi at 300 °F. Much lower than the 2.1 Msi tensile and flexural moduli, so buckling estimates are conservative."
+
+[limits.glass_transition]
+value = 477.59
+source = "norplex-fw251"
+note = "400 °F, DMA onset (ASTM E1640). The datasheet warns Tg is not a maximum use temperature."

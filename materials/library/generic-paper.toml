@@ -1,7 +1,7 @@
 id = "generic-paper"
 name = "Paper and cardboard tubing (generic)"
 category = "paper"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry for paper and cardboard tubing. Strength values are the cross-direction (weakest) compression of tube-grade paperboard, so verdicts lean conservative."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -24,3 +24,22 @@ unit = "J/(kg*K)"
 value = 1340.0
 source = "et-c"
 note = "Paper, 1.34 kJ/(kg·K)."
+
+[sources.urbanik-2006]
+title = "Urbanik, Lee and Johnson (2006), Column Compression Strength of Tubular Packaging Forms Made from Paper, Journal of Testing and Evaluation 34(6), USDA Forest Products Laboratory"
+url = "https://www.fpl.fs.usda.gov/documnts/pdf2006/fpl_2006_urbanik001.pdf"
+accessed = "2026-12-13"
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 8.75e+06
+basis = "minimum"
+source = "urbanik-2006"
+note = "Lowest maximum compressive stress measured on tube papers (244 g/m², cross direction, vacuum compression apparatus, 23 °C and 50 % RH). Machine direction reaches 19.8–26.3 MPa; a spiral tube's axis lies between the two."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 1.36e+09
+basis = "minimum"
+source = "urbanik-2006"
+note = "Lowest initial compressive stiffness c2 (same paper and direction). Machine direction 6.45–8.54 GPa."
