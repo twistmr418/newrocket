@@ -155,6 +155,9 @@ pub enum Geometry {
         shape_parameter: f64,
         aft_radius: f64,
         thickness: f64,
+        /// Pointing backwards (a tail cone): the radius grows from the aft
+        /// end forward instead.
+        flipped: bool,
     },
     Transition {
         shape: String,
@@ -170,6 +173,8 @@ pub enum Geometry {
         thickness: f64,
         /// Cant angle, radians.
         cant: f64,
+        /// Roll position of the first fin around the body, radians.
+        roll: f64,
         fillet_radius: f64,
         fillet_material: Option<DesignMaterial>,
     },
@@ -195,6 +200,46 @@ pub enum Geometry {
     ShockCord { length: f64 },
     /// Mass components, shock cords, rail buttons, assemblies.
     Other,
+}
+
+impl Geometry {
+    /// Outer radius of a nose, transition or tube at `x` from its fore end,
+    /// for a part `length` long. `None` for other parts.
+    pub fn radius_at(&self, x: f64, length: f64) -> Option<f64> {
+        match self {
+            Geometry::NoseCone {
+                shape,
+                shape_parameter,
+                aft_radius,
+                flipped,
+                ..
+            } => {
+                let x = if *flipped { length - x } else { x };
+                Some(crate::shapes::radius(
+                    shape,
+                    x,
+                    *aft_radius,
+                    length,
+                    *shape_parameter,
+                ))
+            }
+            Geometry::Transition {
+                shape,
+                fore_radius,
+                aft_radius,
+                ..
+            } => Some(crate::shapes::transition_radius(
+                shape,
+                x,
+                *fore_radius,
+                *aft_radius,
+                length,
+                1.0,
+            )),
+            Geometry::Tube { outer_radius, .. } => Some(*outer_radius),
+            _ => None,
+        }
+    }
 }
 
 /// One part of the rocket.

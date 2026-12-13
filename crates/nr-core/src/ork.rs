@@ -262,6 +262,7 @@ fn estimate_mass(
                 shape_parameter,
                 aft_radius,
                 thickness,
+                flipped,
             },
         ) => {
             let (v, c) = shapes::shell_volume(
@@ -272,10 +273,16 @@ fn estimate_mass(
             );
             let (vs, ls) = shoulder("aft");
             let m = rho * (v + vs);
+            // A flipped nose points aft, with its shoulder ahead of it.
+            let (c, xs) = if *flipped {
+                (length - c, -0.5 * ls)
+            } else {
+                (c, length + 0.5 * ls)
+            };
             (
                 m,
                 if m > 0.0 {
-                    rho * (v * c + vs * (length + 0.5 * ls)) / m
+                    rho * (v * c + vs * xs) / m
                 } else {
                     0.5 * length
                 },
@@ -584,6 +591,7 @@ impl Builder {
                     shape_parameter: num(c, "shapeparameter").unwrap_or(1.0),
                     aft_radius,
                     thickness: if filled { aft_radius } else { thickness },
+                    flipped: text(c, "isflipped") == Some("true"),
                 }
             }
             "transition" => {
@@ -658,6 +666,10 @@ impl Builder {
                     shape,
                     thickness,
                     cant: num(c, "cant").unwrap_or(0.0).to_radians(),
+                    roll: num(c, "angleoffset")
+                        .or_else(|| num(c, "rotation"))
+                        .unwrap_or(0.0)
+                        .to_radians(),
                     fillet_radius: num(c, "filletradius").unwrap_or(0.0),
                     fillet_material: material(child(c, "filletmaterial")),
                 }
