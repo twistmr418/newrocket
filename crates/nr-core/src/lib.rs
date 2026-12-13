@@ -13,6 +13,7 @@ pub mod heating;
 pub mod loads;
 pub mod materials;
 pub mod motor;
+pub mod naca1307;
 pub mod ork;
 pub mod rail;
 pub mod recovery;
