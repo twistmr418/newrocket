@@ -11,6 +11,8 @@ use crate::safety;
 use crate::structures::{flutter_speed, FinPlanform, Tube};
 use serde::Serialize;
 
+mod fea;
+
 #[derive(Debug, Clone)]
 pub struct StrengthOptions {
     /// Factor of safety on stresses.
@@ -22,6 +24,8 @@ pub struct StrengthOptions {
     /// Glass transition of the laminating resin, K, with a label naming it,
     /// for composites that record no Tg of their own.
     pub resin_tg: Option<(f64, String)>,
+    /// Also model tubes and fins with CalculiX (`nr check --fea`).
+    pub fea: bool,
 }
 
 impl Default for StrengthOptions {
@@ -31,6 +35,7 @@ impl Default for StrengthOptions {
             flutter_ratio: 1.5,
             default_poisson: 0.3,
             resin_tg: None,
+            fea: false,
         }
     }
 }
@@ -331,6 +336,13 @@ pub fn analyse(
                             Ok((e_mod, label)) => {
                                 let nu = property(m, &["poisson_ratio"], temp, None)
                                     .map_or(opts.default_poisson, |p| p.0);
+                                if opts.fea && c.kind == "bodytube" {
+                                    let allow = allow_min;
+                                    checks.extend(fea::tube(
+                                        &tube, c.length, worst.2, worst.3, worst.1, e_mod, nu,
+                                        allow, fs,
+                                    ));
+                                }
                                 let cr = tube.buckling_stress(e_mod, nu);
                                 note_util(worst.0 * fs / cr);
                                 allow_min = Some(allow_min.map_or(cr, |a| a.min(cr)));
@@ -499,6 +511,94 @@ pub fn analyse(
                     "no shear modulus for the fin material".into(),
                     None,
                 )),
+            }
+        }
+        if opts.fea {
+            if let (
+                Geometry::FinSet {
+                    shape, thickness, ..
+                },
+                Some(m),
+            ) = (&c.geometry, mat)
+            {
+                let tg = composite_tg(m, opts);
+                let e = property(
+                    m,
+                    &["youngs_modulus", "flexural_modulus"],
+                    temp,
+                    tg.as_ref(),
+                );
+                let nu = property(m, &["poisson_ratio"], temp, None)
+                    .map_or(opts.default_poisson, |p| p.0);
+                // Same shear modulus as the closed-form flutter check: the
+                // library's, else the design file's (with resin softening).
+                let fin_g = m.property_at("shear_modulus", temp).ok().or_else(|| {
+                    let g = c
+                        .material
+                        .as_ref()
+                        .map(|d| d.shear_modulus)
+                        .filter(|g| *g > 0.0)?;
+                    Some(match tg.as_ref().filter(|_| temp > ROOM) {
+                        Some((tg, _)) => g * safety::chamis_retention(*tg, temp, *tg, ROOM),
+                        None => g,
+                    })
+                });
+                let rho = m.property_at("density", temp).ok().or_else(|| {
+                    c.material
+                        .as_ref()
+                        .filter(|d| d.kind == "bulk")
+                        .map(|d| d.density)
+                });
+                let allow = property(
+                    m,
+                    &["flexural_strength", "tensile_strength", "yield_strength"],
+                    temp,
+                    tg.as_ref(),
+                )
+                .ok();
+                let root = shape.root_chord();
+                let tip = shape.equivalent_tip_chord();
+                let sweep = match shape {
+                    crate::design::FinShape::Trapezoid { sweep, .. } => *sweep,
+                    _ => (root - tip) / 2.0,
+                };
+                let samples: Vec<(f64, f64, f64, f64, f64)> = loads
+                    .samples
+                    .iter()
+                    .filter_map(|s| {
+                        s.fins.iter().find(|f| f.component == ci).map(|f| {
+                            (
+                                s.time,
+                                s.velocity,
+                                s.pressure,
+                                s.air_temperature,
+                                f.force_per_fin,
+                            )
+                        })
+                    })
+                    .collect();
+                match (e, rho) {
+                    (Ok((e, _)), Some(rho)) if root > 0.0 && *thickness > 0.0 => {
+                        let fin = crate::flutter::Fin {
+                            root_chord: root,
+                            tip_chord: tip,
+                            sweep,
+                            span: shape.height(),
+                            thickness: *thickness,
+                            youngs_modulus: e,
+                            poisson: nu,
+                            density: rho,
+                            shear_modulus: fin_g,
+                        };
+                        checks.extend(fea::fin(&fin, &samples, allow, fs, opts.flutter_ratio));
+                    }
+                    (Err(err), _) => checks.push(no_data("FE fin", err, None)),
+                    _ => checks.push(no_data(
+                        "FE fin",
+                        "no density for the fin material".into(),
+                        None,
+                    )),
+                }
             }
         }
         if !checks.is_empty() {

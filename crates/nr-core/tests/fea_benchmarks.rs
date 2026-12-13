@@ -482,6 +482,7 @@ fn fin_modes_are_bending_then_torsion() {
         youngs_modulus: E,
         poisson: NU,
         density: RHO,
+        shear_modulus: None,
     };
     let m = fin.modes().unwrap();
     let d = E * t.powi(3) / (12.0 * (1.0 - NU * NU));
@@ -511,6 +512,7 @@ fn modal_flutter_vs_tn4197() {
         youngs_modulus: e,
         poisson: nu,
         density: rho,
+        shear_modulus: None,
     };
     let air = nr_core::atmosphere::standard(0.0, 0.0).unwrap();
     let m = fin.modes().unwrap();

@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
@@ -34,7 +34,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
@@ -46,6 +46,7 @@ struct CheckArgs {
     flight: Option<PathBuf>,
     log: Option<PathBuf>,
     simulate: bool,
+    fea: bool,
     motors: Vec<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
@@ -72,6 +73,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         flight: None,
         log: None,
         simulate: false,
+        fea: false,
         motors: Vec::new(),
         materials: default_materials,
         adhesive: None,
@@ -93,6 +95,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--flight" => a.flight = Some(PathBuf::from(val()?)),
             "--log" => a.log = Some(PathBuf::from(val()?)),
             "--simulate" => a.simulate = true,
+            "--fea" => a.fea = true,
             "--motors" => a.motors.push(PathBuf::from(val()?)),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
@@ -268,6 +271,7 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
                 .or_else(|| r.limit("glass_transition"))
                 .map(|tg| (tg, format!("{} Tg {:.0} °C", r.name, tg - 273.15)))
         }),
+        fea: a.fea,
         ..Default::default()
     };
     let mut warnings = Vec::new();
@@ -307,6 +311,9 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
             a.gust
         ),
     ]);
+    if a.fea {
+        assumptions.push("--fea: body tubes are CalculiX shells clamped at the aft end with the worst axial load and bending moment at the front (stress away from the clamp, linear buckling × SP-8007 knockdown); fins are plates clamped at the root (modes, modal flutter at every flight point, root stress with the worst normal force spread evenly)".to_string());
+    }
     let rec_opts = RecoveryOptions {
         opening_shock_factor: a.opening_shock,
         factor_of_safety: a.fs,
