@@ -7,7 +7,7 @@
 //! so a safety check cannot silently use room-temperature strength on a hot
 //! part.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use thiserror::Error;
@@ -74,16 +74,18 @@ pub enum MaterialError {
     Missing { material: String, property: String },
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub accessed: Option<String>,
 }
 
 /// Statistical basis of a strength value.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Basis {
     #[default]
@@ -94,43 +96,52 @@ pub enum Basis {
     Derived,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Property {
     pub unit: String,
     /// Single value, valid over `valid_range`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     /// [temperature K, value] points, strictly increasing in temperature.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub curve: Option<Vec<[f64; 2]>>,
     /// Range for a single `value`; defaults to −40..+40 °C.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_range: Option<[f64; 2]>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_typical")]
     pub basis: Basis,
     pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+fn is_typical(b: &Basis) -> bool {
+    *b == Basis::Typical
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limit {
     /// Temperature, K.
     pub value: f64,
     pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
     pub id: String,
     pub name: String,
     pub category: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub sources: BTreeMap<String, Source>,
     #[serde(default)]
     pub properties: BTreeMap<String, Property>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub limits: BTreeMap<String, Limit>,
 }
 
@@ -143,6 +154,52 @@ impl Material {
         })?;
         m.validate()?;
         Ok(m)
+    }
+
+    /// The material as a library TOML file (validated first).
+    pub fn to_toml(&self) -> Result<String, MaterialError> {
+        self.validate()?;
+        toml::to_string_pretty(self).map_err(|e| self.invalid(e.to_string()))
+    }
+
+    /// Extra rules for a material someone adds in the app, on top of
+    /// [`validate`](Self::validate): a file-safe id, a name, at least one
+    /// property, and sources a reader can follow (a full citation, and a
+    /// link or the date it was read).
+    pub fn validate_new(&self) -> Result<(), MaterialError> {
+        self.validate()?;
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= 64
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            && !self.id.starts_with('-');
+        if !id_ok {
+            return Err(self.invalid(
+                "id must be lower-case letters, digits and hyphens, like 'g10-fr4-sheet'".into(),
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return Err(self.invalid("give the material a name".into()));
+        }
+        if self.properties.is_empty() {
+            return Err(self.invalid("add at least one property".into()));
+        }
+        for (key, src) in &self.sources {
+            if src.title.trim().len() < 8 {
+                return Err(self.invalid(format!(
+                    "source '{key}': write the full citation (author or publisher, title, year)"
+                )));
+            }
+            let blank = |o: &Option<String>| o.as_deref().is_none_or(|u| u.trim().is_empty());
+            if blank(&src.url) && blank(&src.accessed) {
+                return Err(self.invalid(format!(
+                    "source '{key}': add a link or the date you read it"
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn invalid(&self, message: String) -> MaterialError {
@@ -294,11 +351,77 @@ impl Library {
     pub fn get(&self, id: &str) -> Option<&Material> {
         self.materials.get(id)
     }
+
+    /// Adds another library (someone's own materials) to this one. An id
+    /// already here is an error: an added material never silently replaces
+    /// a sourced library entry.
+    pub fn merge(&mut self, other: Library) -> Result<(), MaterialError> {
+        if let Some(id) = other
+            .materials
+            .keys()
+            .find(|id| self.materials.contains_key(*id))
+        {
+            return Err(MaterialError::Invalid {
+                material: id.clone(),
+                message: "an entry with this id is already in the library".into(),
+            });
+        }
+        self.materials.extend(other.materials);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_library_material_round_trips_through_toml() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../materials/library");
+        let lib = Library::load_dir(&dir).unwrap();
+        assert!(lib.materials.len() > 10);
+        for m in lib.materials.values() {
+            let text = m.to_toml().unwrap();
+            let back = Material::from_toml(&text, &m.id).unwrap();
+            assert_eq!(back.to_toml().unwrap(), text, "{}", m.id);
+            for (k, p) in &m.properties {
+                for t in [233.15, 293.15, 313.15] {
+                    assert_eq!(
+                        back.property_at(k, t).ok(),
+                        m.property_at(k, t).ok(),
+                        "{} {k} at {t}",
+                        m.id
+                    );
+                }
+                assert_eq!(back.properties[k].basis, p.basis);
+            }
+        }
+    }
+
+    #[test]
+    fn new_materials_need_a_safe_id_and_followable_sources() {
+        let mut m = Material::from_toml(SAMPLE, "t").unwrap();
+        // SAMPLE's source is "made up": too short a citation, no link.
+        assert!(m.validate_new().is_err());
+        m.sources.get_mut("s").unwrap().title = "Acme Composites, G10 data sheet, 2024".into();
+        assert!(m
+            .validate_new()
+            .unwrap_err()
+            .to_string()
+            .contains("link or the date"));
+        m.sources.get_mut("s").unwrap().url = Some("https://example.com/g10.pdf".into());
+        m.validate_new().unwrap();
+        m.id = "My G10".into();
+        assert!(m.validate_new().is_err());
+        let mut lib = Library::default();
+        lib.materials
+            .insert("test".into(), Material::from_toml(SAMPLE, "t").unwrap());
+        let mut other = Library::default();
+        other
+            .materials
+            .insert("test".into(), Material::from_toml(SAMPLE, "t").unwrap());
+        assert!(lib.merge(other).is_err());
+    }
 
     const SAMPLE: &str = r#"
 id = "test"

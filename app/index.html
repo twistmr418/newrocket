@@ -23,6 +23,7 @@
       <button id="undo" class="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 7 4 12l5 5M4.5 12H14a6 6 0 0 1 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="m15 7 5 5-5 5M19.5 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
+    <button id="materialsBtn" class="ghost" title="Browse, add and share materials (M)">Materials</button>
     <span class="spacer"></span>
     <label class="flight" title="The flight the check follows">
       <span>Flight</span>
@@ -78,6 +79,8 @@
     <button id="welcomeOpen" class="primary big">Open a design</button>
     <p class="muted small">Or drop a <code>.ork</code> path on the command line: <code>nr-app rocket.ork</code></p>
   </section>
+
+  <section id="materials" class="materials-sheet" role="dialog" aria-modal="true" aria-label="Materials" hidden></section>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="/src/main.ts"></script>

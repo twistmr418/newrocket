@@ -33,6 +33,11 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
           case 'plugin:dialog|open': return '/x/flight-log.csv';
           case 'run_check': await new Promise(r => setTimeout(r, 800)); return j('check.json');
           case 'materials_dir': return '/x/materials';
+          case 'material_detail': return j('material.json');
+          case 'material_schema': return j('schema.json');
+          case 'save_material': case 'delete_material': case 'import_material': return j('library.json');
+          case 'export_material': return true;
+          case 'plugin:dialog|save': return '/x/out.toml';
           default: console.log('unmocked', cmd); return null;
         }
       },

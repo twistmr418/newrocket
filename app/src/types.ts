@@ -99,6 +99,7 @@ export interface MaterialInfo {
   category: string;
   description: string | null;
   density: number | null;
+  user?: boolean;
 }
 
 export type Status = "pass" | "marginal" | "fail" | "no_data";

@@ -12,6 +12,7 @@ import { Rocket, type ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css } from "./ramps";
 import { FlightPlots } from "./plots";
+import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import type { CheckReply, Flight, Landings, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
 
@@ -430,7 +431,7 @@ function partPanel(p: PartInfo): string {
   if (mats) {
     const lib = state.library.find((m) => m.id === p.library_id);
     out += `<h3>Material</h3><div class="material">${mats}
-      <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}.` : "Not in the materials library, so its strength can't be checked. Pick a library material."}</p></div>`;
+      <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}. <button class="link" id="pmatInfo">See its data</button>` : "Not in the materials library, so its strength can't be checked. Pick a library material, or <button class=\"link\" id=\"pmatAdd\">add yours</button>."}</p></div>`;
   }
   if (fields) out += `<h3>Dimensions</h3><div class="fields">${fields}</div>`;
   if (r) {
@@ -464,6 +465,8 @@ function wirePartPanel(p: PartInfo) {
     if (v && v !== p.name) applyEdit("rename_part", { id: p.id, name: v });
   });
   name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
+  document.getElementById("pmatInfo")?.addEventListener("click", () => materials.open(state.library, p.library_id ?? undefined));
+  document.getElementById("pmatAdd")?.addEventListener("click", () => materials.open(state.library));
   document.getElementById("pmat")?.addEventListener("change", (e) => {
     const id = (e.target as HTMLSelectElement).value;
     if (id) applyEdit("set_part_material", { id: p.id, libraryId: id });
@@ -798,6 +801,23 @@ $("sim").addEventListener("change", () => {
 // ---------- commands and keys ----------
 
 $("open").addEventListener("click", openDialog);
+
+const materials = new MaterialsSheet(
+  call,
+  toast,
+  {
+    openToml: async () => {
+      const p = await open({ multiple: false, directory: false, filters: [{ name: "Material", extensions: ["toml"] }] });
+      return typeof p === "string" ? p : null;
+    },
+    saveToml: async (name) => (await save({ defaultPath: name, filters: [{ name: "Material", extensions: ["toml"] }] })) ?? null,
+  },
+  (lib) => {
+    state.library = lib as MaterialInfo[];
+    renderInspector();
+  },
+);
+$("materialsBtn").addEventListener("click", () => (materials.isOpen ? materials.close() : materials.open(state.library)));
 $("welcomeOpen").addEventListener("click", openDialog);
 $("save").addEventListener("click", () => saveDesign(false));
 $("saveAs").addEventListener("click", () => saveDesign(true));
@@ -824,8 +844,10 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.key === "Enter") {
     e.preventDefault();
     runCheck();
-  } else if (typing) {
+  } else if (typing || materials.isOpen) {
     return;
+  } else if (k === "m" && !mod) {
+    materials.open(state.library);
   } else if (e.key === "Escape") {
     select(null);
   } else if (k === "f") {

@@ -214,3 +214,54 @@ details.assume ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; 
 .plot-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
 .plot-legend i.dash { height: 0; border-top: 2px dashed; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+/* Materials library: a large sheet over the scene. */
+button.link { padding: 0; border: 0; color: var(--kapton); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
+.materials-sheet { position: fixed; z-index: 8; top: 76px; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column;
+  background: rgba(18, 24, 51, .94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: 0 30px 80px rgba(4,6,18,.6); overflow: hidden; }
+.mat-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.mat-head h2 { font: 600 24px/1 var(--readout); margin: 0 6px 0 0; }
+.mat-head .sub { margin: 0; font-size: 13px; }
+.mat-warn { margin: 0; padding: 8px 18px; background: rgba(220,60,61,.12); color: #ffd4d4; font-size: 13px; }
+.mat-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px 1fr; }
+.mat-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 12px 12px; }
+.mat-list input { width: 100%; margin: 0 0 8px; }
+.mat-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.mat-cat { color: var(--muted); font-size: 12px; font-weight: 600; padding: 12px 8px 4px; }
+.mat-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; }
+.mat-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-row:hover { background: rgba(255,255,255,.05); }
+.mat-row[aria-current="true"] { background: rgba(227,168,60,.14); box-shadow: inset 2px 0 0 var(--kapton); }
+.mat-empty { color: var(--muted); padding: 8px; }
+.yours { font-style: normal; font-size: 11px; font-weight: 600; color: var(--kapton-ink); background: var(--kapton); border-radius: 999px; padding: 1px 7px; }
+.mat-detail { overflow: auto; padding: 20px 26px 26px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.mat-detail > p, .mat-detail form > p { max-width: 72ch; }
+.mat-title { display: flex; align-items: center; gap: 10px; }
+.mat-title h3, .mat-detail form h3 { font: 600 30px/1.1 var(--readout); margin: 0; }
+.mat-detail h4 { font-size: 13px; color: var(--muted); margin: 22px 0 8px; }
+.mat-table { border-collapse: collapse; width: 100%; max-width: 900px; margin-top: 14px; }
+.mat-table th, .mat-table td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.mat-table thead th { color: var(--muted); font-size: 12px; font-weight: 600; }
+.mat-table tbody th { font-weight: 500; white-space: nowrap; }
+.mat-table td:nth-child(2) { display: flex; align-items: center; gap: 16px; }
+.mat-table tr.note { background: none; margin: 0; padding: 0; }
+.mat-table tr.note td { border: 0; padding-top: 0; color: var(--muted); font-size: 12.5px; background: none; }
+.mat-table tr:has(+ tr.note) th, .mat-table tr:has(+ tr.note) td { border-bottom: 0; }
+.mv b { font: 600 20px/1.1 var(--readout); font-variant-numeric: tabular-nums; }
+.mv span { color: var(--muted); font-size: 13px; }
+.mv .range { color: var(--muted); font-size: 12px; }
+.basis { color: var(--muted); }
+.srcref { color: var(--dust); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.mat-sources { padding-left: 18px; color: var(--muted); font-size: 13px; max-width: 90ch; }
+.mat-sources b { color: var(--chalk); font-family: ui-monospace, Menlo, monospace; font-size: 12px; margin-right: 4px; }
+.mat-sources a { color: #9fc2f5; word-break: break-all; }
+.ghost.danger { color: #ff9c9c; }
+#matForm label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+#matForm input, #matForm select { color: var(--chalk); font-size: 14px; }
+#matForm fieldset { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px; margin: 0 0 10px;
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px 14px; align-items: end; max-width: 900px; }
+#matForm .wide { grid-column: span 2; }
+#matForm .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; max-width: 900px; margin-top: 14px; }
+#matForm .rm { justify-self: start; color: var(--muted); }
+.form-error { color: #ffb4b4; background: rgba(220,60,61,.12); padding: 8px 12px; border-radius: var(--r-sm); max-width: 900px; }
