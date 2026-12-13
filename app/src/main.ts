@@ -1,8 +1,8 @@
-import "@fontsource/barlow/400.css";
-import "@fontsource/barlow/500.css";
-import "@fontsource/barlow/600.css";
-import "@fontsource/barlow-condensed/500.css";
-import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/archivo/400.css";
+import "@fontsource/archivo/500.css";
+import "@fontsource/archivo/600.css";
+import "@fontsource/archivo-narrow/500.css";
+import "@fontsource/archivo-narrow/600.css";
 import "./style.css";
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
@@ -291,13 +291,13 @@ function silhouette(ws: Workspace): string {
   const cg = sx(ws.stability.cg);
   const cp = sx(ws.stability.cp);
   return `<svg class="silhouette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Side view with the centre of gravity and the centre of pressure">
-    <path d="${top}" fill="none" stroke="#a3abc6" stroke-width="1.2"/>
-    <path d="${bottom}" fill="none" stroke="#a3abc6" stroke-width="1.2"/>
-    <line x1="${cg}" x2="${cp}" y1="${H / 2}" y2="${H / 2}" stroke="#e3a83c" stroke-width="2"/>
-    <circle cx="${cg}" cy="${H / 2}" r="5" fill="#eef1f6"/><circle cx="${cg}" cy="${H / 2}" r="2.2" fill="#121833"/>
-    <circle cx="${cp}" cy="${H / 2}" r="5" fill="none" stroke="#e3a83c" stroke-width="2"/>
-    <text x="${cg}" y="9" fill="#eef1f6" font-size="10" text-anchor="middle">CG</text>
-    <text x="${cp}" y="9" fill="#e3a83c" font-size="10" text-anchor="middle">CP</text>
+    <path d="${top}" fill="none" stroke="#5d6270" stroke-width="1.2"/>
+    <path d="${bottom}" fill="none" stroke="#5d6270" stroke-width="1.2"/>
+    <line x1="${cg}" x2="${cp}" y1="${H / 2}" y2="${H / 2}" stroke="#f2551d" stroke-width="2"/>
+    <circle cx="${cg}" cy="${H / 2}" r="5" fill="#16181d"/><circle cx="${cg}" cy="${H / 2}" r="2.2" fill="#ffffff"/>
+    <circle cx="${cp}" cy="${H / 2}" r="5" fill="#ffffff" stroke="#f2551d" stroke-width="2"/>
+    <text x="${cg}" y="9" fill="#16181d" font-size="10" text-anchor="middle">CG</text>
+    <text x="${cp}" y="9" fill="#c4400f" font-size="10" text-anchor="middle">CP</text>
   </svg>`;
 }
 

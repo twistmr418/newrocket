@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Flight, FlightBranch, GeoPart } from "./types";
-import type { Stage } from "./stage";
+import { BODY_COLOURS, type Stage } from "./stage";
 
 /** One sample of the replay. */
 export interface Telemetry {
@@ -98,7 +98,7 @@ export class Replay {
     // Exhaust smoke from lift-off to burn-out.
     const burnout = main.events.find((e) => norm(e.kind) === "burnout")?.time ?? 0;
     const smoke = this.t.findIndex((v) => v > burnout);
-    stage.setTrails(this.branchPaths, ["#e3a83c", "#9fb4d6", "#b9a68a", "#d78bd0"], smoke < 0 ? 0 : smoke);
+    stage.setTrails(this.branchPaths, BODY_COLOURS, smoke < 0 ? 0 : smoke);
     stage.revealTrails(this.branchPaths.map(() => 0));
   }
 

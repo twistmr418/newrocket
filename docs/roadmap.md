@@ -84,7 +84,7 @@ same Rust core as `nr`, with its own Three.js scene (the HTML viewer that
 
 - [x] App shell: open a `.ork` (dialog or command line), list its parts with their resolved library materials, pick a flight, FE models, conduction and factor of safety, run the check off the UI thread, show the 3D viewer and report. The check pipeline moved from the CLI into `nr_core::check`, so both run the same code
 - [x] Designer: edit dimensions, materials and fin shapes in the app, with mass, CG, CP and stability updated on every edit, undo and redo, and re-check
-- [x] 3D scene: the rocket on its pad (desert playa at dusk), cut-away of the inside, heat, stress and verdict maps with a glow for hot skin, pick and outline parts
+- [x] 3D scene: the rocket on its pad (desert playa at midday), cut-away of the inside, heat, stress and verdict maps with a glow for hot skin, pick and outline parts
 - [x] 3D flight replay: tracking or chase camera, plume, smoke trail, staging branches, drogue and main canopies, live readouts and skin heating along the flight
 - [ ] Own design file (TOML or JSON, diff-friendly) alongside `.ork`
 - [x] `.ork` round trip: save designs back to OpenRocket keeping everything we do not edit (edited files checked in OpenRocket 23.09)
