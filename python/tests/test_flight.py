@@ -67,3 +67,17 @@ def test_disperse():
     assert r == d.disperse(runs=30, seed=3, vary={"wind_speed": ("uniform", 2.0)})
     with pytest.raises(ValueError):
         d.disperse(vary={"cg_axial": ("log_normal", 0.1)})
+
+
+def test_compare_log(tmp_path):
+    d = design("A simple model rocket")
+    f = d.simulate(drag_factor=1.25)[0]
+    t0 = f.event_time("launch") or 0.0
+    rows = ["time (s),altitude (m)"]
+    rows += [f"{t - t0:.3f},{h:.2f}" for t, h in zip(f["time"], f["altitude"])]
+    p = tmp_path / "log.csv"
+    p.write_text("\n".join(rows))
+    c = d.compare_log(str(p))
+    assert c["drag_factor"] == pytest.approx(1.25, abs=0.03)
+    assert c["fitted"]["apogee"] == pytest.approx(c["logged"]["apogee"], rel=0.005)
+    assert c["simulated"]["apogee"] > c["logged"]["apogee"]

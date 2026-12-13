@@ -401,27 +401,38 @@ pub fn fill_flights(design: &mut Design, all: bool) -> Vec<String> {
             continue;
         }
         let opts = SimOptions::from_simulation(sim);
-        match simulate_all(design, &opts) {
-            Ok(bodies) => {
-                let t = &bodies[0].1;
-                let s = &mut design.simulations[i];
-                notes.push(format!(
-                    "'{}' flown by newrocket's simulator: apogee {:.0} m, peak Mach {:.2}",
-                    s.name,
-                    t.apogee(),
-                    t.max_mach()
-                ));
-                notes.extend(t.warnings.iter().map(|w| format!("'{}': {w}", s.name)));
-                s.summary.insert("maxaltitude".into(), t.apogee());
-                s.summary.insert("maxmach".into(), t.max_mach());
-                s.summary.insert("maxvelocity".into(), t.max_airspeed());
-                s.branches = bodies
-                    .iter()
-                    .map(|(name, t)| t.to_branch(name, opts.launch_altitude, length))
-                    .collect();
-            }
-            Err(e) => notes.push(format!("'{}' could not be simulated: {e}", sim.name)),
+        notes.extend(fly_into(design, i, &opts, length));
+    }
+    notes
+}
+
+/// Flies simulation `i` of the design with `opts` and stores the flight
+/// in it, replacing what was there. Returns notes for the report.
+pub fn fly_into(design: &mut Design, i: usize, opts: &SimOptions, length: f64) -> Vec<String> {
+    let mut notes = Vec::new();
+    match simulate_all(design, opts) {
+        Ok(bodies) => {
+            let t = &bodies[0].1;
+            let s = &mut design.simulations[i];
+            notes.push(format!(
+                "'{}' flown by newrocket's simulator: apogee {:.0} m, peak Mach {:.2}",
+                s.name,
+                t.apogee(),
+                t.max_mach()
+            ));
+            notes.extend(t.warnings.iter().map(|w| format!("'{}': {w}", s.name)));
+            s.summary.insert("maxaltitude".into(), t.apogee());
+            s.summary.insert("maxmach".into(), t.max_mach());
+            s.summary.insert("maxvelocity".into(), t.max_airspeed());
+            s.branches = bodies
+                .iter()
+                .map(|(name, t)| t.to_branch(name, opts.launch_altitude, length))
+                .collect();
         }
+        Err(e) => notes.push(format!(
+            "'{}' could not be simulated: {e}",
+            design.simulations[i].name
+        )),
     }
     notes
 }

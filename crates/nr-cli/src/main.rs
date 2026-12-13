@@ -2,12 +2,15 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
 //!                             (flown by our simulator when the file has none,
 //!                             or always with --simulate) and report verdicts
+//! nr log <design.ork> <altimeter.csv> [--sim N]
+//!                             compare a flight log with the simulation and fit
+//!                             drag and parachute factors (nr check --log uses them)
 //! nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=DIST:SPREAD]... [--csv OUT]
 //!                             Monte Carlo flights: spread of apogee, speed and
 //!                             landing points under wind, launcher and model
@@ -25,12 +28,14 @@ use nr_core::strength::{self, StrengthOptions};
 use std::path::{Path, PathBuf};
 
 mod disperse;
+mod log;
 mod viewer;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
 }
@@ -39,6 +44,7 @@ struct CheckArgs {
     file: String,
     sim: Option<usize>,
     flight: Option<PathBuf>,
+    log: Option<PathBuf>,
     simulate: bool,
     materials: PathBuf,
     adhesive: Option<String>,
@@ -63,6 +69,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         file,
         sim: None,
         flight: None,
+        log: None,
         simulate: false,
         materials: default_materials,
         adhesive: None,
@@ -82,6 +89,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--sim" => a.sim = Some(val()?.parse().map_err(|_| "--sim takes a number")?),
             "--materials" => a.materials = PathBuf::from(val()?),
             "--flight" => a.flight = Some(PathBuf::from(val()?)),
+            "--log" => a.log = Some(PathBuf::from(val()?)),
             "--simulate" => a.simulate = true,
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
@@ -118,8 +126,20 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
     Ok(a)
 }
 
-fn check(a: CheckArgs) -> Result<report::Status, String> {
+fn check(mut a: CheckArgs) -> Result<report::Status, String> {
     let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    if a.flight.is_some() && a.log.is_some() {
+        return Err("--flight and --log both give the flight: use one".into());
+    }
+    // An altimeter log: fly the design with drag and parachute drag fitted
+    // to it, and check along that flight.
+    let mut log_notes = Vec::new();
+    if let Some(path) = &a.log {
+        let i = a.sim.unwrap_or(0);
+        let c = log::calibrate(&mut design, i, path)?;
+        log_notes = c;
+        a.sim = Some(i);
+    }
     // A flight exported from OpenRocket as CSV replaces the stored ones.
     if let Some(path) = &a.flight {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -137,7 +157,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
     // Our own simulator flies what OpenRocket left without data, or every
     // flight with --simulate.
     let mut sim_notes = Vec::new();
-    if a.flight.is_none() {
+    if a.flight.is_none() && a.log.is_none() {
         sim_notes = nr_core::sim::fill_flights(&mut design, a.simulate);
         for n in &sim_notes {
             eprintln!("note: {n}");
@@ -214,6 +234,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
             .cloned(),
     );
+    assumptions.extend(log_notes);
     let ropts = ReportOptions {
         adhesive: a.adhesive.clone(),
         resin: a.resin.clone(),
@@ -582,6 +603,13 @@ fn main() -> ExitCode {
         [cmd, rest @ ..] if cmd == "check" => match parse_check(rest).and_then(check) {
             Ok(report::Status::Fail) => ExitCode::from(3),
             Ok(_) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        [cmd, rest @ ..] if cmd == "log" => match log::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
                 ExitCode::FAILURE
