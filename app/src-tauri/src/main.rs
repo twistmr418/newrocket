@@ -46,6 +46,8 @@ struct Session {
 struct AppState {
     materials: std::sync::RwLock<Arc<Materials>>,
     session: Mutex<Option<Session>>,
+    /// Folder of Python plugins run after each check.
+    plugin_dir: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -116,6 +118,8 @@ struct CheckReply {
     /// The flight that was checked, for the replay.
     flight: Value,
     notes: Vec<String>,
+    /// What each plugin did.
+    plugins: Vec<nr_core::plugin::PluginRun>,
 }
 
 fn aliases(m: &Materials) -> Aliases {
@@ -468,12 +472,40 @@ fn landings(design: &Design, sim: usize, runs: Option<usize>) -> Value {
 
 /// Run the check on the design as edited, off the UI thread: with FE
 /// models it takes a minute.
+/// The plugins folder and the plugins in it.
 #[tauri::command]
-async fn run_check(options: CheckOptions, state: St<'_>) -> Result<CheckReply, String> {
+fn plugins(state: St<'_>) -> Value {
+    let files: Vec<String> = state
+        .plugin_dir
+        .as_deref()
+        .filter(|d| d.is_dir())
+        .map(nr_core::plugin::discover)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    serde_json::json!({
+        "dir": state.plugin_dir.as_ref().map(|d| d.display().to_string()),
+        "files": files,
+        "python": nr_core::plugin::python(),
+    })
+}
+
+#[tauri::command]
+async fn run_check(
+    options: CheckOptions,
+    use_plugins: Option<bool>,
+    state: St<'_>,
+) -> Result<CheckReply, String> {
     let m = mats(&state);
     let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    let plugins = match (&state.plugin_dir, use_plugins.unwrap_or(true)) {
+        (Some(d), true) if d.is_dir() => nr_core::plugin::discover(d),
+        _ => Vec::new(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let out = check::run(&mut design, &m.lib, &m.aliases, &options)?;
+        let mut out = check::run(&mut design, &m.lib, &m.aliases, &options)?;
+        let plugins = nr_core::plugin::run_all(&plugins, &design, &mut out);
         let scene = nr_core::viewer::data(
             &design,
             &out.report,
@@ -486,6 +518,7 @@ async fn run_check(options: CheckOptions, state: St<'_>) -> Result<CheckReply, S
             flight: nr_core::viewer::flight(&design, out.sim, 800),
             report: out.report,
             notes: out.sim_notes,
+            plugins,
         })
     })
     .await
@@ -521,9 +554,14 @@ fn main() {
             let dir = find_materials(app)?;
             let user_dir = app.path().app_data_dir().ok().map(|d| d.join("materials"));
             let m = Materials::load(dir, user_dir)?;
+            let plugin_dir = app.path().app_data_dir().ok().map(|d| d.join("plugins"));
+            if let Some(d) = &plugin_dir {
+                let _ = std::fs::create_dir_all(d);
+            }
             app.manage(AppState {
                 materials: std::sync::RwLock::new(Arc::new(m)),
                 session: Mutex::new(None),
+                plugin_dir,
             });
             Ok(())
         })
@@ -539,6 +577,7 @@ fn main() {
             save_design,
             library,
             materials_dir,
+            plugins,
             matlib::material_detail,
             matlib::material_schema,
             matlib::save_material,
@@ -713,7 +752,16 @@ mod fixtures {
             ..Default::default()
         };
         let mut d = s.design.clone();
-        let out = check::run(&mut d, &m.lib, &m.aliases, &options).unwrap();
+        let mut out = check::run(&mut d, &m.lib, &m.aliases, &options).unwrap();
+        // The example plugin, when a Python with the newrocket module is named.
+        let examples = if std::env::var("NR_PYTHON").is_ok() {
+            nr_core::plugin::discover(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins"),
+            )
+        } else {
+            Vec::new()
+        };
+        let plugins = nr_core::plugin::run_all(&examples, &d, &mut out);
         let reply = CheckReply {
             scene: nr_core::viewer::data(
                 &d,
@@ -725,6 +773,7 @@ mod fixtures {
             flight: nr_core::viewer::flight(&d, out.sim, 800),
             report: out.report,
             notes: out.sim_notes,
+            plugins,
         };
         write("check.json", &reply);
         write("landings.json", &landings(&s.design, 2, Some(60)));

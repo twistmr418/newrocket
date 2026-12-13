@@ -127,5 +127,17 @@ fn newrocket(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(margin_of_safety, m)?)?;
     m.add_function(wrap_pyfunction!(material_property, m)?)?;
     flight::register(m)?;
+    // Plugin helpers are plain Python, kept beside the Rust source.
+    let py = m.py();
+    let plugin = PyModule::from_code_bound(
+        py,
+        include_str!("plugin.py"),
+        "newrocket/plugin.py",
+        "newrocket.plugin",
+    )?;
+    m.add_submodule(&plugin)?;
+    py.import_bound("sys")?
+        .getattr("modules")?
+        .set_item("newrocket.plugin", &plugin)?;
     Ok(())
 }

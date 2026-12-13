@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
@@ -37,7 +37,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     eprintln!("       nr convert <design.ork> <design.nr.toml>");
@@ -53,6 +53,7 @@ struct CheckArgs {
     fea: bool,
     conduction: bool,
     motors: Vec<PathBuf>,
+    plugins: Vec<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
     resin: Option<String>,
@@ -81,6 +82,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         fea: false,
         conduction: false,
         motors: Vec::new(),
+        plugins: Vec::new(),
         materials: default_materials,
         adhesive: None,
         resin: None,
@@ -104,6 +106,9 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--fea" => a.fea = true,
             "--conduction" | "--fin-conduction" => a.conduction = true,
             "--motors" => a.motors.push(PathBuf::from(val()?)),
+            "--plugin" | "--plugins" => a
+                .plugins
+                .extend(nr_core::plugin::discover(Path::new(&val()?))),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
             "--transition-re" => {
@@ -199,7 +204,12 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         assign: a.assign.clone(),
         notes,
     };
-    let out = nr_core::check::run(&mut design, &lib, &aliases, &opts)?;
+    let mut out = nr_core::check::run(&mut design, &lib, &aliases, &opts)?;
+    for r in nr_core::plugin::run_all(&a.plugins, &design, &mut out) {
+        if r.error.is_none() {
+            eprintln!("plugin {}: {} check(s)", r.name, r.checks);
+        }
+    }
     for n in &out.sim_notes {
         eprintln!("note: {n}");
     }

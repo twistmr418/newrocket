@@ -213,7 +213,7 @@ async function runCheck() {
   };
   const started = performance.now();
   if (options.fea || options.conduction) toast("Running the finite-element and conduction models. This takes up to a minute.", "info", 60000);
-  const r = await call<CheckReply>("run_check", { options });
+  const r = await call<CheckReply>("run_check", { options, usePlugins: $<HTMLInputElement>("usePlugins").checked });
   run.classList.remove("busy");
   run.disabled = false;
   if (!r) return;
@@ -221,7 +221,14 @@ async function runCheck() {
   state.stale = false;
   state.flight = r.flight;
   const secs = ((performance.now() - started) / 1000).toFixed(1);
-  toast(`Checked along ${r.report.simulation} in ${secs} s. An engineering estimate, not a certification.`);
+  const failed = r.plugins.filter((p) => p.error);
+  const added = r.plugins.reduce((n, p) => n + p.checks, 0);
+  if (failed.length) {
+    toast(`${failed.map((p) => `Plugin ${p.name} did not run: ${p.error}`).join(" ")}`, "error", 9000);
+  } else {
+    const extra = r.plugins.length ? ` Plugins added ${added} check${added === 1 ? "" : "s"}.` : "";
+    toast(`Checked along ${r.report.simulation} in ${secs} s.${extra} An engineering estimate, not a certification.`);
+  }
   const v = $("verdict");
   v.hidden = false;
   v.textContent = STATUS_LABEL[r.report.status];
@@ -837,6 +844,15 @@ $("saveAs").addEventListener("click", () => saveDesign(true));
 $("undo").addEventListener("click", () => applyEdit("undo", {}));
 $("redo").addEventListener("click", () => applyEdit("redo", {}));
 $("run").addEventListener("click", runCheck);
+$<HTMLDetailsElement>("options").addEventListener("toggle", async (e) => {
+  if (!(e.target as HTMLDetailsElement).open) return;
+  const p = await call<{ dir: string | null; files: string[]; python: string }>("plugins");
+  if (!p) return;
+  const where = p.dir ? `<code>${esc(p.dir)}</code>` : "the app's data folder";
+  $("pluginInfo").innerHTML = p.files.length
+    ? `Runs ${p.files.map((f) => `<b>${esc(f)}</b>`).join(", ")} from ${where} with ${esc(p.python)} after each check.`
+    : `Put Python plugins in ${where} to add your own checks. See docs/plugins.md.`;
+});
 document.addEventListener("click", (e) => {
   const d = $<HTMLDetailsElement>("options");
   if (d.open && !d.contains(e.target as Node)) d.open = false;

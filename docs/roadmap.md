@@ -91,5 +91,5 @@ same Rust core as `nr`, with its own Three.js scene (the HTML viewer that
 - [x] Monte Carlo landing map in 3D: every landing, 1σ and 2σ ellipses and the 95 % circle per body
 - [x] Flight plots beside the replay (altitude, speed, Mach, acceleration, hottest skin) with events, a synced cursor and click-to-seek; altimeter log overlay with the fitted drag and parachute factors
 - [x] Community materials database: browse every material with its sources in the app; add, edit, import and export your own (saved as TOML in the app data folder, checked like `materials/` and never allowed to replace a bundled entry)
-- [ ] Plugins: Python scripts that add checks or post-process results through the `newrocket` module
+- [x] Plugins: Python scripts that add checks after the built-in ones (`nr check --plugin`, the app's plugins folder), with `newrocket.plugin` helpers; see `docs/plugins.md`
 - [x] Installers for Windows, macOS (Apple silicon and Intel) and Linux built in CI on tagged releases (`.github/workflows/release.yml`, draft release; not code-signed yet)

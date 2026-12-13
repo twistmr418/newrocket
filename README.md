@@ -182,6 +182,9 @@ is not stored; checks fly the design again. `nr convert rocket.ork
 rocket.nr.toml` writes one, as does **Save as** in the app; every command
 and the app open either. Parts of a `.nr.toml` are edited in a text editor
 (the app checks it but edits `.ork` files only).
+**Plugins** are Python scripts that add your own checks, such as club
+rules, after the built-in ones: `nr check rocket.ork --plugin my_rules.py`,
+or drop them in the app's plugins folder. See [docs/plugins.md](docs/plugins.md).
 
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
