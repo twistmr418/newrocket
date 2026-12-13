@@ -92,4 +92,4 @@ same Rust core as `nr`, with its own Three.js scene (the HTML viewer that
 - [x] Flight plots beside the replay (altitude, speed, Mach, acceleration, hottest skin) with events, a synced cursor and click-to-seek; altimeter log overlay with the fitted drag and parachute factors
 - [ ] Community materials database: add and review materials in the app, every value with its source; validation as in `materials/`
 - [ ] Plugins: Python scripts that add checks or post-process results through the `newrocket` module
-- [ ] Installers for Windows, macOS and Linux built in CI on tagged releases
+- [x] Installers for Windows, macOS (Apple silicon and Intel) and Linux built in CI on tagged releases (`.github/workflows/release.yml`, draft release; not code-signed yet)

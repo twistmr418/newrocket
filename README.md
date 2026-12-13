@@ -177,6 +177,12 @@ npx tauri dev                      # run from the checkout (hot reload)
 npx tauri build                    # installer for this platform in target/release/bundle
 ```
 
+Installers for Windows (`.msi`, `.exe`), macOS (`.dmg`) and Linux (`.deb`,
+`.rpm`, `.AppImage`) are built by the `release` workflow: push a tag such
+as `v0.2.0` for a draft release, or run the workflow by hand for the files
+alone. They are not code-signed yet, so Windows and macOS warn on first
+launch. FE stress checks need CalculiX (`ccx`) on the PATH.
+
 `nr-app rocket.ork` opens a design straight away. The app bundles the
 materials library; `NR_MATERIALS` points it at another one.
 
