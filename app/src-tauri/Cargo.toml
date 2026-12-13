@@ -1,0 +1,16 @@
+[package]
+name = "nr-app"
+description = "Desktop app: open a design, run the survival check, see the 3D heat and stress maps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+nr-core = { path = "../../crates/nr-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

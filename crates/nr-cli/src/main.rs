@@ -17,19 +17,19 @@
 //!                             uncertainties
 //! ```
 
+use nr_core::check::CheckOptions;
 use nr_core::design::{Design, Geometry};
-use nr_core::heating::{self, HeatingOptions};
-use nr_core::loads::{self, LoadOptions};
+use nr_core::loads::LoadOptions;
 use nr_core::materials::{Aliases, Library};
-use nr_core::rail::{self, RailOptions};
+use nr_core::rail;
 use nr_core::recovery::{self, RecoveryOptions};
-use nr_core::report::{self, ReportOptions};
-use nr_core::strength::{self, StrengthOptions};
+use nr_core::report;
+use nr_core::strength::StrengthOptions;
+use nr_core::viewer;
 use std::path::{Path, PathBuf};
 
 mod disperse;
 mod log;
-mod viewer;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
@@ -171,206 +171,39 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
             ..Default::default()
         }];
     }
-    // Our own simulator flies what OpenRocket left without data, or every
-    // flight with --simulate.
-    let mut sim_notes = Vec::new();
-    if a.flight.is_none() && a.log.is_none() {
-        sim_notes = nr_core::sim::fill_flights(&mut design, a.simulate);
-        for n in &sim_notes {
-            eprintln!("note: {n}");
-        }
-    }
     let lib = Library::load_dir(&a.materials.join("library")).map_err(|e| e.to_string())?;
-    let mut aliases =
-        Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
-    for (part, id) in &a.assign {
-        lib.get(id)
-            .ok_or(format!("'{id}' is not in the materials library"))?;
-        if !design
-            .components
-            .iter()
-            .any(|c| c.name.eq_ignore_ascii_case(part))
-        {
-            return Err(format!("--assign: no part named '{part}'"));
-        }
-        aliases.parts.push((part.clone(), id.clone()));
-    }
-    for id in a.adhesive.iter().chain(a.resin.iter()) {
-        lib.get(id)
-            .ok_or(format!("'{id}' is not in the materials library"))?;
-    }
-    // Default: the stored simulation with the highest Mach number.
-    let sim = match a.sim {
-        Some(s) => s,
-        None => (0..design.simulations.len())
-            .filter(|&i| {
-                design.simulations[i]
-                    .branches
-                    .first()
-                    .is_some_and(|b| !b.is_empty())
-            })
-            .max_by(|&x, &y| {
-                let m = |i: usize| {
-                    design.simulations[i]
-                        .summary
-                        .get("maxmach")
-                        .copied()
-                        .unwrap_or(0.0)
-                };
-                m(x).total_cmp(&m(y))
-            })
-            .ok_or("the design has no flight: no stored data, and no motor to simulate with")?,
-    };
-    let mut hopts = HeatingOptions {
-        transition_reynolds: a.transition_re,
-        fin_conduction: a.conduction,
-        nose_conduction: a.conduction,
-        ..Default::default()
-    };
-    if let Some(r) = a.tip_radius {
-        hopts.nose_tip_radius = r;
-    }
-    let heating = heating::analyse(&design, sim, &lib, &aliases, &hopts)?;
-    let mut assumptions = vec![
-        match hopts.transition_reynolds {
-            None => "boundary layers fully turbulent (conservative)".to_string(),
-            Some(re) => format!("boundary-layer transition at Re = {re:.0}"),
-        },
-        format!(
-            "nose tip radius {:.1} mm for stagnation heating",
-            hopts.nose_tip_radius * 1000.0
-        ),
-        format!(
-            "surface emissivity {:.2}; inner wall faces insulated (no heat lost inwards)",
-            hopts.emissivity
-        ),
-        "fins heated equally on both faces; leading edges are semicircles of the fin thickness"
-            .to_string(),
-    ];
-    if a.conduction {
-        assumptions.push("--conduction: each fin is one 3D body (24 × 10 × 12 cells), so leading-edge heat spreads along the chord and towards the root; fins that are not trapezoids are modelled as their equivalent trapezoid; the root is insulated from the body tube (conservative for the bond line). Each nose cone is one axisymmetric body (40 rings along the profile × 12 through the wall; solid noses down to the axis), so tip heat spreads aft; its inner face and shoulder are insulated".to_string());
-    }
-    assumptions.extend(
-        sim_notes
-            .iter()
-            .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
-            .cloned(),
-    );
-    assumptions.extend(
-        motor_notes
-            .iter()
-            .filter(|n| n.contains("thrust curve from"))
-            .cloned(),
-    );
-    assumptions.extend(log_notes);
-    let ropts = ReportOptions {
+    let aliases = Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
+    let mut notes: Vec<String> = motor_notes
+        .iter()
+        .filter(|n| n.contains("thrust curve from"))
+        .cloned()
+        .collect();
+    notes.extend(log_notes);
+    let opts = CheckOptions {
+        sim: a.sim,
+        simulate: a.simulate,
+        fly_missing: a.flight.is_none() && a.log.is_none(),
+        fea: a.fea,
+        conduction: a.conduction,
         adhesive: a.adhesive.clone(),
         resin: a.resin.clone(),
-        ..Default::default()
+        transition_re: a.transition_re,
+        tip_radius: a.tip_radius,
+        gust: a.gust,
+        fs: a.fs,
+        opening_shock: a.opening_shock,
+        assign: a.assign.clone(),
+        notes,
     };
-    let lopts = LoadOptions {
-        gust_speed: a.gust,
-        ..Default::default()
-    };
-    let sopts = StrengthOptions {
-        factor_of_safety: a.fs,
-        resin_tg: a.resin.as_deref().and_then(|id| lib.get(id)).and_then(|r| {
-            r.limit("glass_transition_wet")
-                .or_else(|| r.limit("glass_transition"))
-                .map(|tg| (tg, format!("{} Tg {:.0} °C", r.name, tg - 273.15)))
-        }),
-        fea: a.fea,
-        ..Default::default()
-    };
-    let mut warnings = Vec::new();
-    let (load_result, strength_result) = match loads::analyse(&design, sim, &lopts) {
-        Ok(l) => {
-            let st = strength::analyse(&design, &l, Some(&heating), &lib, &aliases, &sopts);
-            warnings.extend(l.warnings.iter().cloned());
-            (Some(l), Some(st))
-        }
-        Err(e) => {
-            warnings.push(format!("structural checks skipped: {e}"));
-            (None, None)
-        }
-    };
-    let rec_defaults = RecoveryOptions::default();
-    assumptions.extend([
-        format!(
-            "loads from lift-off to apogee; angle of attack at least a {:.0} m/s crosswind gust, capped at {:.0}°",
-            lopts.gust_speed,
-            lopts.max_aoa.to_degrees()
-        ),
-        "all drag applied at the nose; nose carries C_Nα = 2, fin sets the rest of OpenRocket's C_Nα; body lift ignored".to_string(),
-        format!(
-            "factor of safety {} on stresses, flutter speed at least {}× flight speed",
-            sopts.factor_of_safety, sopts.flutter_ratio
-        ),
-        format!(
-            "parachute opening force = {}× steady drag at the deployment speed (design assumption; canopy- and packing-dependent), carried in tension by the tube it is packed in, by every shock cord and bulkhead beside it, and shared by the shroud lines",
-            a.opening_shock
-        ),
-        format!(
-            "bulkheads are simply supported plates loaded over a {:.1} mm radius at the centre (eye-bolt washer); Poisson's ratio 0.5 when the library has none (conservative); eye bolts, glue joints and knots not checked",
-            rec_defaults.anchor_radius * 1000.0
-        ),
-        format!(
-            "rail side loads: rail angle's share of the weight at the CG plus the normal force at the CP in a {:.0} m/s crosswind (or the simulation's wind if larger), split between the outermost rail guides; rail-button and screw strength not checked",
-            a.gust
-        ),
-    ]);
-    if a.fea {
-        assumptions.push("--fea: body tubes and transitions are CalculiX shells clamped at the aft end with the worst axial load and bending moment at the front, and thin-walled noses carry them as surface pressure (stress away from the clamp, linear buckling × SP-8007 knockdown; solid or thick noses, tail cones and couplers not modelled; material properties at the part's peak temperature; with --conduction also thermal stress at the moment of the largest temperature spread, from each node's mid-wall temperature and through-wall gradient, with tubes and noses free to expand and fin roots held rigidly); fins are plates clamped at the root (modes, modal flutter at every flight point, root stress with the worst normal force spread evenly)".to_string());
+    let out = nr_core::check::run(&mut design, &lib, &aliases, &opts)?;
+    for n in &out.sim_notes {
+        eprintln!("note: {n}");
     }
-    let rec_opts = RecoveryOptions {
-        opening_shock_factor: a.opening_shock,
-        factor_of_safety: a.fs,
-        ..Default::default()
-    };
-    let rec = recovery::analyse(&design, sim, &lib, &aliases, &rec_opts);
-    let rail_result = rail::analyse(
-        &design,
-        sim,
-        &RailOptions {
-            gust_speed: a.gust,
-            ..Default::default()
-        },
-    );
-    if let Some(r) = &rail_result {
-        warnings.extend(r.warnings.iter().cloned());
-    }
-    warnings.extend(rec.warnings.iter().cloned());
-    let mut rep = report::build(
-        &design,
-        sim,
-        &heating,
-        &lib,
-        &aliases,
-        &ropts,
-        strength_result.as_ref(),
-        assumptions,
-        warnings,
-    );
-    for d in &rec.deployments {
-        for pc in &d.checks {
-            let c = &design.components[pc.component];
-            let id = aliases.resolve_part(&c.name, c.material.as_ref().map(|m| m.name.as_str()));
-            rep.add_checks(&design, pc.component, id, std::slice::from_ref(&pc.check));
-        }
-    }
-    print_report(&rep, &rec, rail_result.as_ref());
+    print_report(&out.report, &out.recovery, out.rail.as_ref());
     if let Some(path) = &a.json {
-        let json = serde_json::json!({
-            "report": rep,
-            "recovery": rec,
-            "rail": rail_result,
-            "heating": heating,
-            "load_envelope": strength_result.as_ref().map(|s| &s.envelope),
-            "loads_at_max_q": load_result.as_ref().and_then(|l| l.samples.iter().max_by(|a, b| a.q.total_cmp(&b.q))),
-        });
         std::fs::write(
             path,
-            serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?,
+            serde_json::to_string_pretty(&out.to_json()).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
         println!("\nfull results written to {}", path.display());
@@ -378,15 +211,15 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
     if let Some(path) = &a.html {
         let page = viewer::render(
             &design,
-            &rep,
-            &heating,
-            strength_result.as_ref(),
-            sopts.factor_of_safety,
+            &out.report,
+            &out.heating,
+            out.strength.as_ref(),
+            a.fs,
         );
         std::fs::write(path, page).map_err(|e| e.to_string())?;
         println!("3D viewer written to {}", path.display());
     }
-    Ok(rep.status)
+    Ok(out.report.status)
 }
 
 fn print_report(

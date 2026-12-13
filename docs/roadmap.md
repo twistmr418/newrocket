@@ -75,3 +75,17 @@ CalculiX (`ccx`, GPL) is the solver: free, validated, and installable on every p
   - [x] Fins (`--conduction`): one 3D finite-volume body per fin, cells clustered at the leading edge; checked against the semi-infinite solid under edge flux (within 3 %) and the 1D wall under face heating (within 1 K). On the supersonic example the faces agree with 1D within 3 K away from the edge, the leading edge heats through to 68 °C mid-plane where the 1D wall shows 36 °C, and the root bond line is reported
   - [x] Nose cones (`--conduction`): one axisymmetric body, rings along the profile (clustered at the tip) × cells through the wall, solid down to the axis where the wall reaches it; one banded solve per step. Heat put in at the tip is all accounted for (0.1 %), a thin cylinder follows the 1D wall within 2 K, and on the supersonic example the cone agrees with 1D within 3 K while the sharp tip heats through
   - [x] Thermal stress in the FE models (from these temperature fields; needs the material's expansion and strength at the part temperature, so most library materials still show NO DATA)
+
+## Phase 4 checklist
+
+The app is a Tauri window (system WebView, small installers) around the
+same Rust core as `nr`; the 3D viewer is the one `nr check --html` writes.
+
+- [x] App shell: open a `.ork` (dialog or command line), list its parts with their resolved library materials, pick a flight, FE models, conduction and factor of safety, run the check off the UI thread, show the 3D viewer and report. The check pipeline moved from the CLI into `nr_core::check`, so both run the same code
+- [ ] Designer: edit dimensions, materials and fin shapes in the app, with mass, CG, CP and stability updated as you type, and re-check
+- [ ] Own design file (TOML or JSON, diff-friendly) alongside `.ork`
+- [ ] `.ork` round trip: save designs back to OpenRocket keeping everything we do not edit
+- [ ] Flight view: plots of any simulation column, Monte Carlo landing map, log overlay
+- [ ] Community materials database: add and review materials in the app, every value with its source; validation as in `materials/`
+- [ ] Plugins: Python scripts that add checks or post-process results through the `newrocket` module
+- [ ] Installers for Windows, macOS and Linux built in CI on tagged releases

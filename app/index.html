@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>newrocket</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <header>
+    <h1>newrocket</h1>
+    <button id="open" class="primary">Open design…</button>
+    <span id="file" class="sub">No design open</span>
+    <span class="spacer"></span>
+    <label>Flight <select id="sim" disabled></select></label>
+    <label title="Finite-element models of tubes, noses and fins (needs CalculiX)"><input type="checkbox" id="fea"> FE models</label>
+    <label title="3D heat conduction in fins and nose cones, and thermal stress with FE models"><input type="checkbox" id="conduction"> Heat conduction</label>
+    <label title="Factor of safety on stresses">FS <input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
+    <button id="run" class="primary" disabled>Run check</button>
+  </header>
+  <aside id="parts">
+    <h2>Parts and materials</h2>
+    <p class="sub">Open an OpenRocket <code>.ork</code> file to list its parts. Pick a library material for any part to check it with that material.</p>
+  </aside>
+  <main id="main">
+    <div id="empty">
+      <h2>Will it survive?</h2>
+      <p>Open an OpenRocket design, choose a flight and run the check. You get every part's peak temperature, stresses and verdict, on a 3D model you can colour by heat, stress or margin.</p>
+    </div>
+    <iframe id="viewer" title="3D results viewer" hidden></iframe>
+  </main>
+  <footer id="status" role="status" aria-live="polite"></footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

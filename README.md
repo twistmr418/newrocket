@@ -93,6 +93,7 @@ for multipliers such as `thrust=log_normal:0.03`).
 | `crates/nr-core` (io) | Reads OpenRocket `.ork` designs (ZIP, gzip or XML; all part positions verified against OpenRocket) with their stored flights, and OpenRocket CSV flight exports in any units |
 | `crates/nr-core` (checks) | Per-part mass and CG, flight loads (axial and bending along the airframe), airframe stress, shell buckling, fin root bending, fin flutter, per-part report |
 | `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer. `nr disperse design.ork`: Monte Carlo flights and landing ellipses. `nr log design.ork log.csv`: altimeter log against the simulation |
+| `app` | Desktop app (Tauri): open a `.ork`, pick a flight and materials, run the check and explore the 3D heat, stress and verdict maps |
 | `crates/nr-py` | Python bindings (`import newrocket`) built with maturin |
 | `materials/library` | Materials database, one TOML file per material, every value sourced |
 | `validation/cases` | Reference cases run by `cargo test` |
@@ -139,6 +140,23 @@ and `rod_direction` (degrees), `wind_speed` (m/s), `wind_direction`
 (degrees), `time_step`, `max_time` (s), `config` (motor configuration id),
 `interference` (`"naca1307"` or `"barrowman"`), and `thrust_factor`,
 `drag_factor`, `mass_factor`, `cg_shift` (m) for what-if studies.
+
+### Desktop app
+
+![The app after a check on the Mach 1.13 example](docs/images/app-check.png)
+
+Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
+(`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
+
+```sh
+cd app
+npm ci
+npx tauri dev                      # run from the checkout (hot reload)
+npx tauri build                    # installer for this platform in target/release/bundle
+```
+
+`nr-app rocket.ork` opens a design straight away. The app bundles the
+materials library; `NR_MATERIALS` points it at another one.
 
 ## Rules of the project
 
