@@ -1,0 +1,13 @@
+[package]
+name = "nr-cli"
+description = "Command-line tool: inspect designs and run the safety check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nr"
+path = "src/main.rs"
+
+[dependencies]
+nr-core = { path = "../nr-core" }
