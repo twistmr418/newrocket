@@ -32,21 +32,26 @@ accessed = "2026-12-13"
 
 [properties.flexural_strength]
 unit = "Pa"
-value = 8.8e+06
+curve = [[233.15, 8.8000e+06], [293.15, 8.8000e+06], [323.15, 7.0400e+06]]
 basis = "minimum"
 source = "woodsolutions-balsa"
-note = "Modulus of rupture, seasoned, low end of 8.8–25.5. The page gives no unit; the site lists strengths in MPa."
+note = "Modulus of rupture, seasoned, low end of 8.8–25.5. The page gives no unit; the site lists strengths in MPa. Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (bending strength, 11–15 % moisture: −20 % at 50 °C, the moister row where two apply). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
 
 [properties.compressive_strength]
 unit = "Pa"
-value = 4.9e+06
+curve = [[233.15, 4.9000e+06], [293.15, 4.9000e+06], [323.15, 3.6750e+06]]
 basis = "minimum"
 source = "woodsolutions-balsa"
-note = "Maximum crushing strength, seasoned, low end of 4.9–17.6 (MPa, as above). Parallel to grain."
+note = "Maximum crushing strength, seasoned, low end of 4.9–17.6 (MPa, as above). Parallel to grain. Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (compression parallel to grain, 12–45 % moisture: −25 % at 50 °C, the moister row where two apply). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
 
 [properties.youngs_modulus]
 unit = "Pa"
-value = 1.8e+09
+curve = [[233.15, 1.8000e+09], [293.15, 1.8000e+09], [323.15, 1.6740e+09]]
 basis = "minimum"
 source = "woodsolutions-balsa"
-note = "Modulus of elasticity, seasoned, low end of 1.8–6.4 (GPa, as above)."
+note = "Modulus of elasticity, seasoned, low end of 1.8–6.4 (GPa, as above). Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (modulus of elasticity parallel to grain, 12 % moisture: −7 % at 50 °C). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
+
+[sources.wood-handbook-2010]
+title = "Kretschmann, D. E. (2010), Mechanical Properties of Wood, chapter 5 of the Wood Handbook (FPL-GTR-190), USDA Forest Products Laboratory, table 5-15 and text on reversible temperature effects"
+url = "https://research.fs.usda.gov/download/treesearch/37427.pdf"
+accessed = "2026-12-13"

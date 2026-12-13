@@ -32,14 +32,19 @@ accessed = "2026-12-13"
 
 [properties.flexural_strength]
 unit = "Pa"
-value = 3.4e+07
+curve = [[233.15, 3.4000e+07], [293.15, 3.4000e+07], [323.15, 2.7200e+07]]
 basis = "minimum"
 source = "et-timber"
-note = "Plywood fibre stress at elastic limit (the table's modulus of rupture), low end of 34–43 MPa. Solid birch is far stronger (85–114 MPa at 12 % moisture)."
+note = "Plywood fibre stress at elastic limit (the table's modulus of rupture), low end of 34–43 MPa. Solid birch is far stronger (85–114 MPa at 12 % moisture). Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (bending strength, 11–15 % moisture: −20 % at 50 °C, the moister row where two apply). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
 
 [properties.flexural_modulus]
 unit = "Pa"
-value = 7.0e+09
+curve = [[233.15, 7.0000e+09], [293.15, 7.0000e+09], [323.15, 6.5100e+09]]
 basis = "minimum"
 source = "et-timber"
-note = "Plywood modulus of elasticity, low end of 7–8.6 GPa."
+note = "Plywood modulus of elasticity, low end of 7–8.6 GPa. Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (modulus of elasticity parallel to grain, 12 % moisture: −7 % at 50 °C). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
+
+[sources.wood-handbook-2010]
+title = "Kretschmann, D. E. (2010), Mechanical Properties of Wood, chapter 5 of the Wood Handbook (FPL-GTR-190), USDA Forest Products Laboratory, table 5-15 and text on reversible temperature effects"
+url = "https://research.fs.usda.gov/download/treesearch/37427.pdf"
+accessed = "2026-12-13"
