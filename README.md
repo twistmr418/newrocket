@@ -9,15 +9,43 @@ It is a successor to [OpenRocket](https://github.com/openrocket/openrocket),
 licensed GPLv3 so OpenRocket's proven code can be reused, and it will import
 `.ork` designs.
 
-**Status: Phase 0 (foundations).** The physics core has its first models and
-every model is checked against reference cases. There is no flight
-simulator or user interface yet. See the [roadmap](docs/roadmap.md).
+**Status: Phase 1 working end to end.** Give it an OpenRocket design with a
+stored flight and it heats every part along that flight, works out the loads,
+checks stress, buckling, fin bending and flutter, and gives each part a
+verdict, with a 3D viewer. Material data is still thin, so many hobby
+materials show NO DATA for stresses. See the [roadmap](docs/roadmap.md).
+
+## Try it
+
+```sh
+cargo build --release
+./target/release/nr check my_rocket.ork --html my_rocket.html
+```
+
+Run a simulation in OpenRocket and save first: `nr check` reads the stored
+flight (by default the one with the highest Mach number; `--sim N` picks
+another). Useful options:
+
+| Option | Meaning |
+| --- | --- |
+| `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable) |
+| `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg |
+| `--gust 9` | design crosswind gust for bending loads, m/s |
+| `--fs 1.5` | factor of safety on stresses |
+| `--transition-re 5e5` | laminar flow until this Reynolds number (default: turbulent everywhere) |
+| `--json out.json` | full results |
+| `--html out.html` | 3D view coloured by peak temperature, temperature over the flight, structural margin or verdict; one file, works offline |
+
+The exit code is 3 when any part fails, so it can gate a build.
 
 ## What is here
 
 | Path | Contents |
 | --- | --- |
 | `crates/nr-core` | Rust physics core: US Standard Atmosphere 1976, aerothermal heating (recovery temperature, flat-plate and cone heating with Eckert reference temperature, stagnation point, thin-skin wall response), tube stress and shell buckling, fin flutter, margin-of-safety verdicts, materials database loader |
+| `crates/nr-core` (io) | Reads OpenRocket `.ork` designs (ZIP, gzip or XML; all part positions verified against OpenRocket) with their stored flights, and OpenRocket CSV flight exports in any units |
+| `crates/nr-core` (checks) | Per-part mass and CG, flight loads (axial and bending along the airframe), airframe stress, shell buckling, fin root bending, fin flutter, per-part report |
+| `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer |
 | `crates/nr-py` | Python bindings (`import newrocket`) built with maturin |
 | `materials/library` | Materials database, one TOML file per material, every value sourced |
 | `validation/cases` | Reference cases run by `cargo test` |

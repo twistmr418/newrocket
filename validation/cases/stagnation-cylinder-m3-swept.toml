@@ -1,0 +1,18 @@
+id = "stagnation-cylinder-m3-swept"
+model = "aerothermal.stagnation"
+description = "1.5 mm radius fin leading edge, 30° sweep, Mach 3 at 20 km ISA."
+reference = "Rayleigh pitot formula; cylinder stagnation correlation (C = 0.570) with cos^1.5 sweep reduction; validation/hand_calcs/hand_calcs.py"
+reference_kind = "hand-calculation"
+
+[inputs]
+temperature_K = 216.65
+pressure_Pa = 5474.9
+mach = 3.0
+radius_m = 0.0015
+cylinder = 1.0
+sweep_rad = 0.5235987755982988
+
+[expected]
+stagnation_temperature_K = { value = 606.62, abs_tol = 0.01 }
+stagnation_pressure_Pa = { value = 66032.576, rel_tol = 1e-6 }
+h_W_m2K = { value = 1180.920, rel_tol = 1e-4 }

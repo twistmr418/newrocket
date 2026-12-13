@@ -1,0 +1,18 @@
+id = "stagnation-sphere-m2"
+model = "aerothermal.stagnation"
+description = "2 mm radius nose tip at Mach 2, sea-level ISA: pitot pressure, total temperature and stagnation-point h."
+reference = "Rayleigh pitot formula; sphere stagnation correlation h = 0.763 Pr^-0.6 sqrt(rho0 mu0 du/dx) cp with Newtonian du/dx; validation/hand_calcs/hand_calcs.py"
+reference_kind = "hand-calculation"
+
+[inputs]
+temperature_K = 288.15
+pressure_Pa = 101325.0
+mach = 2.0
+radius_m = 0.002
+cylinder = 0.0
+sweep_rad = 0.0
+
+[expected]
+stagnation_temperature_K = { value = 518.67, abs_tol = 0.01 }
+stagnation_pressure_Pa = { value = 571517.67, rel_tol = 1e-6 }
+h_W_m2K = { value = 4801.232, rel_tol = 1e-4 }

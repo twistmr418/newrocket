@@ -1,0 +1,15 @@
+id = "generic-acetal"
+name = "Acetal / Delrin (generic)"
+category = "plastic"
+description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+
+[sources.et-k]
+title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
+url = "https://engineeringtoolbox.com/thermal-conductivity-d_429.html"
+accessed = "2026-12-13"
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.23
+source = "et-k"
+note = "Acetals."

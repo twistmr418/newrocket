@@ -1,0 +1,14 @@
+id = "generic-abs"
+name = "ABS, 3D printed or moulded (generic)"
+category = "plastic"
+description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+
+[sources.all3dp]
+title = "All3DP, PLA and PETG glass transition temperature"
+url = "https://all3dp.com/2/pla-petg-glass-transition-temperature-3d-printing/"
+accessed = "2026-12-13"
+
+[limits.glass_transition]
+value = 373.15
+source = "all3dp"
+note = "Lower end of the 100–110 °C range given by the source."

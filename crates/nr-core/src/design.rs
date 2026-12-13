@@ -1,0 +1,330 @@
+//! Design model: the rocket's parts with absolute positions, geometry and
+//! materials, plus any stored flight simulations.
+//!
+//! Axial position `x` is measured from the nose tip towards the tail, in
+//! metres, as in OpenRocket.
+
+use std::collections::BTreeMap;
+
+/// A material as stored in a design file (not yet matched to the library).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesignMaterial {
+    pub name: String,
+    /// bulk (kg/m³), surface (kg/m²) or line (kg/m).
+    pub kind: String,
+    pub density: f64,
+    /// In-plane shear modulus, Pa (0 when unknown).
+    pub shear_modulus: f64,
+    pub group: Option<String>,
+}
+
+/// Fin planform shapes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FinShape {
+    Trapezoid {
+        root_chord: f64,
+        tip_chord: f64,
+        sweep: f64,
+        height: f64,
+    },
+    Elliptical {
+        root_chord: f64,
+        height: f64,
+    },
+    /// Outline points (x along root, y outward), m.
+    Freeform {
+        points: Vec<[f64; 2]>,
+    },
+}
+
+impl FinShape {
+    pub fn root_chord(&self) -> f64 {
+        match self {
+            FinShape::Trapezoid { root_chord, .. } | FinShape::Elliptical { root_chord, .. } => {
+                *root_chord
+            }
+            // OpenRocket orders points from the root leading edge to the
+            // root trailing edge, so the root chord is last.x − first.x.
+            FinShape::Freeform { points } => match (points.first(), points.last()) {
+                (Some(a), Some(b)) => b[0] - a[0],
+                _ => 0.0,
+            },
+        }
+    }
+
+    /// Span from root to tip, m.
+    pub fn height(&self) -> f64 {
+        match self {
+            FinShape::Trapezoid { height, .. } | FinShape::Elliptical { height, .. } => *height,
+            FinShape::Freeform { points } => points.iter().map(|p| p[1]).fold(0.0, f64::max),
+        }
+    }
+
+    /// Planform centroid (x from the root leading edge, y outward from the
+    /// root), m.
+    pub fn centroid(&self) -> (f64, f64) {
+        let poly = |pts: &[[f64; 2]]| -> Option<(f64, f64)> {
+            let n = pts.len();
+            let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+            for i in 0..n {
+                let (p, q) = (pts[i], pts[(i + 1) % n]);
+                let cross = p[0] * q[1] - q[0] * p[1];
+                a += cross;
+                cx += (p[0] + q[0]) * cross;
+                cy += (p[1] + q[1]) * cross;
+            }
+            (a.abs() > 1e-15).then(|| (cx / (3.0 * a), cy / (3.0 * a)))
+        };
+        let fallback = (0.5 * self.root_chord(), 0.5 * self.height());
+        match self {
+            FinShape::Trapezoid {
+                root_chord,
+                tip_chord,
+                sweep,
+                height,
+            } => poly(&[
+                [0.0, 0.0],
+                [*sweep, *height],
+                [sweep + tip_chord, *height],
+                [*root_chord, 0.0],
+            ])
+            .unwrap_or(fallback),
+            FinShape::Elliptical { root_chord, height } => (
+                0.5 * root_chord,
+                4.0 * height / (3.0 * std::f64::consts::PI),
+            ),
+            FinShape::Freeform { points } => poly(points).unwrap_or(fallback),
+        }
+    }
+
+    /// Axial position of the planform centroid from the root leading edge, m.
+    pub fn centroid_x(&self) -> f64 {
+        self.centroid().0
+    }
+
+    /// Planform area of one fin, m².
+    pub fn area(&self) -> f64 {
+        match self {
+            FinShape::Trapezoid {
+                root_chord,
+                tip_chord,
+                height,
+                ..
+            } => 0.5 * (root_chord + tip_chord) * height,
+            FinShape::Elliptical { root_chord, height } => {
+                std::f64::consts::PI / 4.0 * root_chord * height
+            }
+            FinShape::Freeform { points } => {
+                // Shoelace formula over the closed outline.
+                let n = points.len();
+                0.5 * (0..n)
+                    .map(|i| {
+                        let (a, b) = (points[i], points[(i + 1) % n]);
+                        a[0] * b[1] - b[0] * a[1]
+                    })
+                    .sum::<f64>()
+                    .abs()
+            }
+        }
+    }
+
+    /// Equivalent tip chord for a trapezoid with the same root, span and area,
+    /// used by the flutter estimate for non-trapezoidal fins.
+    pub fn equivalent_tip_chord(&self) -> f64 {
+        match self {
+            FinShape::Trapezoid { tip_chord, .. } => *tip_chord,
+            _ => (2.0 * self.area() / self.height() - self.root_chord()).max(0.0),
+        }
+    }
+}
+
+/// Part geometry by kind.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Geometry {
+    NoseCone {
+        shape: String,
+        shape_parameter: f64,
+        aft_radius: f64,
+        thickness: f64,
+    },
+    Transition {
+        shape: String,
+        fore_radius: f64,
+        aft_radius: f64,
+        thickness: f64,
+    },
+    /// Body tube, inner tube, coupler, launch lug.
+    Tube { outer_radius: f64, thickness: f64 },
+    FinSet {
+        count: u32,
+        shape: FinShape,
+        thickness: f64,
+        /// Cant angle, radians.
+        cant: f64,
+        fillet_radius: f64,
+        fillet_material: Option<DesignMaterial>,
+    },
+    TubeFinSet {
+        count: u32,
+        outer_radius: f64,
+        thickness: f64,
+    },
+    /// Centering ring, bulkhead, engine block.
+    Ring {
+        outer_radius: f64,
+        inner_radius: f64,
+    },
+    /// Recovery devices, mass components, shock cords, rail buttons, assemblies.
+    Other,
+}
+
+/// One part of the rocket.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Component {
+    pub id: String,
+    pub name: String,
+    /// OpenRocket element name, e.g. `bodytube`, `trapezoidfinset`.
+    pub kind: String,
+    /// Index of the parent in [`Design::components`], `None` for stages.
+    pub parent: Option<usize>,
+    /// Index of the stage this part belongs to.
+    pub stage: usize,
+    /// Absolute position of the part's front end from the nose tip, m.
+    pub x: f64,
+    /// Axial length, m (root chord for fins).
+    pub length: f64,
+    pub material: Option<DesignMaterial>,
+    pub geometry: Geometry,
+    /// Mass of this part alone (all instances), kg: the design's override
+    /// when set, otherwise estimated from geometry and material.
+    pub mass: f64,
+    /// Centre of mass of this part from its front end, m.
+    pub cg: f64,
+    /// The mass override already includes all sub-parts.
+    pub overrides_children: bool,
+}
+
+impl Component {
+    /// Whether the part's surface is in the airflow (heated and loaded by air).
+    pub fn is_external(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "nosecone"
+                | "bodytube"
+                | "transition"
+                | "trapezoidfinset"
+                | "ellipticalfinset"
+                | "freeformfinset"
+                | "tubefinset"
+                | "launchlug"
+                | "railbutton"
+        )
+    }
+}
+
+/// A stage: a named group of parts that can separate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stage {
+    pub id: String,
+    pub name: String,
+    pub x: f64,
+    pub length: f64,
+}
+
+/// A flight event from a stored simulation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlightEvent {
+    pub time: f64,
+    pub kind: String,
+    /// Id of the component that caused it, when given.
+    pub source: Option<String>,
+}
+
+/// One flight branch (a stage's own trajectory after separation).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlightBranch {
+    pub name: String,
+    pub events: Vec<FlightEvent>,
+    /// Time series keyed by OpenRocket data type name (`time`, `altitude`,
+    /// `mach_number`, `aoa`, ...), SI units. Missing values are NaN.
+    pub columns: BTreeMap<String, Vec<f64>>,
+}
+
+impl FlightBranch {
+    pub fn column(&self, name: &str) -> Option<&[f64]> {
+        self.columns.get(name).map(|v| v.as_slice())
+    }
+
+    pub fn len(&self) -> usize {
+        self.columns.get("time").map_or(0, |v| v.len())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Maximum finite value of a column.
+    pub fn max(&self, name: &str) -> Option<f64> {
+        self.column(name)?
+            .iter()
+            .copied()
+            .filter(|v| v.is_finite())
+            .reduce(f64::max)
+    }
+}
+
+/// A stored simulation with its flight data.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Simulation {
+    pub name: String,
+    pub motor_config: Option<String>,
+    /// Summary values from the file (`maxaltitude`, `maxmach`, ...).
+    pub summary: BTreeMap<String, f64>,
+    pub branches: Vec<FlightBranch>,
+}
+
+/// A complete design.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Design {
+    pub name: String,
+    pub designer: Option<String>,
+    pub stages: Vec<Stage>,
+    pub components: Vec<Component>,
+    pub simulations: Vec<Simulation>,
+    /// Things the reader could not represent exactly.
+    pub warnings: Vec<String>,
+}
+
+impl Design {
+    /// Overall length from nose tip to the aft end of the last stage, m.
+    pub fn length(&self) -> f64 {
+        self.stages
+            .iter()
+            .map(|s| s.x + s.length)
+            .fold(0.0, f64::max)
+    }
+
+    /// Maximum body radius, m.
+    pub fn max_radius(&self) -> f64 {
+        self.components
+            .iter()
+            .map(|c| match &c.geometry {
+                Geometry::NoseCone { aft_radius, .. } => *aft_radius,
+                Geometry::Transition {
+                    fore_radius,
+                    aft_radius,
+                    ..
+                } => fore_radius.max(*aft_radius),
+                Geometry::Tube { outer_radius, .. } if c.is_external() => *outer_radius,
+                _ => 0.0,
+            })
+            .fold(0.0, f64::max)
+    }
+
+    pub fn children(&self, index: usize) -> impl Iterator<Item = (usize, &Component)> {
+        self.components
+            .iter()
+            .enumerate()
+            .filter(move |(_, c)| c.parent == Some(index))
+    }
+}

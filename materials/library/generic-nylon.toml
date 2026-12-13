@@ -1,0 +1,26 @@
+id = "generic-nylon"
+name = "Nylon 6 / 6,6 (generic)"
+category = "plastic"
+description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+
+[sources.et-k]
+title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
+url = "https://engineeringtoolbox.com/thermal-conductivity-d_429.html"
+accessed = "2026-12-13"
+
+[sources.et-cp]
+title = "Engineering ToolBox, Polymers - Specific Heats"
+url = "https://engineeringtoolbox.com/amp/specific-heat-polymers-d_1862.html"
+accessed = "2026-12-13"
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.25
+source = "et-k"
+note = "Nylon 6, Nylon 6/6."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 1310.0
+source = "et-cp"
+note = "Nylon 6."

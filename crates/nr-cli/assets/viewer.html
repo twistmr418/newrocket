@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Will it survive? — viewer</title>
+<style>
+  :root { --ink:#191919; --ink2:#666666; --surface:#ffffff; --plane:#f9f9f9; --grid:#e7e7e7; --axis:#c2c2c2;
+          --good:#0aac23; --warning:#fbb315; --serious:#f18a59; --critical:#dc3c3d; --nodata:#9c9c9c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--plane);
+         display:grid; grid-template-columns:1fr 360px; grid-template-rows:auto 1fr auto; height:100vh; }
+  header { grid-column:1/3; padding:12px 16px; border-bottom:1px solid var(--grid); background:var(--surface);
+           display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header .sub { color:var(--ink2); }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-weight:600; padding:2px 8px; border-radius:4px;
+           border:1px solid rgba(11,11,11,.1); background:var(--surface); }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
+  #view { position:relative; min-height:0; }
+  canvas { width:100%; height:100%; display:block; cursor:grab; background:var(--surface); }
+  canvas:active { cursor:grabbing; }
+  #tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid rgba(11,11,11,.1);
+         border-radius:6px; padding:8px 10px; box-shadow:0 2px 8px rgba(0,0,0,.08); display:none; max-width:320px; font-size:13px; }
+  #tip b { display:block; margin-bottom:2px; }
+  #tip .v { font-variant-numeric:tabular-nums; }
+  #controls { position:absolute; top:12px; left:12px; display:flex; gap:8px; flex-wrap:wrap; }
+  #controls button { font:inherit; padding:6px 10px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); cursor:pointer; }
+  #controls button[aria-pressed="true"] { border-color:var(--ink); font-weight:600; }
+  #legend { position:absolute; left:12px; bottom:12px; background:var(--surface); border:1px solid rgba(11,11,11,.1);
+            border-radius:6px; padding:8px 10px; font-size:12px; color:var(--ink2); }
+  #legend .ramp { width:220px; height:10px; border-radius:2px; margin:4px 0 2px; }
+  #legend .ends { display:flex; justify-content:space-between; color:var(--ink); font-variant-numeric:tabular-nums; }
+  #legend .row { display:flex; align-items:center; gap:6px; color:var(--ink); }
+  #timebar { grid-column:1/2; padding:8px 16px; background:var(--surface); border-top:1px solid var(--grid);
+             display:none; gap:12px; align-items:center; }
+  #timebar input { flex:1; }
+  #timebar span { font-variant-numeric:tabular-nums; min-width:150px; }
+  aside { grid-row:2/4; grid-column:2/3; overflow:auto; background:var(--surface); border-left:1px solid var(--grid); padding:12px 16px; }
+  aside h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink2); margin:16px 0 8px; }
+  .part { border-bottom:1px solid var(--grid); padding:8px 0; cursor:pointer; }
+  .part:hover, .part.sel { background:var(--plane); }
+  .part .top { display:flex; justify-content:space-between; gap:8px; }
+  .part .meta { color:var(--ink2); font-size:12px; }
+  .check { font-size:12px; margin:4px 0 0 16px; color:var(--ink2); display:none; }
+  .part.sel .check { display:block; }
+  .check .s { font-weight:600; color:var(--ink); }
+  ul.notes { padding-left:18px; color:var(--ink2); font-size:12px; }
+  #fallback { display:none; padding:24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="sub" id="subtitle"></span>
+  <span class="badge" id="overall"></span>
+</header>
+<div id="view">
+  <canvas id="gl" aria-label="3D view of the rocket coloured by the selected result"></canvas>
+  <div id="controls" role="group" aria-label="Colour by"></div>
+  <div id="legend"></div>
+  <div id="tip"></div>
+  <div id="fallback">Your browser has no WebGL, so the 3D view is unavailable. The per-part results are listed on the right.</div>
+</div>
+<div id="timebar">
+  <button id="play" type="button">Play</button>
+  <input id="time" type="range" min="0" max="1000" value="0" aria-label="Flight time">
+  <span id="tlabel"></span>
+</div>
+<aside>
+  <h2>Parts</h2>
+  <div id="parts"></div>
+  <h2>Assumptions</h2>
+  <ul class="notes" id="assumptions"></ul>
+  <h2>Warnings</h2>
+  <ul class="notes" id="warnings"></ul>
+  <p class="notes" style="color:var(--ink2);font-size:12px">Engineering estimate, not a certification.</p>
+</aside>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const STATUS = {
+  pass:     { color:"#0aac23", label:"Pass",     icon:"✓" },
+  marginal: { color:"#fbb315", label:"Marginal", icon:"!" },
+  fail:     { color:"#dc3c3d", label:"Fail",     icon:"✕" },
+  no_data:  { color:"#9c9c9c", label:"No data",  icon:"?" },
+};
+const NEUTRAL = [0.82, 0.82, 0.82];
+
+// ---------- colour scales ----------
+function hex(h) { return [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); }
+// One-hue warm ramp, light (cool) to dark (hot).
+const HEAT = ["#fde3d3", "#f9b48e", "#f47230", "#c24a12", "#8c300a"].map(hex);
+function ramp(stops, t) {
+  t = Math.min(1, Math.max(0, t)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i;
+  return stops[i].map((v, k) => v + (stops[i + 1][k] - v) * f);
+}
+function rgbCss(c) { return "rgb(" + c.map(v => Math.round(v * 255)).join(",") + ")"; }
+const C = k => k - 273.15;
+
+// ---------- header and side panel ----------
+document.getElementById("title").textContent = D.design;
+document.getElementById("subtitle").textContent = D.simulation + " · max Mach " + D.max_mach.toFixed(2);
+function badge(el, s) {
+  const st = STATUS[s];
+  el.innerHTML = '<span class="dot" style="background:' + st.color + '"></span>' + st.icon + " " + st.label;
+}
+badge(document.getElementById("overall"), D.status);
+for (const [id, list] of [["assumptions", D.assumptions], ["warnings", D.warnings]]) {
+  const ul = document.getElementById(id);
+  (list.length ? list : ["none"]).forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+}
+const partsEl = document.getElementById("parts");
+const partRows = [];
+D.parts.forEach((p, i) => {
+  const div = document.createElement("div");
+  div.className = "part";
+  const st = STATUS[p.status];
+  const temp = p.peak_temperature != null ? C(p.peak_temperature).toFixed(0) + " °C" : "–";
+  const util = p.utilisation != null ? (100 * p.utilisation).toFixed(0) + " % of allowable" : "";
+  div.innerHTML = '<div class="top"><span><span class="dot" style="background:' + st.color + '"></span> <b></b></span><span>' +
+    st.icon + " " + st.label + '</span></div><div class="meta"></div>';
+  div.querySelector("b").textContent = p.name;
+  div.querySelector(".meta").textContent = [p.material || "no material", "peak " + temp, util].filter(Boolean).join(" · ");
+  p.checks.forEach(c => {
+    const d = document.createElement("div");
+    d.className = "check";
+    d.innerHTML = '<span class="s"></span> ';
+    d.querySelector(".s").textContent = c.name + ": " + STATUS[c.status].label;
+    d.appendChild(document.createTextNode("— " + c.detail));
+    div.appendChild(d);
+  });
+  div.onclick = () => select(i === selected ? -1 : i);
+  partsEl.appendChild(div);
+  partRows.push(div);
+});
+let selected = -1;
+function select(i) {
+  selected = i;
+  partRows.forEach((r, k) => r.classList.toggle("sel", k === i));
+  if (i >= 0) partRows[i].scrollIntoView({ block: "nearest" });
+  recolour();
+}
+
+// ---------- fields ----------
+// Temperature of a part at a point: bodies interpolate stations along x,
+// fins weight stations by distance in (chord fraction, span fraction).
+function historyAt(h, t) {
+  if (!h.length) return NaN;
+  if (t <= h[0][0]) return h[0][1];
+  for (let i = 1; i < h.length; i++) if (h[i][0] >= t) {
+    const f = (t - h[i - 1][0]) / (h[i][0] - h[i - 1][0] || 1);
+    return h[i - 1][1] + f * (h[i][1] - h[i - 1][1]);
+  }
+  return h[h.length - 1][1];
+}
+function stationValue(s, mode, t) { return mode === "time" ? historyAt(s.history, t) : s.peak; }
+function bodyTemp(p, x, mode, t) {
+  const st = p.stations;
+  if (!st.length) return NaN;
+  if (x <= st[0].x) return stationValue(st[0], mode, t);
+  for (let i = 1; i < st.length; i++) if (st[i].x >= x) {
+    const f = (x - st[i - 1].x) / (st[i].x - st[i - 1].x || 1);
+    return stationValue(st[i - 1], mode, t) * (1 - f) + stationValue(st[i], mode, t) * f;
+  }
+  return stationValue(st[st.length - 1], mode, t);
+}
+function finTemp(p, cx, sy, mode, t) {
+  let w = 0, v = 0;
+  for (const s of p.stations) {
+    const d2 = (s.chord - cx) ** 2 + (s.span - sy) ** 2;
+    if (d2 < 1e-6) return stationValue(s, mode, t);
+    const k = 1 / (d2 * d2);
+    w += k; v += k * stationValue(s, mode, t);
+  }
+  return w ? v / w : NaN;
+}
+function utilAt(p, x) {
+  const e = p.util_profile || [];
+  if (!e.length) return p.utilisation;
+  let best = e[0];
+  for (const s of e) if (Math.abs(s[0] - x) < Math.abs(best[0] - x)) best = s;
+  return best[1];
+}
+
+// ---------- modes ----------
+const MODES = [
+  { id:"peak", label:"Peak temperature" },
+  { id:"time", label:"Temperature over the flight" },
+  { id:"util", label:"Structural margin" },
+  { id:"verdict", label:"Verdict" },
+];
+let mode = "peak", time = 0;
+const ctl = document.getElementById("controls");
+MODES.forEach(m => {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = m.label; b.dataset.mode = m.id;
+  b.onclick = () => { mode = m.id; update(); };
+  ctl.appendChild(b);
+});
+const range = () => mode === "peak" ? D.peak_range : D.temperature_range;
+const tEnd = D.flight_end;
+function colourFor(p, x, cx, sy) {
+  if (mode === "verdict") return hex(STATUS[p.status].color);
+  if (mode === "util") {
+    const u = p.kind === "fin" ? p.utilisation : utilAt(p, x);
+    if (u == null || !isFinite(u)) return NEUTRAL;
+    return hex(u <= 1 ? STATUS.pass.color : u <= D.factor_of_safety ? STATUS.marginal.color : STATUS.fail.color);
+  }
+  const T = p.kind === "fin" ? finTemp(p, cx, sy, mode, time) : bodyTemp(p, x, mode, time);
+  if (!isFinite(T)) return NEUTRAL;
+  const [lo, hi] = range();
+  return ramp(HEAT, (T - lo) / (hi - lo || 1));
+}
+function legend() {
+  const L = document.getElementById("legend");
+  if (mode === "peak" || mode === "time") {
+    const [tMin, tMax] = range();
+    const g = "linear-gradient(90deg," + [0, .25, .5, .75, 1].map(f => rgbCss(ramp(HEAT, f))).join(",") + ")";
+    L.innerHTML = (mode === "peak" ? "Peak surface temperature" : "Surface temperature") +
+      '<div class="ramp" style="background:' + g + '"></div><div class="ends"><span>' + C(tMin).toFixed(0) +
+      " °C</span><span>" + C(tMax).toFixed(0) + " °C</span></div>Grey: not analysed";
+  } else {
+    const rows = mode === "util"
+      ? [["pass", "Within allowable ÷ FS " + D.factor_of_safety], ["marginal", "Within allowable, below FS"], ["fail", "Above allowable"], ["no_data", "No strength data (grey)"]]
+      : ["pass", "marginal", "fail", "no_data"].map(s => [s, STATUS[s].label]);
+    L.innerHTML = (mode === "util" ? "Stress or flutter vs allowable" : "Worst check per part") +
+      rows.map(([s, t]) => '<div class="row"><span class="dot" style="background:' + STATUS[s].color + '"></span>' + STATUS[s].icon + " " + t + "</div>").join("");
+  }
+}
+
+// ---------- geometry ----------
+const SEG = 48;
+const meshes = []; // per part: {positions, normals, sample:[{x,cx,sy}], part}
+function lathe(p) {
+  const pos = [], nor = [], smp = [];
+  const prof = p.profile;
+  for (let i = 0; i < prof.length - 1; i++) {
+    const [x0, r0] = prof[i], [x1, r1] = prof[i + 1];
+    const dx = x1 - x0, dr = r1 - r0, len = Math.hypot(dx, dr) || 1;
+    const nx = -dr / len, nr = dx / len;
+    for (let j = 0; j < SEG; j++) {
+      const a0 = 2 * Math.PI * j / SEG, a1 = 2 * Math.PI * (j + 1) / SEG;
+      const P = (x, r, a) => [x, r * Math.cos(a), r * Math.sin(a)];
+      const N = a => [nx, nr * Math.cos(a), nr * Math.sin(a)];
+      const quad = [[x0, r0, a0], [x1, r1, a0], [x1, r1, a1], [x0, r0, a0], [x1, r1, a1], [x0, r0, a1]];
+      for (const [x, r, a] of quad) { pos.push(...P(x, r, a)); nor.push(...N(a)); smp.push({ x }); }
+    }
+  }
+  // Closing disc at the aft end of the last body part.
+  return { pos, nor, smp };
+}
+// Ear-clipping triangulation of a simple polygon.
+function triangulate(pts) {
+  const idx = pts.map((_, i) => i), tris = [];
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  const ccw = area > 0;
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 10000) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const ia = idx[(i + idx.length - 1) % idx.length], ib = idx[i], ic = idx[(i + 1) % idx.length];
+      const a = pts[ia], b = pts[ib], c = pts[ic];
+      const cr = cross(a, b, c);
+      if (ccw ? cr <= 0 : cr >= 0) continue;
+      let inside = false;
+      for (const k of idx) {
+        if (k === ia || k === ib || k === ic) continue;
+        const p = pts[k];
+        const s1 = cross(a, b, p), s2 = cross(b, c, p), s3 = cross(c, a, p);
+        if (ccw ? (s1 > 0 && s2 > 0 && s3 > 0) : (s1 < 0 && s2 < 0 && s3 < 0)) { inside = true; break; }
+      }
+      if (inside) continue;
+      tris.push([ia, ib, ic]); idx.splice(i, 1); clipped = true; break;
+    }
+    if (!clipped) break;
+  }
+  if (idx.length === 3) tris.push(idx.slice());
+  return tris;
+}
+function fins(p) {
+  const pos = [], nor = [], smp = [];
+  const out = p.outline, tris = triangulate(out), h = p.thickness / 2;
+  const chord = p.root_chord || 1, span = p.span || 1;
+  for (let n = 0; n < p.count; n++) {
+    const phi = p.rotation + 2 * Math.PI * n / p.count;
+    const c = Math.cos(phi), s = Math.sin(phi);
+    // Fin plane: x along the body, u outward (radial), w across the thickness.
+    const W = (x, u, w) => { const r = p.root_radius + u; return [p.x + x, r * c - w * s, r * s + w * c]; };
+    const Nrm = (nx, nu, nw) => [nx, nu * c - nw * s, nu * s + nw * c];
+    for (const side of [1, -1]) for (const t of tris) {
+      const order = side > 0 ? t : [t[0], t[2], t[1]];
+      for (const k of order) {
+        const [x, u] = out[k];
+        pos.push(...W(x, u, side * h)); nor.push(...Nrm(0, 0, side)); smp.push({ x: p.x + x, cx: x / chord, sy: u / span });
+      }
+    }
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i], b = out[(i + 1) % out.length];
+      const ex = b[0] - a[0], eu = b[1] - a[1], l = Math.hypot(ex, eu) || 1;
+      const nn = Nrm(eu / l, -ex / l, 0);
+      for (const [q, w] of [[a, h], [b, h], [b, -h], [a, h], [b, -h], [a, -h]]) {
+        pos.push(...W(q[0], q[1], w)); nor.push(...nn); smp.push({ x: p.x + q[0], cx: q[0] / chord, sy: q[1] / span });
+      }
+    }
+  }
+  return { pos, nor, smp };
+}
+
+// ---------- WebGL ----------
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl", { antialias: true });
+if (!gl) { canvas.style.display = "none"; document.getElementById("fallback").style.display = "block"; }
+const VS = `attribute vec3 p; attribute vec3 n; attribute vec3 c; uniform mat4 mvp; varying vec3 vc; varying vec3 vn;
+void main(){ gl_Position = mvp * vec4(p,1.0); vc = c; vn = n; }`;
+const FS = `precision mediump float; varying vec3 vc; varying vec3 vn; uniform vec3 light; uniform float dim;
+void main(){ float d = abs(dot(normalize(vn), light)); vec3 col = vc * (0.55 + 0.45*d); gl_FragColor = vec4(mix(col, vec3(0.93), dim), 1.0); }`;
+let prog, buf = {}, count = 0;
+if (gl) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.enable(gl.DEPTH_TEST);
+  for (const k of ["p", "n", "c"]) buf[k] = gl.createBuffer();
+}
+const parts3d = D.parts.map((p, i) => {
+  const g = p.kind === "fin" ? fins(p) : p.profile ? lathe(p) : null;
+  return g && { ...g, part: p, index: i };
+});
+function build() {
+  if (!gl) return;
+  const P = [], N = [], Cc = [];
+  for (const m of parts3d) {
+    if (!m) continue;
+    const dim = selected >= 0 && m.index !== selected;
+    P.push(...m.pos); N.push(...m.nor);
+    for (const s of m.smp) {
+      let col = colourFor(m.part, s.x, s.cx, s.sy);
+      if (dim) col = col.map(v => v * 0.25 + 0.7);
+      Cc.push(...col);
+    }
+  }
+  count = P.length / 3;
+  for (const [k, arr] of [["p", P], ["n", N], ["c", Cc]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf[k]);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, k);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  }
+}
+
+// Camera: orbit around the rocket's middle.
+let az = -0.35, el = 0.3, zoom = 1;
+const L = D.length, R = D.max_radius;
+function mat(fov, asp) {
+  // Fit the whole length (plus fins) into about 85 % of the width.
+  const span = Math.max(L, 6 * R);
+  const cx = L / 2, dist = span / (0.85 * 2 * Math.tan(fov / 2) * Math.max(asp, 0.5)) / zoom + R * 2;
+  const eye = [cx + dist * Math.cos(el) * Math.sin(az), dist * Math.sin(el), dist * Math.cos(el) * Math.cos(az)];
+  const f = [cx - eye[0], -eye[1], -eye[2]], fl = Math.hypot(...f); f.forEach((v, i) => f[i] = v / fl);
+  let s = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]; const sl = Math.hypot(...s); s = s.map(v => v / sl);
+  const u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+  const view = [s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0,
+    -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1];
+  const near = dist / 100, far = dist * 10, t = 1 / Math.tan(fov / 2);
+  const proj = [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+  const out = new Array(16).fill(0);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) out[j * 4 + i] += proj[k * 4 + i] * view[j * 4 + k];
+  return out;
+}
+let mvp = null;
+function draw() {
+  if (!gl) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth * dpr, h = canvas.clientHeight * dpr;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  mvp = mat(0.6, w / h);
+  gl.uniformMatrix4fv(gl.getUniformLocation(prog, "mvp"), false, new Float32Array(mvp));
+  const lv = [0.3, 0.8, 0.5], ll = Math.hypot(...lv);
+  gl.uniform3f(gl.getUniformLocation(prog, "light"), lv[0] / ll, lv[1] / ll, lv[2] / ll);
+  gl.uniform1f(gl.getUniformLocation(prog, "dim"), 0);
+  gl.drawArrays(gl.TRIANGLES, 0, count);
+}
+let drag = null;
+canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, az, el]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", () => drag = null);
+canvas.addEventListener("pointermove", e => {
+  if (drag) {
+    az = drag[2] - (e.clientX - drag[0]) * 0.008;
+    el = Math.max(-1.4, Math.min(1.4, drag[3] + (e.clientY - drag[1]) * 0.008));
+    draw(); hideTip(); return;
+  }
+  hover(e);
+});
+canvas.addEventListener("pointerleave", hideTip);
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(8, zoom * Math.exp(-e.deltaY * 0.001))); draw(); }, { passive: false });
+canvas.addEventListener("click", e => { const h = pick(e); if (h) select(h.index === selected ? -1 : h.index); });
+window.addEventListener("resize", draw);
+
+// Hover: nearest projected vertex.
+function project(v) {
+  const m = mvp, x = v[0], y = v[1], z = v[2];
+  const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+  const cz = m[2] * x + m[6] * y + m[10] * z + m[14];
+  return [(cx / cw + 1) / 2 * canvas.clientWidth, (1 - cy / cw) / 2 * canvas.clientHeight, cz / cw];
+}
+function pick(e) {
+  if (!mvp) return null;
+  const rect = canvas.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  let best = null;
+  for (const m of parts3d) {
+    if (!m) continue;
+    for (let i = 0; i < m.pos.length; i += 9) {
+      const v = [(m.pos[i] + m.pos[i + 3] + m.pos[i + 6]) / 3, (m.pos[i + 1] + m.pos[i + 4] + m.pos[i + 7]) / 3, (m.pos[i + 2] + m.pos[i + 5] + m.pos[i + 8]) / 3];
+      const [sx, sy, sz] = project(v);
+      const d = Math.hypot(sx - mx, sy - my);
+      if (d < 14 && (!best || sz < best.z - 1e-4 || (Math.abs(sz - best.z) < 1e-4 && d < best.d))) best = { index: m.index, part: m.part, z: sz, d, s: m.smp[i / 3] };
+    }
+  }
+  return best;
+}
+const tip = document.getElementById("tip");
+function hideTip() { tip.style.display = "none"; }
+function hover(e) {
+  const h = pick(e);
+  if (!h) return hideTip();
+  const p = h.part, st = STATUS[p.status];
+  const T = p.kind === "fin" ? finTemp(p, h.s.cx, h.s.sy, mode === "time" ? "time" : "peak", time) : bodyTemp(p, h.s.x, mode === "time" ? "time" : "peak", time);
+  const lines = [];
+  if (isFinite(T)) lines.push((mode === "time" ? "Temperature at " + time.toFixed(1) + " s: " : "Peak temperature: ") + C(T).toFixed(0) + " °C");
+  if (p.peak_stress != null) lines.push("Peak stress: " + (p.peak_stress / 1e6).toFixed(2) + " MPa");
+  if (p.utilisation != null) lines.push("Worst structural check: " + (100 * p.utilisation).toFixed(0) + " % of allowable ÷ FS");
+  lines.push("x = " + (h.s.x * 1000).toFixed(0) + " mm from the nose tip");
+  tip.innerHTML = "<b></b>" + '<div class="v"></div>';
+  tip.querySelector("b").textContent = p.name + " — " + st.icon + " " + st.label;
+  tip.querySelector(".v").innerHTML = lines.map(l => l.replace(/&/g, "&amp;").replace(/</g, "&lt;")).join("<br>");
+  const rect = canvas.getBoundingClientRect();
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX - rect.left + 14, rect.width - 330) + "px";
+  tip.style.top = (e.clientY - rect.top + 14) + "px";
+}
+
+// ---------- time ----------
+const slider = document.getElementById("time"), tlabel = document.getElementById("tlabel");
+let playing = null;
+slider.oninput = () => { time = tEnd * slider.value / 1000; tlabel.textContent = "t = " + time.toFixed(2) + " s of " + tEnd.toFixed(1) + " s"; recolour(); };
+document.getElementById("play").onclick = () => {
+  if (playing) { cancelAnimationFrame(playing); playing = null; document.getElementById("play").textContent = "Play"; return; }
+  document.getElementById("play").textContent = "Pause";
+  const step = () => { slider.value = (+slider.value + 4) % 1001; slider.oninput(); playing = requestAnimationFrame(step); };
+  step();
+};
+
+function recolour() { build(); draw(); }
+function update() {
+  ctl.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  document.getElementById("timebar").style.display = mode === "time" ? "flex" : "none";
+  legend(); slider.oninput();
+}
+update();
+</script>
+</body>
+</html>

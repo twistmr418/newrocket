@@ -1,0 +1,317 @@
+//! Per-part safety report: combines analysis results with material limits
+//! into Pass / Marginal / Fail / No data verdicts, each with its reason.
+
+use crate::design::{Design, Geometry};
+use crate::heating::HeatingResult;
+use crate::materials::{Aliases, Library, Material};
+use crate::safety::{self, Verdict};
+use crate::strength::StrengthResult;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Pass,
+    /// Passes only without the required margin.
+    Marginal,
+    Fail,
+    /// The check could not be made (missing material data).
+    NoData,
+}
+
+impl From<Verdict> for Status {
+    fn from(v: Verdict) -> Self {
+        match v {
+            Verdict::Pass => Status::Pass,
+            Verdict::Marginal => Status::Marginal,
+            Verdict::Fail => Status::Fail,
+        }
+    }
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Pass => "PASS",
+            Status::Marginal => "MARGINAL",
+            Status::Fail => "FAIL",
+            Status::NoData => "NO DATA",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Check {
+    pub name: String,
+    pub status: Status,
+    /// Plain-language explanation with the numbers.
+    pub detail: String,
+    /// Flight time of the governing moment, s.
+    pub time: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PartReport {
+    pub component: usize,
+    pub name: String,
+    pub kind: String,
+    pub stage: usize,
+    pub x: f64,
+    pub length: f64,
+    pub material: Option<String>,
+    pub library_id: Option<String>,
+    pub peak_surface_temperature: Option<f64>,
+    pub peak_surface_time: Option<f64>,
+    pub peak_inner_temperature: Option<f64>,
+    /// Peak structural stress, Pa.
+    pub peak_stress: Option<f64>,
+    /// Highest structural utilisation (applied · FS / allowable); above 1 fails the margin.
+    pub utilisation: Option<f64>,
+    pub checks: Vec<Check>,
+    pub status: Status,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub design: String,
+    pub simulation: String,
+    pub max_mach: f64,
+    pub assumptions: Vec<String>,
+    pub warnings: Vec<String>,
+    pub parts: Vec<PartReport>,
+    pub status: Status,
+}
+
+/// Options that affect verdicts.
+#[derive(Debug, Clone)]
+pub struct ReportOptions {
+    /// Margin below Tg for resins, plastics and composites, K.
+    pub tg_margin: f64,
+    /// Library id of the adhesive used for fin and joint bonds, if known.
+    pub adhesive: Option<String>,
+    /// Library id of the resin in composite laminates, if known: its Tg
+    /// limits composites that have no limit of their own.
+    pub resin: Option<String>,
+}
+
+impl Default for ReportOptions {
+    fn default() -> Self {
+        Self {
+            tg_margin: safety::TG_MARGIN_K,
+            adhesive: None,
+            resin: None,
+        }
+    }
+}
+
+const LIMITS: [&str; 5] = [
+    "glass_transition",
+    "glass_transition_wet",
+    "max_service",
+    "heat_deflection",
+    "melting",
+];
+
+fn c(k: f64) -> String {
+    format!("{:.0} °C", k - 273.15)
+}
+
+/// Temperature check of a material at a peak temperature.
+fn temperature_check(what: &str, m: &Material, peak: f64, time: f64, tg_margin: f64) -> Check {
+    let tg = m
+        .limit("glass_transition_wet")
+        .map(|v| (v, "wet Tg"))
+        .or_else(|| m.limit("glass_transition").map(|v| (v, "Tg")));
+    if let Some((tg, label)) = tg {
+        let status: Status = safety::tg_verdict(peak, tg, tg_margin).into();
+        return Check {
+            name: format!("{what} temperature"),
+            status,
+            detail: format!(
+                "peak {} vs {label} {} of {} (needs {tg_margin:.0} K margin)",
+                c(peak),
+                c(tg),
+                m.name
+            ),
+            time: Some(time),
+        };
+    }
+    for (key, label) in [
+        ("max_service", "max service temperature"),
+        ("heat_deflection", "heat deflection temperature"),
+        ("melting", "melting point"),
+    ] {
+        if let Some(limit) = m.limit(key) {
+            let status = if peak < limit {
+                Status::Pass
+            } else {
+                Status::Fail
+            };
+            return Check {
+                name: format!("{what} temperature"),
+                status,
+                detail: format!("peak {} vs {label} {} of {}", c(peak), c(limit), m.name),
+                time: Some(time),
+            };
+        }
+    }
+    Check {
+        name: format!("{what} temperature"),
+        status: Status::NoData,
+        detail: format!(
+            "peak {}; no temperature limit recorded for {}",
+            c(peak),
+            m.name
+        ),
+        time: Some(time),
+    }
+}
+
+/// Build the report from heating results.
+#[allow(clippy::too_many_arguments)]
+pub fn build(
+    design: &Design,
+    sim: usize,
+    heating: &HeatingResult,
+    lib: &Library,
+    aliases: &Aliases,
+    opts: &ReportOptions,
+    strength: Option<&StrengthResult>,
+    assumptions: Vec<String>,
+    mut warnings: Vec<String>,
+) -> Report {
+    let mut parts = Vec::new();
+    for ph in &heating.parts {
+        let comp = &design.components[ph.component];
+        let mut checks = Vec::new();
+        let lib_mat = ph
+            .material
+            .as_ref()
+            .and_then(|m| m.library_id.as_deref())
+            .and_then(|id| lib.get(id));
+        let peak = ph.peak_surface();
+        if let Some(reason) = &ph.skipped {
+            checks.push(Check {
+                name: "heating".into(),
+                status: Status::NoData,
+                detail: reason.clone(),
+                time: None,
+            });
+        } else if let (Some(m), Some((t, at))) = (lib_mat, peak) {
+            let resin = opts.resin.as_deref().and_then(|id| lib.get(id));
+            let no_limit = LIMITS.iter().all(|k| m.limit(k).is_none());
+            match resin {
+                Some(r) if m.category == "composite" && no_limit => {
+                    let mut chk = temperature_check("laminate resin", r, t, at, opts.tg_margin);
+                    chk.detail = format!("{} (resin of {})", chk.detail, m.name);
+                    checks.push(chk);
+                }
+                _ => checks.push(temperature_check("surface", m, t, at, opts.tg_margin)),
+            }
+        }
+        // Fin bonds: the root region heats the fillet and the glue line.
+        if let Geometry::FinSet {
+            fillet_radius,
+            fillet_material,
+            ..
+        } = &comp.geometry
+        {
+            let root = ph
+                .stations
+                .iter()
+                .filter(|s| s.span_fraction <= 0.11)
+                .map(|s| (s.peak_surface_temperature, s.peak_surface_time))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            // The glue line along the buried root edge runs at about the fin's
+            // mid-plane temperature near the root.
+            let root_inner = ph
+                .stations
+                .iter()
+                .filter(|s| s.span_fraction <= 0.11)
+                .map(|s| (s.peak_inner_temperature, s.peak_inner_time))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((t, at)) = root {
+                if *fillet_radius > 0.0 {
+                    let fm = fillet_material
+                        .as_ref()
+                        .and_then(|m| aliases.resolve(&m.name))
+                        .and_then(|id| lib.get(id));
+                    match fm {
+                        Some(m) => {
+                            checks.push(temperature_check("fillet", m, t, at, opts.tg_margin))
+                        }
+                        None => checks.push(Check {
+                            name: "fillet temperature".into(),
+                            status: Status::NoData,
+                            detail: format!(
+                                "fin root reaches {}; fillet material not in library",
+                                c(t)
+                            ),
+                            time: Some(at),
+                        }),
+                    }
+                }
+                if let (Some(m), Some((ti, ati))) = (
+                    opts.adhesive.as_deref().and_then(|id| lib.get(id)),
+                    root_inner,
+                ) {
+                    checks.push(temperature_check(
+                        "fin root bond",
+                        m,
+                        ti,
+                        ati,
+                        opts.tg_margin,
+                    ));
+                }
+            }
+        }
+        let ps = strength.and_then(|st| st.parts.iter().find(|p| p.component == ph.component));
+        if let Some(ps) = ps {
+            checks.extend(ps.checks.iter().cloned());
+        }
+        // A part's verdict is its worst completed check; it shows NO DATA only
+        // when no check could be made.
+        let status = checks
+            .iter()
+            .map(|c| c.status)
+            .filter(|s| *s != Status::NoData)
+            .max()
+            .unwrap_or(Status::NoData);
+        let inner = ph.peak_inner();
+        parts.push(PartReport {
+            component: ph.component,
+            name: ph.name.clone(),
+            kind: ph.kind.clone(),
+            stage: comp.stage,
+            x: comp.x,
+            length: comp.length,
+            material: comp.material.as_ref().map(|m| m.name.clone()),
+            library_id: ph.material.as_ref().and_then(|m| m.library_id.clone()),
+            peak_surface_temperature: peak.map(|p| p.0),
+            peak_surface_time: peak.map(|p| p.1),
+            peak_inner_temperature: inner.map(|p| p.0),
+            peak_stress: ps.and_then(|p| p.peak_stress),
+            utilisation: ps.and_then(|p| p.utilisation),
+            checks,
+            status,
+        });
+    }
+    let status = parts
+        .iter()
+        .map(|p| p.status)
+        .filter(|s| *s != Status::NoData)
+        .max()
+        .unwrap_or(Status::NoData);
+    Report {
+        design: design.name.clone(),
+        simulation: design.simulations[sim].name.clone(),
+        max_mach: heating.max_mach,
+        assumptions,
+        warnings: {
+            warnings.extend(heating.warnings.iter().cloned());
+            warnings
+        },
+        parts,
+        status,
+    }
+}

@@ -29,13 +29,18 @@ separately from the Rust code so one mistake is not copied into both.
 | Fin flutter | 3 mm fin at 3 km | hand calculation |
 | Tube stress and SP-8007 buckling | 54 mm tube | hand calculation |
 | Margin of safety | basic | hand calculation |
+| `.ork` reader: part positions and lengths | 311 parts in 16 OpenRocket examples | cross-code (OpenRocket) |
+| `.ork` reader: stored flight data | 16 examples | cross-code (OpenRocket summary) |
+| CSV flight reader, SI and imperial | 1 flight, 10 columns | cross-code (OpenRocket exporter) |
+| Layered-wall conduction | semi-infinite slab; thin metal wall; energy conservation | analytic |
+| Stagnation heating (sphere, swept cylinder) | Mach 2 tip, Mach 3 leading edge | hand calculation |
+| Part masses and CGs | 278 parts in 16 OpenRocket examples: 97 % within 5 %, total within 2 % | cross-code (OpenRocket) |
+| Flight loads | every stored flight: tail carries exactly the thrust and no bending moment (free-body closure); modelled CP within 5 % of length of OpenRocket's in 80 % of flights | closure + cross-code |
+| Heating along stored flights | every station of every OpenRocket example stays between the coldest air and the hottest total temperature; faster flight heats more | physical bounds |
 
 ## Next cases (Phase 1)
 
-- Flat-plate and cone heating against published NASA/NACA wind-tunnel or flight heating data.
+- Flat-plate, cone and stagnation heating against published NASA/NACA wind-tunnel or flight heating data (the most important missing validation).
 - Flutter against documented fin failures and NACA TN 4197 test points.
-- OpenRocket cross-code cases: run OpenRocket (separate process) on a library of
-  reference designs and store apogee, max velocity and Mach history as
-  `cross-code` cases. Allowed under the GPL whatever is linked.
 - Flight-data cases from user flights with known outcomes (survived, fin
   flutter, softened fillets).

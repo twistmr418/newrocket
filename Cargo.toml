@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/nr-core", "crates/nr-py"]
+members = ["crates/nr-core", "crates/nr-cli", "crates/nr-py"]
 # nr-py builds through maturin; plain `cargo test` covers the core.
-default-members = ["crates/nr-core"]
+default-members = ["crates/nr-core", "crates/nr-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,5 +12,6 @@ rust-version = "1.80"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "0.8"
 thiserror = "1"

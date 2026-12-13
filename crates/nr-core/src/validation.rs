@@ -2,7 +2,7 @@
 //! model, its inputs and expected outputs with tolerances, plus where the
 //! expected values came from. `cargo test` runs every case.
 
-use crate::{aerothermal, atmosphere, safety, structures};
+use crate::{aerothermal, atmosphere, safety, structures, thermal};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -125,6 +125,57 @@ pub fn run_model(model: &str, i: &BTreeMap<String, f64>) -> Result<BTreeMap<Stri
                 t = skin.step(t, dt, h, tr, tamb);
             }
             out.insert("wall_temperature_K".into(), t);
+        }
+        "aerothermal.stagnation" => {
+            let (t, p, m) = (
+                get(i, "temperature_K")?,
+                get(i, "pressure_Pa")?,
+                get(i, "mach")?,
+            );
+            let s = aerothermal::stagnation(t, p, m);
+            out.insert("stagnation_temperature_K".into(), s.temperature);
+            out.insert("stagnation_pressure_Pa".into(), s.pressure);
+            let shape = if get(i, "cylinder")? != 0.0 {
+                aerothermal::Blunt::Cylinder
+            } else {
+                aerothermal::Blunt::Sphere
+            };
+            out.insert(
+                "h_W_m2K".into(),
+                aerothermal::stagnation_h(
+                    t,
+                    p,
+                    m,
+                    get(i, "radius_m")?,
+                    shape,
+                    get(i, "sweep_rad")?,
+                ),
+            );
+        }
+        "thermal.wall_semi_infinite" => {
+            // A thick single-layer wall heated by convection on one face.
+            let layer = thermal::Layer {
+                thickness: get(i, "thickness_m")?,
+                conductivity: get(i, "conductivity_W_mK")?,
+                density: get(i, "density_kg_m3")?,
+                specific_heat: get(i, "specific_heat_J_kgK")?,
+            };
+            let cells = get(i, "cells")? as usize;
+            let mut wall = thermal::Wall::new(&[layer], 0.0, cells, get(i, "initial_K")?);
+            let (h, tr, dt) = (
+                get(i, "h_W_m2K")?,
+                get(i, "recovery_temperature_K")?,
+                get(i, "dt_s")?,
+            );
+            let steps = (get(i, "duration_s")? / dt).round() as usize;
+            for _ in 0..steps {
+                wall.step(dt, h, tr, 0.0);
+            }
+            out.insert(
+                "surface_temperature_K".into(),
+                wall.surface_temperature(h, tr),
+            );
+            out.insert("inner_temperature_K".into(), wall.inner_temperature());
         }
         "structures.flutter_speed" => {
             let fin = structures::FinPlanform {
