@@ -342,6 +342,45 @@ pub fn build(
             status,
         });
     }
+    // Internal parts that are not heated (couplers) but have strength checks.
+    if let Some(st) = strength {
+        for ps in &st.parts {
+            if parts
+                .iter()
+                .any(|p: &PartReport| p.component == ps.component)
+            {
+                continue;
+            }
+            let comp = &design.components[ps.component];
+            let status = ps
+                .checks
+                .iter()
+                .map(|c| c.status)
+                .filter(|s| *s != Status::NoData)
+                .max()
+                .unwrap_or(Status::NoData);
+            parts.push(PartReport {
+                component: ps.component,
+                name: comp.name.clone(),
+                kind: comp.kind.clone(),
+                stage: comp.stage,
+                x: comp.x,
+                length: comp.length,
+                material: comp.material.as_ref().map(|m| m.name.clone()),
+                library_id: aliases
+                    .resolve_part(&comp.name, comp.material.as_ref().map(|m| m.name.as_str()))
+                    .map(|s| s.to_string()),
+                peak_surface_temperature: None,
+                peak_surface_time: None,
+                peak_inner_temperature: None,
+                peak_stress: ps.peak_stress,
+                utilisation: ps.utilisation,
+                checks: ps.checks.clone(),
+                status,
+            });
+        }
+        parts.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+    }
     let status = parts
         .iter()
         .map(|p| p.status)

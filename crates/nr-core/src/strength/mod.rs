@@ -12,6 +12,8 @@ use crate::structures::{flutter_speed, FinPlanform, Tube};
 use serde::Serialize;
 
 mod fea;
+mod mount;
+pub use mount::ring_moment;
 
 #[derive(Debug, Clone)]
 pub struct StrengthOptions {
@@ -26,6 +28,11 @@ pub struct StrengthOptions {
     pub resin_tg: Option<(f64, String)>,
     /// Also model tubes and fins with CalculiX (`nr check --fea`).
     pub fea: bool,
+    /// Library id of the glue in fin roots and fillets, if known: the root
+    /// joint is then checked too.
+    pub adhesive: Option<String>,
+    /// Flight configuration being checked, for the motor's thrust.
+    pub motor_config: Option<String>,
 }
 
 impl Default for StrengthOptions {
@@ -36,6 +43,8 @@ impl Default for StrengthOptions {
             default_poisson: 0.3,
             resin_tg: None,
             fea: false,
+            adhesive: None,
+            motor_config: None,
         }
     }
 }
@@ -88,6 +97,26 @@ fn part_temperature(heating: Option<&HeatingResult>, component: usize) -> f64 {
         .and_then(|h| h.parts.iter().find(|p| p.component == component))
         .and_then(|p| p.peak_surface())
         .map_or(293.15, |p| p.0.max(293.15))
+}
+
+/// Hottest fin face near the root (surface stations within 11 % of the
+/// span, not the leading edge itself), where the fillets and the root glue
+/// line sit. Falls back to the whole
+/// part's peak.
+fn root_temperature(heating: Option<&HeatingResult>, component: usize) -> f64 {
+    heating
+        .and_then(|h| h.parts.iter().find(|p| p.component == component))
+        .and_then(|p| {
+            p.stations
+                .iter()
+                .filter(|s| {
+                    s.span_fraction <= 0.11
+                        && matches!(s.kind, crate::heating::StationKind::Surface { .. })
+                })
+                .map(|s| s.peak_surface_temperature)
+                .reduce(f64::max)
+        })
+        .map_or_else(|| part_temperature(heating, component), |t| t.max(293.15))
 }
 
 fn library_material<'a>(
@@ -467,7 +496,10 @@ pub fn analyse(
         }
 
         if let Geometry::FinSet {
-            shape, thickness, ..
+            shape,
+            thickness,
+            fillet_radius,
+            ..
         } = &c.geometry
         {
             let (_, y_c) = shape.centroid();
@@ -486,6 +518,63 @@ pub fn analyse(
                     })
                 })
                 .max_by(|a, b| a.0.total_cmp(&b.0));
+            // The glued root joint: the fin's root plus a fillet leg each
+            // side, as one rectangle bending under the same moment.
+            if let (Some((_, time, force)), Some(glue)) = (
+                worst.filter(|_| root > 0.0 && *thickness > 0.0),
+                opts.adhesive.as_deref().and_then(|id| lib.get(id)),
+            ) {
+                let w = thickness + 2.0 * fillet_radius.max(0.0);
+                let sigma_j = 6.0 * force * y_c / (root * w * w);
+                let tau_j = force / (root * w);
+                let what = format!(
+                    "root joint {:.1} mm wide ({:.1} mm fin{}): {} bending, {} shear ({force:.1} N per fin)",
+                    w * 1000.0,
+                    thickness * 1000.0,
+                    if *fillet_radius > 0.0 {
+                        format!(" + {:.1} mm fillets", fillet_radius * 1000.0)
+                    } else {
+                        String::new()
+                    },
+                    mpa(sigma_j),
+                    mpa(tau_j)
+                );
+                // Chamis's fit describes how an epoxy matrix itself softens,
+                // so it applies to the glue with its own Tg.
+                let glue_tg = glue
+                    .limit("glass_transition_wet")
+                    .or_else(|| glue.limit("glass_transition"))
+                    .map(|tg| (tg, format!("{} Tg {:.0} °C", glue.name, tg - 273.15)));
+                let t_root = root_temperature(heating, ci);
+                match property(
+                    glue,
+                    &["tensile_strength", "shear_strength"],
+                    t_root,
+                    glue_tg.as_ref(),
+                ) {
+                    Ok((allow, label)) => {
+                        note_util(sigma_j * fs / allow);
+                        checks.push(verdict_check(
+                            "fin root joint",
+                            allow,
+                            sigma_j,
+                            fs,
+                            format!(
+                                "{what} at the root's peak {:.0} °C vs {} {label} {}",
+                                t_root - 273.15,
+                                glue.name,
+                                mpa(allow)
+                            ),
+                            time,
+                        ));
+                    }
+                    Err(e) => checks.push(no_data(
+                        "fin root joint",
+                        format!("{what}; {e}"),
+                        Some(time),
+                    )),
+                }
+            }
             if let Some((sigma, time, force)) = worst.filter(|_| root > 0.0 && *thickness > 0.0) {
                 peak_stress = Some(sigma);
                 let what = format!(
@@ -734,6 +823,16 @@ pub fn analyse(
             });
         }
     }
+    parts.extend(coupler_checks(design, loads, heating, lib, aliases, opts));
+    parts.extend(mount::mount_checks(
+        design,
+        loads,
+        heating,
+        lib,
+        aliases,
+        opts,
+        opts.motor_config.as_deref(),
+    ));
     StrengthResult { envelope, parts }
 }
 
@@ -895,4 +994,103 @@ fn fea_revolved(
         }
         _ => None,
     }
+}
+
+/// Couplers that bridge a joint between two body tubes. At the joint the
+/// tube ends butt together and carry the compression, but nothing but the
+/// coupler carries the bending: its tension side is checked against the
+/// worst bending moment at the joint plane over the flight.
+fn coupler_checks(
+    design: &Design,
+    loads: &LoadResult,
+    heating: Option<&HeatingResult>,
+    lib: &Library,
+    aliases: &Aliases,
+    opts: &StrengthOptions,
+) -> Vec<PartStrength> {
+    let fs = opts.factor_of_safety;
+    let mut out = Vec::new();
+    for (ci, c) in design.components.iter().enumerate() {
+        let Geometry::Tube {
+            outer_radius,
+            thickness,
+        } = c.geometry
+        else {
+            continue;
+        };
+        if c.kind != "tubecoupler" || outer_radius <= 0.0 || thickness <= 0.0 {
+            continue;
+        }
+        let Some(parent) = c.parent.map(|p| &design.components[p]) else {
+            continue;
+        };
+        let eps = 1e-4;
+        let joints: Vec<f64> = [parent.x, parent.x + parent.length]
+            .into_iter()
+            .filter(|x| *x > c.x + eps && *x < c.x + c.length - eps)
+            .collect();
+        let tube = Tube {
+            outer_diameter: 2.0 * outer_radius,
+            wall: thickness.min(outer_radius),
+        };
+        let mut worst: Option<(f64, f64, f64, f64)> = None; // stress, time, M, x
+        for &x in &joints {
+            let k = loads.station(x);
+            for smp in &loads.samples {
+                let m = smp.moment[k].abs();
+                let sigma = m * outer_radius / tube.second_moment();
+                if worst.is_none_or(|w| sigma > w.0) {
+                    worst = Some((sigma, smp.time, m, x));
+                }
+            }
+        }
+        let Some((sigma, time, m, x)) = worst else {
+            continue;
+        };
+        let temp = part_temperature(heating, ci);
+        let what = format!(
+            "{} N·m bending at the joint {:.0} mm from the nose tip: {} on the coupler's tension side",
+            format_args!("{m:.1}"),
+            x * 1000.0,
+            mpa(sigma)
+        );
+        let mut utilisation = None;
+        let check = match library_material(design, ci, heating, lib, aliases) {
+            Some(mat) => match property(
+                mat,
+                bending_properties(mat),
+                temp,
+                composite_tg(mat, opts).as_ref(),
+            ) {
+                Ok((allow, label)) => {
+                    utilisation = Some((sigma * fs / allow).min(99.99));
+                    verdict_check(
+                        "coupler at joint",
+                        allow,
+                        sigma,
+                        fs,
+                        format!("{what} vs {label} {}", mpa(allow)),
+                        time,
+                    )
+                }
+                Err(e) => no_data("coupler at joint", format!("{what}; {e}"), Some(time)),
+            },
+            None => no_data(
+                "coupler at joint",
+                format!("{what}; material has no strength data in the library"),
+                Some(time),
+            ),
+        };
+        out.push(PartStrength {
+            component: ci,
+            checks: vec![check],
+            peak_stress: Some(sigma),
+            utilisation,
+            stress_profile: vec![[x, sigma]],
+            utilisation_profile: Vec::new(),
+            fe_map: Vec::new(),
+            fe_allowable: None,
+        });
+    }
+    out
 }

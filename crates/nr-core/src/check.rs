@@ -179,6 +179,7 @@ pub fn run(
             .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
             .cloned(),
     );
+    assumptions.push("joints: a coupler is checked in bending (σ = M·r/I) where its body tube ends inside it, taking the whole flight bending moment there and ignoring the glue; with --adhesive the fin root glue line (fin thickness plus both fillets wide) is checked in peel (6·F·y/(c·w²)) and shear (F/(c·w)) at the hottest temperature near the root; centering rings are annular plates clamped to the body tube and guided by the motor tube, sharing the motor's peak thrust equally, and with --adhesive their bond to the motor tube and the engine block's bond (carrying all the thrust) are checked in shear".to_string());
     assumptions.extend(o.notes.iter().cloned());
     let ropts = ReportOptions {
         adhesive: o.adhesive.clone(),
@@ -197,6 +198,8 @@ pub fn run(
                 .map(|tg| (tg, format!("{} Tg {:.0} °C", r.name, tg - 273.15)))
         }),
         fea: o.fea,
+        adhesive: o.adhesive.clone(),
+        motor_config: design.simulations[sim].motor_config.clone(),
         ..Default::default()
     };
     let mut warnings = Vec::new();
