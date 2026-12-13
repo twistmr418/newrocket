@@ -290,6 +290,8 @@ pub struct Component {
     /// and whether it also stands for the parts inside.
     pub cd_override: Option<f64>,
     pub cd_override_children: bool,
+    /// Recovery devices: when they open.
+    pub deployment: Option<ConfigEvent>,
 }
 
 impl Component {
@@ -317,6 +319,62 @@ pub struct Stage {
     pub name: String,
     pub x: f64,
     pub length: f64,
+    /// When this stage drops away from the stage above it.
+    pub separation: Option<ConfigEvent>,
+}
+
+/// A trigger for an action: `launch`, `ignition`, `burnout`, `ejection`,
+/// `apogee`, `altitude`, `upperignition`, `automatic`, `never`, ...
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventSpec {
+    pub event: String,
+    /// For `altitude`: the height above launch, m.
+    pub altitude: f64,
+    pub delay: f64,
+}
+
+/// An event with per-flight-configuration overrides.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigEvent {
+    pub default: EventSpec,
+    pub per_config: BTreeMap<String, EventSpec>,
+}
+
+impl ConfigEvent {
+    /// The event for flight configuration `config`.
+    pub fn get(&self, config: Option<&str>) -> &EventSpec {
+        config
+            .and_then(|c| self.per_config.get(c))
+            .unwrap_or(&self.default)
+    }
+}
+
+/// A motor loaded in a mount for one flight configuration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MountedMotor {
+    /// Key into [`Design::motor_data`] when the file carries the curve.
+    pub digest: Option<String>,
+    pub manufacturer: String,
+    pub designation: String,
+    pub diameter: f64,
+    pub length: f64,
+    /// Ejection delay, s; `None` for plugged or no ejection charge.
+    pub delay: Option<f64>,
+    /// Ignition for this configuration, overriding the mount's default.
+    pub ignition: Option<EventSpec>,
+}
+
+/// A part that holds motors (an inner tube or body tube).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MotorMount {
+    pub component: usize,
+    /// How far the motor sticks out of the aft end, m.
+    pub overhang: f64,
+    /// Motors side by side in the mount (cluster).
+    pub count: u32,
+    pub ignition: EventSpec,
+    /// Motor per flight configuration id.
+    pub motors: BTreeMap<String, MountedMotor>,
 }
 
 /// A flight event from a stored simulation.
@@ -410,6 +468,8 @@ pub struct Simulation {
     /// Numeric launch conditions (`launchrodlength`, `launchrodangle` in
     /// degrees, `windaverage` in m/s, ...).
     pub conditions: BTreeMap<String, f64>,
+    /// The other launch settings as written (`launchintowind`, models).
+    pub condition_text: BTreeMap<String, String>,
     pub branches: Vec<FlightBranch>,
 }
 
@@ -423,9 +483,42 @@ pub struct Design {
     pub simulations: Vec<Simulation>,
     /// Things the reader could not represent exactly.
     pub warnings: Vec<String>,
+    pub motor_mounts: Vec<MotorMount>,
+    /// Thrust curves carried in the file, by digest.
+    pub motor_data: BTreeMap<String, crate::motor::Motor>,
+    /// Flight configuration ids in file order, and the default one.
+    pub configs: Vec<String>,
+    pub default_config: Option<String>,
 }
 
 impl Design {
+    /// How many copies of a part fly: the product of the instance counts of
+    /// the pod sets and side boosters it sits in.
+    pub fn copies(&self, mut ci: usize) -> f64 {
+        let mut m = 1.0;
+        while let Some(p) = self.components[ci].parent {
+            let c = &self.components[p];
+            if matches!(c.kind.as_str(), "podset" | "parallelstage") {
+                m *= c.instances.max(1) as f64;
+            }
+            ci = p;
+        }
+        m
+    }
+
+    /// The thrust curve for a mounted motor: by digest, else by maker and
+    /// designation (digests differ between OpenRocket versions).
+    pub fn motor_for(&self, m: &MountedMotor) -> Option<&crate::motor::Motor> {
+        if let Some(found) = m.digest.as_ref().and_then(|d| self.motor_data.get(d)) {
+            return Some(found);
+        }
+        let norm = |s: &str| s.to_ascii_lowercase().replace([' ', '-'], "");
+        self.motor_data.values().find(|c| {
+            norm(&c.designation) == norm(&m.designation)
+                && (m.manufacturer.is_empty() || norm(&c.manufacturer) == norm(&m.manufacturer))
+        })
+    }
+
     /// Overall length from nose tip to the aft end of the last stage, m.
     pub fn length(&self) -> f64 {
         self.stages

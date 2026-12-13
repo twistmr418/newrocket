@@ -370,20 +370,6 @@ fn ancestor_overridden(design: &Design, ci: usize) -> bool {
     false
 }
 
-/// Product of the instance counts of the pod sets and side boosters around
-/// a part.
-fn pod_copies(design: &Design, mut ci: usize) -> f64 {
-    let mut m = 1.0;
-    while let Some(p) = design.components[ci].parent {
-        let c = &design.components[p];
-        if matches!(c.kind.as_str(), "podset" | "parallelstage") {
-            m *= c.instances.max(1) as f64;
-        }
-        ci = p;
-    }
-    m
-}
-
 /// Wetted area of a body part, m².
 fn wet_area(c: &Component) -> f64 {
     let n = 200;
@@ -511,7 +497,7 @@ pub fn drag(design: &Design, mach: f64, speed: f64, nu: f64, active: &[usize]) -
     let (mut bx_min, mut bx_max) = (f64::INFINITY, f64::NEG_INFINITY);
     for &i in &parts {
         let c = &design.components[i];
-        let copies = pod_copies(design, i);
+        let copies = design.copies(i);
         if let Some(cd) = c.cd_override {
             if !ancestor_overridden(design, i) {
                 d.overridden += cd * copies * c.instances.max(1) as f64;

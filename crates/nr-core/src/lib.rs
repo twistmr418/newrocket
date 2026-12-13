@@ -12,6 +12,7 @@ pub mod flightcsv;
 pub mod heating;
 pub mod loads;
 pub mod materials;
+pub mod motor;
 pub mod ork;
 pub mod rail;
 pub mod recovery;

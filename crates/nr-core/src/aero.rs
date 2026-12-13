@@ -469,7 +469,7 @@ pub fn normal_force(
     }
     // Everything inside a pod set or side booster is repeated per instance.
     for p in &mut parts {
-        p.cna *= pod_multiplier(design, p.component);
+        p.cna *= design.copies(p.component);
     }
     let cna: f64 = parts.iter().map(|p| p.cna).sum();
     let cp = if cna.abs() > 0.0 {
@@ -478,20 +478,6 @@ pub fn normal_force(
         f64::NAN
     };
     Lift { cna, cp, parts }
-}
-
-/// How many copies of a part fly: the product of the instance counts of the
-/// pod sets and side boosters it sits in.
-fn pod_multiplier(design: &Design, mut ci: usize) -> f64 {
-    let mut m = 1.0;
-    while let Some(p) = design.components[ci].parent {
-        let c = &design.components[p];
-        if matches!(c.kind.as_str(), "podset" | "parallelstage") {
-            m *= c.instances.max(1) as f64;
-        }
-        ci = p;
-    }
-    m
 }
 
 #[cfg(test)]
