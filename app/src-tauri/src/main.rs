@@ -76,6 +76,10 @@ struct PartInfo {
     /// Editable properties as (OpenRocket element name, value as written).
     properties: Vec<(String, String)>,
     mass: f64,
+    /// How the part is placed: (method, offset in m), as written.
+    position: Option<(String, f64)>,
+    /// The motor in this mount for the default configuration.
+    motor: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -108,6 +112,18 @@ struct Workspace {
     can_redo: bool,
     /// Parts can be edited here (an `.ork`), not only checked.
     editable: bool,
+    /// Not saved anywhere yet (a new rocket).
+    untitled: bool,
+    /// Stages, for adding nose cones, body tubes and transitions.
+    stages: Vec<StageInfo>,
+    /// Hardware presets for mass components: (name, kg).
+    hardware: Vec<(String, f64)>,
+}
+
+#[derive(Serialize)]
+struct StageInfo {
+    id: String,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -177,6 +193,23 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     .and_then(|f| f.properties(&c.id).ok())
                     .unwrap_or_default(),
                 mass: c.mass,
+                position: s.file.as_ref().and_then(|f| f.position(&c.id)),
+                motor: design
+                    .motor_mounts
+                    .iter()
+                    .find(|m| m.component == index)
+                    .and_then(|m| {
+                        design
+                            .default_config
+                            .as_ref()
+                            .and_then(|c| m.motors.get(c))
+                            .or_else(|| m.motors.values().next())
+                    })
+                    .map(|mm| {
+                        format!("{} {}", mm.manufacturer, mm.designation)
+                            .trim()
+                            .to_string()
+                    }),
             }
         })
         .collect();
@@ -207,6 +240,19 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
         simulations,
         stability: nr_core::stability::at_launch(design, None, 0.3),
         geometry: nr_core::viewer::geometry(design, Some(&al)),
+        untitled: s.path.as_os_str().is_empty(),
+        stages: design
+            .stages
+            .iter()
+            .map(|st| StageInfo {
+                id: st.id.clone(),
+                name: st.name.clone(),
+            })
+            .collect(),
+        hardware: nr_core::orkbuild::HARDWARE
+            .iter()
+            .map(|h| (h.0.to_string(), h.1))
+            .collect(),
         warnings: design.warnings.clone(),
         dirty: s.dirty,
         can_undo: !s.undo.is_empty(),
@@ -349,6 +395,77 @@ fn open_design(path: String, state: St) -> Result<Workspace, String> {
     Ok(w)
 }
 
+/// A new rocket from the starter design, not yet saved anywhere.
+#[tauri::command]
+fn new_design(name: Option<String>, state: St) -> Result<Workspace, String> {
+    let file = OrkFile::new_rocket(name.as_deref().unwrap_or("New rocket"));
+    let design = load(&file)?;
+    let s = Session {
+        path: PathBuf::new(),
+        file: Some(file),
+        design,
+        undo: Vec::new(),
+        redo: Vec::new(),
+        dirty: true,
+        imported: Vec::new(),
+    };
+    let w = workspace(&s, &mats(&state));
+    *state.session.lock().map_err(|e| e.to_string())? = Some(s);
+    Ok(w)
+}
+
+#[tauri::command]
+fn add_part(
+    parent: String,
+    kind: String,
+    label: Option<String>,
+    state: St,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        f.add_part(&parent, &kind, label.as_deref()).map(|_| ())
+    })
+}
+
+#[tauri::command]
+fn remove_part(id: String, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.remove_part(&id))
+}
+
+#[tauri::command]
+fn place_part(id: String, method: String, offset: f64, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_position(&id, &method, offset))
+}
+
+/// Motors matching `query` (a designation like "I211", or an impulse
+/// class like "H"), from this computer and ThrustCurve.org.
+#[tauri::command]
+async fn search_motors(
+    query: String,
+    diameter: Option<f64>,
+) -> Result<Vec<thrustcurve::MotorChoice>, String> {
+    tauri::async_runtime::spawn_blocking(move || thrustcurve::find_motors(&query, diameter))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Puts a motor in a mount and fetches its thrust curve if needed.
+#[tauri::command]
+fn set_motor(
+    mount: String,
+    manufacturer: String,
+    designation: String,
+    diameter: f64,
+    length: f64,
+    delay: Option<f64>,
+    state: St,
+) -> Result<Workspace, String> {
+    let w = edit(&state, |f, _| {
+        f.set_motor(&mount, &manufacturer, &designation, diameter, length, delay)
+    })?;
+    // `edit` re-read the design, which looks the curve up (and fetches it).
+    Ok(w)
+}
+
 #[tauri::command]
 fn edit_part(id: String, property: String, value: String, state: St) -> Result<Workspace, String> {
     edit(&state, |f, _| f.set(&id, &property, &value))
@@ -404,6 +521,9 @@ fn redo(state: St) -> Result<Workspace, String> {
 fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let to = path.map(PathBuf::from).unwrap_or_else(|| s.path.clone());
+        if to.as_os_str().is_empty() {
+            return Err("choose where to save this new design (Save as)".into());
+        }
         if nr_core::designfile::is_design_file(&to) {
             // Exporting as a design file keeps the .ork open for editing.
             let mut d = s.design.clone();
@@ -650,6 +770,12 @@ fn main() {
             open_design,
             add_motor_files,
             import_flight_csv,
+            new_design,
+            add_part,
+            remove_part,
+            place_part,
+            search_motors,
+            set_motor,
             disperse,
             load_log,
             edit_part,
@@ -857,6 +983,17 @@ mod fixtures {
             std::fs::write(dir.join(name), v.json()).unwrap();
         };
         write("workspace.json", &workspace(&s, &m));
+        let file = OrkFile::new_rocket("New rocket");
+        let fresh = Session {
+            path: PathBuf::new(),
+            design: load(&file).unwrap(),
+            file: Some(file),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dirty: true,
+            imported: Vec::new(),
+        };
+        write("new.json", &workspace(&fresh, &m));
         let lib: Vec<MaterialInfo> = library_of(&m);
         write("library.json", &lib);
         write("material.json", &matlib::detail(&m, "al-6061-t6").unwrap());

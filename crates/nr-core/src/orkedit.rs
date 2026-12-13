@@ -46,6 +46,9 @@ pub const EDITABLE: &[&str] = &[
     "fincount",
     "diameter",
     "cd",
+    "mass",
+    "packedlength",
+    "cordlength",
 ];
 
 fn escape(s: &str) -> String {

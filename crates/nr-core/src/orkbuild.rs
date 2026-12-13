@@ -481,6 +481,26 @@ impl OrkFile {
         Ok(new_id)
     }
 
+    /// How a part is placed: (method, offset in metres), as written.
+    pub fn position(&self, id: &str) -> Option<(String, f64)> {
+        let (range, _) = self.element(id).ok()?;
+        let doc = self.doc().ok()?;
+        let node = doc.descendants().find(|n| n.range() == range)?;
+        let a = node
+            .children()
+            .find(|c| c.has_tag_name("axialoffset"))
+            .map(|c| (c.attribute("method"), c.text()))
+            .or_else(|| {
+                node.children()
+                    .find(|c| c.has_tag_name("position"))
+                    .map(|c| (c.attribute("type"), c.text()))
+            })?;
+        Some((
+            a.0.unwrap_or("after").to_lowercase(),
+            a.1.and_then(|t| t.trim().parse().ok()).unwrap_or(0.0),
+        ))
+    }
+
     /// Remove a part and everything inside it.
     pub fn remove_part(&mut self, id: &str) -> Result<(), String> {
         let (range, kind) = self.element(id)?;
