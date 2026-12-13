@@ -88,7 +88,8 @@ same Rust core as `nr`, with its own Three.js scene (the HTML viewer that
 - [x] 3D flight replay: tracking or chase camera, plume, smoke trail, staging branches, drogue and main canopies, live readouts and skin heating along the flight
 - [ ] Own design file (TOML or JSON, diff-friendly) alongside `.ork`
 - [x] `.ork` round trip: save designs back to OpenRocket keeping everything we do not edit (edited files checked in OpenRocket 23.09)
-- [ ] Flight view: plots of any simulation column, Monte Carlo landing map, log overlay
+- [x] Monte Carlo landing map in 3D: every landing, 1σ and 2σ ellipses and the 95 % circle per body
+- [ ] Flight view: plots of any simulation column, log overlay
 - [ ] Community materials database: add and review materials in the app, every value with its source; validation as in `materials/`
 - [ ] Plugins: Python scripts that add checks or post-process results through the `newrocket` module
 - [ ] Installers for Windows, macOS and Linux built in CI on tagged releases

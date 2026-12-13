@@ -467,3 +467,50 @@ pub fn flight(design: &Design, sim: usize, max_points: usize) -> Value {
         "branches": branches,
     })
 }
+
+/// Monte Carlo landings for the app's landing map: every landing point
+/// (east, north in metres from the pad), and per body the mean point, the
+/// 1σ ellipse and the radii holding 50 % and 95 % of the landings, plus
+/// apogee and landing-speed statistics.
+pub fn landings(results: &crate::montecarlo::Results) -> Value {
+    let stats = |s: Option<crate::montecarlo::Stats>| {
+        s.map(|s| {
+            json!({"mean": s.mean, "sd": s.sd, "min": s.min, "max": s.max,
+                   "p05": s.quantile(0.05), "p95": s.quantile(0.95)})
+        })
+    };
+    let points: Vec<Value> = results
+        .runs
+        .iter()
+        .filter(|r| r.error.is_none())
+        .flat_map(|r| {
+            r.landings.iter().map(move |l| {
+                json!({"body": l.body, "east": l.east, "north": l.north,
+                       "speed": l.speed, "apogee": r.apogee})
+            })
+        })
+        .collect();
+    let bodies: Vec<Value> = results
+        .dispersions()
+        .iter()
+        .map(|d| {
+            json!({
+                "body": d.body, "n": d.n,
+                "mean_east": d.mean_east, "mean_north": d.mean_north,
+                "sigma_major": d.sigma_major, "sigma_minor": d.sigma_minor,
+                "major_bearing": d.major_bearing,
+                "r50": d.containment_radius(0.5), "r95": d.containment_radius(0.95),
+                "mean_range": d.mean_range(),
+            })
+        })
+        .collect();
+    json!({
+        "runs": results.runs.len(),
+        "failed": results.failed(),
+        "points": points,
+        "bodies": bodies,
+        "apogee": stats(results.apogee()),
+        "landing_velocity": stats(results.landing_velocity()),
+        "max_mach": stats(results.max_mach()),
+    })
+}
