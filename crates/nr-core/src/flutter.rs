@@ -550,6 +550,10 @@ pub struct Fin {
     pub youngs_modulus: f64,
     pub poisson: f64,
     pub density: f64,
+    /// In-plane shear modulus when it is not E / 2(1 + ν), as for wood,
+    /// plywood and woven laminates: the plate is then modelled as
+    /// orthotropic with equal moduli both ways and this shear modulus.
+    pub shear_modulus: Option<f64>,
 }
 
 /// What the modal flutter check found.
@@ -644,6 +648,28 @@ impl FinFlutter {
 }
 
 impl Fin {
+    /// Switches a model's material to the fin's own shear modulus, if set.
+    pub fn apply_shear_modulus(&self, model: &mut crate::fea::ccx::Model) {
+        use crate::fea::ccx::{Elastic, Orientation};
+        if let Some(g) = self.shear_modulus {
+            for m in &mut model.materials {
+                m.elastic = Elastic::Lamina {
+                    e1: self.youngs_modulus,
+                    e2: self.youngs_modulus,
+                    nu12: self.poisson,
+                    g12: g,
+                    g13: g,
+                    // Keeps ν23 = ν (CalculiX takes ν23 from E2 and G23).
+                    g23: self.youngs_modulus / (2.0 * (1.0 + self.poisson)),
+                };
+            }
+            model.orientation = Some(Orientation::Flat {
+                fibre: [1.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+            });
+        }
+    }
+
     fn chord_at(&self, eta: f64) -> (f64, f64) {
         let lead = self.sweep * eta;
         (
@@ -692,6 +718,8 @@ impl Fin {
             analysis: Analysis::Frequency(6),
             initial_temperature: None,
         };
+        let mut model = model;
+        self.apply_shear_modulus(&mut model);
         let r = model.solve()?;
         // Nodes on the 75 % span line (grid row 2·ns·0.75).
         let y = 0.75 * self.span;
@@ -733,6 +761,11 @@ impl Fin {
         }
         let fb = bending.ok_or("no bending mode found")?;
         let (ft, node) = torsion.ok_or("no torsion mode found")?;
+        if !(fb > 0.0 && ft > 0.0 && fb.is_finite() && ft.is_finite()) {
+            return Err(format!(
+                "CalculiX gave unusable fin modes ({fb} Hz, {ft} Hz)"
+            ));
+        }
         // Elastic axis at the torsion node line, kept on the chord.
         let a = (node / b).clamp(-1.0, 1.0);
         Ok(FinFlutter {
