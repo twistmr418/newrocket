@@ -127,6 +127,13 @@ impl OrkFile {
     }
 
     /// The file as it stands, stored the way it was opened.
+    /// Replace the whole design XML, after checking it still reads as a design.
+    pub(crate) fn replace_xml(&mut self, xml: String) -> Result<(), String> {
+        ork::parse_xml(&xml).map_err(|e| e.to_string())?;
+        self.xml = xml;
+        Ok(())
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         match self.container {
             Container::Plain => self.xml.as_bytes().to_vec(),

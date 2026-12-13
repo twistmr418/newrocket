@@ -1,0 +1,760 @@
+//! Build a rocket from scratch: a starter design, adding and removing
+//! parts, placing them, and choosing the motor. Everything is written as
+//! OpenRocket XML, so a design made here opens in OpenRocket too, and the
+//! rest of newrocket reads it exactly like any other `.ork` file.
+
+use crate::orkedit::OrkFile;
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// A fresh id in OpenRocket's UUID form.
+pub fn new_id() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut bits = [0u64; 2];
+    for (i, b) in bits.iter_mut().enumerate() {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(COUNT.fetch_add(1, Ordering::Relaxed));
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.write_usize(i);
+        *b = h.finish();
+    }
+    let x = ((bits[0] as u128) << 64) | bits[1] as u128;
+    let s = format!("{x:032x}");
+    // Version 4, variant 1, as a random UUID.
+    format!(
+        "{}-{}-4{}-{}{}-{}",
+        &s[0..8],
+        &s[8..12],
+        &s[13..16],
+        ["8", "9", "a", "b"][(x & 3) as usize],
+        &s[17..20],
+        &s[20..32]
+    )
+}
+
+/// Parts that can be added, with where they can go.
+pub const ADDABLE: &[(&str, &str)] = &[
+    ("nosecone", "stage"),
+    ("bodytube", "stage"),
+    ("transition", "stage"),
+    ("trapezoidfinset", "body"),
+    ("ellipticalfinset", "body"),
+    ("innertube", "body"),
+    ("tubecoupler", "body"),
+    ("centeringring", "body"),
+    ("bulkhead", "body"),
+    ("engineblock", "body"),
+    ("launchlug", "body"),
+    ("railbutton", "body"),
+    ("parachute", "body"),
+    ("streamer", "body"),
+    ("shockcord", "body"),
+    ("masscomponent", "body"),
+];
+
+/// Hardware usually modelled as a mass, with a typical mass (kg) and packed
+/// length (m). The masses are typical catalogue values; set your own.
+pub const HARDWARE: &[(&str, f64, f64)] = &[
+    ("Eye bolt, 1/4 in forged, with nut and washer", 0.040, 0.06),
+    ("Quick link, 3/16 in", 0.015, 0.04),
+    ("Swivel", 0.008, 0.03),
+    ("Motor retainer", 0.030, 0.015),
+    ("Nomex blanket", 0.015, 0.05),
+    ("Altimeter", 0.010, 0.05),
+    ("Battery, 9 V", 0.045, 0.05),
+    ("Nose weight", 0.050, 0.02),
+];
+
+/// Starter rocket: a 66 mm airframe with an ogive nose, a 38 mm motor
+/// mount on two centering rings, three plywood fins, a 36 in parachute on
+/// a Kevlar shock cord and two rail buttons. No motor yet.
+pub fn starter(name: &str) -> String {
+    let (rocket, stage, config) = (new_id(), new_id(), new_id());
+    let id = new_id;
+    format!(
+        r#"<?xml version='1.0' encoding='utf-8'?>
+<openrocket version="1.9" creator="newrocket">
+  <rocket>
+    <name>{name}</name>
+    <id>{rocket}</id>
+    <axialoffset method="absolute">0.0</axialoffset>
+    <position type="absolute">0.0</position>
+    <motorconfiguration configid="{config}" default="true">
+      <stage number="0" active="true"/>
+    </motorconfiguration>
+    <referencetype>maximum</referencetype>
+    <subcomponents>
+      <stage>
+        <name>Sustainer</name>
+        <id>{stage}</id>
+        <subcomponents>
+          <nosecone>
+            <name>Nose cone</name>
+            <id>{nose}</id>
+            <finish>normal</finish>
+            <material type="bulk" density="1050.0">Polystyrene, cast, bulk</material>
+            <length>0.28</length>
+            <thickness>0.002</thickness>
+            <shape>ogive</shape>
+            <shapeparameter>1.0</shapeparameter>
+            <aftradius>0.033</aftradius>
+            <aftshoulderradius>0.0315</aftshoulderradius>
+            <aftshoulderlength>0.06</aftshoulderlength>
+            <aftshoulderthickness>0.002</aftshoulderthickness>
+            <aftshouldercapped>false</aftshouldercapped>
+            <isflipped>false</isflipped>
+          </nosecone>
+          <bodytube>
+            <name>Body tube</name>
+            <id>{body}</id>
+            <finish>normal</finish>
+            <material type="bulk" density="680.0">Cardboard</material>
+            <length>0.75</length>
+            <thickness>0.0015</thickness>
+            <radius>auto</radius>
+            <subcomponents>
+              <shockcord>
+                <name>Kevlar shock cord</name>
+                <id>{cord}</id>
+                <axialoffset method="top">0.03</axialoffset>
+                <position type="top">0.03</position>
+                <packedlength>0.08</packedlength>
+                <packedradius>0.02</packedradius>
+                <radialposition>0.0</radialposition>
+                <radialdirection>0.0</radialdirection>
+                <cordlength>4.0</cordlength>
+                <material type="line" density="0.0034">Kevlar 1/8 in</material>
+              </shockcord>
+              <parachute>
+                <name>Parachute</name>
+                <id>{chute}</id>
+                <axialoffset method="top">0.12</axialoffset>
+                <position type="top">0.12</position>
+                <packedlength>0.1</packedlength>
+                <packedradius>0.028</packedradius>
+                <radialposition>0.0</radialposition>
+                <radialdirection>0.0</radialdirection>
+                <cd>1.5</cd>
+                <material type="surface" density="0.067">Ripstop nylon</material>
+                <deployevent>ejection</deployevent>
+                <deployaltitude>200.0</deployaltitude>
+                <deploydelay>0.0</deploydelay>
+                <diameter>0.9144</diameter>
+                <linecount>8</linecount>
+                <linelength>0.9</linelength>
+                <linematerial type="line" density="0.0018">Nylon 1/8 in</linematerial>
+              </parachute>
+              <trapezoidfinset>
+                <name>Fins</name>
+                <id>{fins}</id>
+                <instancecount>3</instancecount>
+                <fincount>3</fincount>
+                <radiusoffset method="surface">0.0</radiusoffset>
+                <angleoffset method="relative">0.0</angleoffset>
+                <rotation>0.0</rotation>
+                <axialoffset method="bottom">0.0</axialoffset>
+                <position type="bottom">0.0</position>
+                <finish>normal</finish>
+                <material type="bulk" density="630.0">Plywood (birch)</material>
+                <thickness>0.003</thickness>
+                <crosssection>rounded</crosssection>
+                <cant>0.0</cant>
+                <filletradius>0.0</filletradius>
+                <rootchord>0.14</rootchord>
+                <tipchord>0.06</tipchord>
+                <sweeplength>0.07</sweeplength>
+                <height>0.08</height>
+              </trapezoidfinset>
+              <centeringring>
+                <name>Centering ring</name>
+                <id>{ring1}</id>
+                <instancecount>1</instancecount>
+                <instanceseparation>0.0</instanceseparation>
+                <axialoffset method="bottom">-0.235</axialoffset>
+                <position type="bottom">-0.235</position>
+                <material type="bulk" density="630.0">Plywood (birch)</material>
+                <length>0.005</length>
+                <radialposition>0.0</radialposition>
+                <radialdirection>0.0</radialdirection>
+                <outerradius>auto</outerradius>
+                <innerradius>auto</innerradius>
+              </centeringring>
+              <centeringring>
+                <name>Centering ring</name>
+                <id>{ring2}</id>
+                <instancecount>1</instancecount>
+                <instanceseparation>0.0</instanceseparation>
+                <axialoffset method="bottom">-0.005</axialoffset>
+                <position type="bottom">-0.005</position>
+                <material type="bulk" density="630.0">Plywood (birch)</material>
+                <length>0.005</length>
+                <radialposition>0.0</radialposition>
+                <radialdirection>0.0</radialdirection>
+                <outerradius>auto</outerradius>
+                <innerradius>auto</innerradius>
+              </centeringring>
+              <railbutton>
+                <name>Rail buttons</name>
+                <id>{rail}</id>
+                <instancecount>2</instancecount>
+                <instanceseparation>0.4</instanceseparation>
+                <angleoffset method="relative">180.0</angleoffset>
+                <axialoffset method="bottom">-0.45</axialoffset>
+                <position type="bottom">-0.45</position>
+                <finish>normal</finish>
+                <material type="bulk" density="1420.0">Delrin</material>
+                <outerdiameter>0.0112</outerdiameter>
+                <innerdiameter>0.0058</innerdiameter>
+                <height>0.0076</height>
+                <baseheight>0.0019</baseheight>
+                <flangeheight>0.0019</flangeheight>
+                <screwheight>0.0</screwheight>
+              </railbutton>
+              <innertube>
+                <name>Motor mount tube</name>
+                <id>{mmt}</id>
+                <axialoffset method="bottom">0.0</axialoffset>
+                <position type="bottom">0.0</position>
+                <material type="bulk" density="680.0">Cardboard</material>
+                <length>0.25</length>
+                <radialposition>0.0</radialposition>
+                <radialdirection>0.0</radialdirection>
+                <outerradius>0.0201</outerradius>
+                <thickness>0.0011</thickness>
+                <clusterconfiguration>single</clusterconfiguration>
+                <clusterscale>1.0</clusterscale>
+                <clusterrotation>0.0</clusterrotation>
+                <motormount>
+                  <ignitionevent>automatic</ignitionevent>
+                  <ignitiondelay>0.0</ignitiondelay>
+                  <overhang>0.005</overhang>
+                </motormount>
+              </innertube>
+            </subcomponents>
+          </bodytube>
+        </subcomponents>
+      </stage>
+    </subcomponents>
+  </rocket>
+</openrocket>
+"#,
+        name = escape(name),
+        nose = id(),
+        body = id(),
+        cord = id(),
+        chute = id(),
+        fins = id(),
+        ring1 = id(),
+        ring2 = id(),
+        rail = id(),
+        mmt = id(),
+    )
+}
+
+/// XML for a new part of `kind`, sized for a parent tube of outer radius
+/// `r` (inner radius `ri`). `label` names hardware for a mass component.
+pub fn part_xml(kind: &str, r: f64, ri: f64, label: Option<&str>) -> Result<String, String> {
+    let id = new_id();
+    let r = if r > 0.0 { r } else { 0.033 };
+    let ri = if ri > 0.0 && ri < r { ri } else { r * 0.95 };
+    let pos = |method: &str, v: f64| {
+        format!(
+            "<axialoffset method=\"{method}\">{v}</axialoffset><position type=\"{method}\">{v}</position>"
+        )
+    };
+    let x = match kind {
+        "nosecone" => format!(
+            "<nosecone><name>Nose cone</name><id>{id}</id><finish>normal</finish><material type=\"bulk\" density=\"1050.0\">Polystyrene, cast, bulk</material><length>{}</length><thickness>0.002</thickness><shape>ogive</shape><shapeparameter>1.0</shapeparameter><aftradius>auto</aftradius><aftshoulderradius>{}</aftshoulderradius><aftshoulderlength>{}</aftshoulderlength><aftshoulderthickness>0.002</aftshoulderthickness><isflipped>false</isflipped></nosecone>",
+            r * 8.0, ri, r * 2.0
+        ),
+        "bodytube" => format!(
+            "<bodytube><name>Body tube</name><id>{id}</id><finish>normal</finish><material type=\"bulk\" density=\"680.0\">Cardboard</material><length>0.3</length><thickness>0.0015</thickness><radius>auto</radius></bodytube>"
+        ),
+        "transition" => format!(
+            "<transition><name>Transition</name><id>{id}</id><finish>normal</finish><material type=\"bulk\" density=\"1050.0\">Polystyrene, cast, bulk</material><length>{}</length><thickness>0.002</thickness><shape>conical</shape><foreradius>auto</foreradius><aftradius>{}</aftradius><foreshoulderradius>0.0</foreshoulderradius><foreshoulderlength>0.0</foreshoulderlength><aftshoulderradius>0.0</aftshoulderradius><aftshoulderlength>0.0</aftshoulderlength></transition>",
+            r * 2.0, r * 1.5
+        ),
+        "trapezoidfinset" => format!(
+            "<trapezoidfinset><name>Fins</name><id>{id}</id><instancecount>3</instancecount><fincount>3</fincount><radiusoffset method=\"surface\">0.0</radiusoffset><angleoffset method=\"relative\">0.0</angleoffset><rotation>0.0</rotation>{}<finish>normal</finish><material type=\"bulk\" density=\"630.0\">Plywood (birch)</material><thickness>0.003</thickness><crosssection>rounded</crosssection><cant>0.0</cant><filletradius>0.0</filletradius><rootchord>{}</rootchord><tipchord>{}</tipchord><sweeplength>{}</sweeplength><height>{}</height></trapezoidfinset>",
+            pos("bottom", 0.0), r * 4.2, r * 1.8, r * 2.1, r * 2.4
+        ),
+        "ellipticalfinset" => format!(
+            "<ellipticalfinset><name>Fins</name><id>{id}</id><instancecount>3</instancecount><fincount>3</fincount><radiusoffset method=\"surface\">0.0</radiusoffset><angleoffset method=\"relative\">0.0</angleoffset><rotation>0.0</rotation>{}<finish>normal</finish><material type=\"bulk\" density=\"630.0\">Plywood (birch)</material><thickness>0.003</thickness><crosssection>rounded</crosssection><cant>0.0</cant><filletradius>0.0</filletradius><rootchord>{}</rootchord><height>{}</height></ellipticalfinset>",
+            pos("bottom", 0.0), r * 4.2, r * 2.4
+        ),
+        "innertube" => format!(
+            "<innertube><name>Motor mount tube</name><id>{id}</id>{}<material type=\"bulk\" density=\"680.0\">Cardboard</material><length>0.2</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>{}</outerradius><thickness>0.0011</thickness><clusterconfiguration>single</clusterconfiguration><clusterscale>1.0</clusterscale><clusterrotation>0.0</clusterrotation><motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0.0</ignitiondelay><overhang>0.005</overhang></motormount></innertube>",
+            pos("bottom", 0.0), (ri * 0.6).max(0.0095)
+        ),
+        "tubecoupler" => format!(
+            "<tubecoupler><name>Coupler</name><id>{id}</id>{}<material type=\"bulk\" density=\"680.0\">Cardboard</material><length>{}</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>auto</outerradius><thickness>0.0015</thickness></tubecoupler>",
+            pos("bottom", r * 2.0), r * 4.0
+        ),
+        "centeringring" => format!(
+            "<centeringring><name>Centering ring</name><id>{id}</id><instancecount>1</instancecount><instanceseparation>0.0</instanceseparation>{}<material type=\"bulk\" density=\"630.0\">Plywood (birch)</material><length>0.005</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>auto</outerradius><innerradius>auto</innerradius></centeringring>",
+            pos("bottom", -0.1)
+        ),
+        "bulkhead" => format!(
+            "<bulkhead><name>Bulkhead</name><id>{id}</id><instancecount>1</instancecount><instanceseparation>0.0</instanceseparation>{}<material type=\"bulk\" density=\"630.0\">Plywood (birch)</material><length>0.005</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>auto</outerradius></bulkhead>",
+            pos("top", 0.0)
+        ),
+        "engineblock" => format!(
+            "<engineblock><name>Engine block</name><id>{id}</id>{}<material type=\"bulk\" density=\"680.0\">Cardboard</material><length>0.006</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>auto</outerradius><thickness>0.002</thickness></engineblock>",
+            pos("top", 0.0)
+        ),
+        "launchlug" => format!(
+            "<launchlug><name>Launch lug</name><id>{id}</id><instancecount>1</instancecount><instanceseparation>0.0</instanceseparation><angleoffset method=\"relative\">180.0</angleoffset>{}<finish>normal</finish><material type=\"bulk\" density=\"680.0\">Cardboard</material><radius>0.0025</radius><thickness>0.0005</thickness><length>0.05</length></launchlug>",
+            pos("middle", 0.0)
+        ),
+        "railbutton" => format!(
+            "<railbutton><name>Rail buttons</name><id>{id}</id><instancecount>2</instancecount><instanceseparation>0.3</instanceseparation><angleoffset method=\"relative\">180.0</angleoffset>{}<finish>normal</finish><material type=\"bulk\" density=\"1420.0\">Delrin</material><outerdiameter>0.0112</outerdiameter><innerdiameter>0.0058</innerdiameter><height>0.0076</height><baseheight>0.0019</baseheight><flangeheight>0.0019</flangeheight><screwheight>0.0</screwheight></railbutton>",
+            pos("bottom", -0.05)
+        ),
+        "parachute" => format!(
+            "<parachute><name>Parachute</name><id>{id}</id>{}<packedlength>0.08</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><cd>1.5</cd><material type=\"surface\" density=\"0.067\">Ripstop nylon</material><deployevent>ejection</deployevent><deployaltitude>200.0</deployaltitude><deploydelay>0.0</deploydelay><diameter>0.6</diameter><linecount>6</linecount><linelength>0.6</linelength><linematerial type=\"line\" density=\"0.0018\">Nylon 1/8 in</linematerial></parachute>",
+            pos("top", 0.05), ri * 0.85
+        ),
+        "streamer" => format!(
+            "<streamer><name>Streamer</name><id>{id}</id>{}<packedlength>0.05</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><cd>0.6</cd><material type=\"surface\" density=\"0.067\">Ripstop nylon</material><deployevent>ejection</deployevent><deployaltitude>200.0</deployaltitude><deploydelay>0.0</deploydelay><striplength>1.0</striplength><stripwidth>0.1</stripwidth></streamer>",
+            pos("top", 0.05), ri * 0.85
+        ),
+        "shockcord" => format!(
+            "<shockcord><name>Kevlar shock cord</name><id>{id}</id>{}<packedlength>0.06</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><cordlength>3.0</cordlength><material type=\"line\" density=\"0.0034\">Kevlar 1/8 in</material></shockcord>",
+            pos("top", 0.02), ri * 0.6
+        ),
+        "masscomponent" => {
+            let (name, mass, len) = label
+                .and_then(|l| HARDWARE.iter().find(|h| h.0 == l))
+                .map(|h| (h.0.to_string(), h.1, h.2))
+                .unwrap_or_else(|| (label.unwrap_or("Mass").to_string(), 0.02, 0.03));
+            format!(
+                "<masscomponent><name>{}</name><id>{id}</id>{}<packedlength>{len}</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><mass>{mass}</mass><masscomponenttype>masscomponent</masscomponenttype></masscomponent>",
+                escape(&name),
+                pos("top", 0.0),
+                ri * 0.5
+            )
+        }
+        other => return Err(format!("can't add a '{other}' part")),
+    };
+    Ok(x)
+}
+
+impl OrkFile {
+    /// A new design: the starter rocket (see [`starter`]).
+    pub fn new_rocket(name: &str) -> OrkFile {
+        OrkFile::open(starter(name).as_bytes()).expect("starter design parses")
+    }
+
+    fn doc(&self) -> Result<roxmltree::Document<'_>, String> {
+        roxmltree::Document::parse(self.xml()).map_err(|e| e.to_string())
+    }
+
+    /// Element range of the part (or stage) with id `id`.
+    fn element(&self, id: &str) -> Result<(std::ops::Range<usize>, String), String> {
+        let doc = self.doc()?;
+        let n = doc
+            .descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.children()
+                        .any(|c| c.has_tag_name("id") && c.text().map(str::trim) == Some(id))
+            })
+            .ok_or_else(|| format!("no part with id {id}"))?;
+        Ok((n.range(), n.tag_name().name().to_string()))
+    }
+
+    /// Add a part of `kind` inside `parent_id` (a stage for nose cones,
+    /// body tubes and transitions; a tube for everything else), sized to
+    /// it. `label` picks a hardware preset for a mass component (see
+    /// [`HARDWARE`]). Returns the new part's id.
+    pub fn add_part(
+        &mut self,
+        parent_id: &str,
+        kind: &str,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        let (r, ri, parent_kind) = {
+            let design = self.design().map_err(|e| e.to_string())?;
+            let doc = self.doc()?;
+            let parent = doc
+                .descendants()
+                .find(|n| {
+                    n.is_element()
+                        && n.children().any(|c| {
+                            c.has_tag_name("id") && c.text().map(str::trim) == Some(parent_id)
+                        })
+                })
+                .ok_or_else(|| format!("no part with id {parent_id}"))?;
+            let pk = parent.tag_name().name().to_string();
+            let radius = |c: &crate::design::Component| match &c.geometry {
+                crate::design::Geometry::Tube {
+                    outer_radius,
+                    thickness,
+                } => (*outer_radius, outer_radius - thickness),
+                crate::design::Geometry::NoseCone {
+                    aft_radius,
+                    thickness,
+                    ..
+                } => (*aft_radius, aft_radius - thickness),
+                crate::design::Geometry::Transition {
+                    aft_radius,
+                    thickness,
+                    ..
+                } => (*aft_radius, aft_radius - thickness),
+                _ => (0.0, 0.0),
+            };
+            let (r, ri) = design
+                .components
+                .iter()
+                .find(|c| c.id == parent_id)
+                .map(radius)
+                .unwrap_or((design.max_radius(), 0.0));
+            (r, ri, pk)
+        };
+        let wants = ADDABLE
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, w)| *w)
+            .ok_or_else(|| format!("can't add a '{kind}' part"))?;
+        let fits = match wants {
+            "stage" => parent_kind == "stage",
+            _ => matches!(
+                parent_kind.as_str(),
+                "bodytube" | "nosecone" | "transition" | "innertube" | "tubecoupler"
+            ),
+        };
+        if !fits {
+            return Err(if wants == "stage" {
+                "nose cones, body tubes and transitions go in a stage".into()
+            } else {
+                "this part goes inside a body tube, nose cone, transition, coupler or motor tube"
+                    .into()
+            });
+        }
+        let xml = part_xml(kind, r, ri, label)?;
+        let new_id = {
+            let d = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
+            d.descendants()
+                .find(|n| n.has_tag_name("id"))
+                .and_then(|n| n.text())
+                .unwrap_or("")
+                .to_string()
+        };
+        let (range, _) = self.element(parent_id)?;
+        let at = {
+            let doc = self.doc()?;
+            let parent = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found above");
+            match parent.children().find(|c| c.has_tag_name("subcomponents")) {
+                // Before </subcomponents>: the new part goes last.
+                Some(s) => (s.range().end - "</subcomponents>".len(), None),
+                // No children yet: a new <subcomponents> before the end tag.
+                None => {
+                    let end = parent.range().end;
+                    let close = format!("</{}>", parent.tag_name().name());
+                    (end - close.len(), Some(()))
+                }
+            }
+        };
+        let insert = match at.1 {
+            Some(()) => format!("<subcomponents>{xml}</subcomponents>"),
+            None => xml,
+        };
+        let mut s = self.xml().to_string();
+        s.insert_str(at.0, &insert);
+        self.replace_xml(s)?;
+        Ok(new_id)
+    }
+
+    /// Remove a part and everything inside it.
+    pub fn remove_part(&mut self, id: &str) -> Result<(), String> {
+        let (range, kind) = self.element(id)?;
+        if kind == "stage" || kind == "rocket" {
+            return Err("a stage can't be removed here".into());
+        }
+        let mut s = self.xml().to_string();
+        s.replace_range(range, "");
+        self.replace_xml(s)
+    }
+
+    /// Place a part: `method` is `top`, `middle`, `bottom` (relative to its
+    /// parent) or `after` (for nose cones, body tubes and transitions, which
+    /// follow each other), `offset` in metres.
+    pub fn set_position(&mut self, id: &str, method: &str, offset: f64) -> Result<(), String> {
+        if !matches!(method, "top" | "middle" | "bottom" | "after" | "absolute") {
+            return Err(format!("unknown position '{method}'"));
+        }
+        if !offset.is_finite() {
+            return Err("the offset must be a number".into());
+        }
+        let (range, _) = self.element(id)?;
+        let (a, p) = {
+            let doc = self.doc()?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found");
+            let a = node
+                .children()
+                .find(|c| c.has_tag_name("axialoffset"))
+                .map(|c| c.range());
+            let p = node
+                .children()
+                .find(|c| c.has_tag_name("position"))
+                .map(|c| c.range());
+            let name_end = node
+                .children()
+                .find(|c| c.has_tag_name("id"))
+                .map(|c| c.range().end)
+                .ok_or("part without an id")?;
+            (a.unwrap_or(name_end..name_end), p)
+        };
+        let new = format!(
+            "<axialoffset method=\"{method}\">{offset}</axialoffset><position type=\"{method}\">{offset}</position>"
+        );
+        let mut s = self.xml().to_string();
+        // Remove the old <position> first (it comes after <axialoffset>).
+        if let Some(p) = p {
+            if p.start >= a.end {
+                s.replace_range(p, "");
+                s.replace_range(a, &new);
+            } else {
+                s.replace_range(a, &new);
+                s.replace_range(p, "");
+            }
+        } else {
+            s.replace_range(a, &new);
+        }
+        self.replace_xml(s)
+    }
+
+    /// Put a motor in a motor mount tube for the default flight
+    /// configuration (made if the design has none). `diameter` and `length`
+    /// in metres; `delay` in seconds, `None` for a plugged motor.
+    pub fn set_motor(
+        &mut self,
+        mount_id: &str,
+        manufacturer: &str,
+        designation: &str,
+        diameter: f64,
+        length: f64,
+        delay: Option<f64>,
+    ) -> Result<(), String> {
+        let (range, kind) = self.element(mount_id)?;
+        if !matches!(kind.as_str(), "innertube" | "bodytube") {
+            return Err("a motor goes in a motor mount tube".into());
+        }
+        // The default configuration's id, or a new one.
+        let (config, rocket_insert) = {
+            let doc = self.doc()?;
+            let rocket = doc
+                .descendants()
+                .find(|n| n.has_tag_name("rocket"))
+                .ok_or("no rocket in the file")?;
+            let configs: Vec<_> = rocket
+                .children()
+                .filter(|c| c.has_tag_name("motorconfiguration"))
+                .collect();
+            let default = configs
+                .iter()
+                .find(|c| c.attribute("default") == Some("true"))
+                .or(configs.first())
+                .and_then(|c| c.attribute("configid"))
+                .map(str::to_string);
+            match default {
+                Some(c) => (c, None),
+                None => {
+                    let at = rocket
+                        .children()
+                        .find(|c| c.has_tag_name("id"))
+                        .map(|c| c.range().end)
+                        .ok_or("rocket without an id")?;
+                    (new_id(), Some(at))
+                }
+            }
+        };
+        let motor = format!(
+            "<motor configid=\"{config}\"><type>single</type><manufacturer>{}</manufacturer><designation>{}</designation><diameter>{diameter}</diameter><length>{length}</length><delay>{}</delay></motor>",
+            escape(manufacturer),
+            escape(designation),
+            delay.map(|d| d.to_string()).unwrap_or_else(|| "none".into())
+        );
+        let mut s = self.xml().to_string();
+        {
+            let doc = roxmltree::Document::parse(&s).map_err(|e| e.to_string())?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found");
+            let mm = node.children().find(|c| c.has_tag_name("motormount"));
+            let edit = match mm {
+                Some(mm) => {
+                    // Replace this configuration's motor, or add one.
+                    match mm.children().find(|c| {
+                        c.has_tag_name("motor") && c.attribute("configid") == Some(config.as_str())
+                    }) {
+                        Some(m) => (m.range(), motor.clone()),
+                        None => {
+                            let end = mm.range().end - "</motormount>".len();
+                            (end..end, motor.clone())
+                        }
+                    }
+                }
+                None => {
+                    let close = format!("</{kind}>");
+                    let end = node.range().end - close.len();
+                    (
+                        end..end,
+                        format!("<motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0.0</ignitiondelay><overhang>0.005</overhang>{motor}</motormount>"),
+                    )
+                }
+            };
+            drop(doc);
+            s.replace_range(edit.0, &edit.1);
+        }
+        if let Some(at) = rocket_insert {
+            s.insert_str(
+                at,
+                &format!("<motorconfiguration configid=\"{config}\" default=\"true\"><stage number=\"0\" active=\"true\"/></motorconfiguration>"),
+            );
+        }
+        self.replace_xml(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::Geometry;
+
+    #[test]
+    fn ids_are_uuids_and_differ() {
+        let a = new_id();
+        let b = new_id();
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36);
+        assert_eq!(&a[14..15], "4");
+    }
+
+    #[test]
+    fn starter_rocket_reads_as_a_complete_design() {
+        let f = OrkFile::new_rocket("Test");
+        let d = f.design().unwrap();
+        assert_eq!(d.name, "Test");
+        let kinds: Vec<&str> = d.components.iter().map(|c| c.kind.as_str()).collect();
+        for k in [
+            "nosecone",
+            "bodytube",
+            "trapezoidfinset",
+            "innertube",
+            "centeringring",
+            "parachute",
+            "shockcord",
+            "railbutton",
+        ] {
+            assert!(kinds.contains(&k), "{k} missing: {kinds:?}");
+        }
+        // Centering rings take the body's inside and the motor tube's outside.
+        let ring = d
+            .components
+            .iter()
+            .find(|c| c.kind == "centeringring")
+            .unwrap();
+        match ring.geometry {
+            Geometry::Ring {
+                outer_radius,
+                inner_radius,
+            } => {
+                assert!((outer_radius - 0.0315).abs() < 1e-9, "{outer_radius}");
+                assert!((inner_radius - 0.0201).abs() < 1e-9, "{inner_radius}");
+            }
+            _ => panic!(),
+        }
+        assert_eq!(d.motor_mounts.len(), 1);
+        assert!((d.length() - 1.03).abs() < 1e-9);
+    }
+
+    #[test]
+    fn parts_are_added_sized_to_their_parent_placed_and_removed() {
+        let mut f = OrkFile::new_rocket("T");
+        let d = f.design().unwrap();
+        let body = d
+            .components
+            .iter()
+            .find(|c| c.kind == "bodytube")
+            .unwrap()
+            .id
+            .clone();
+        let stage = d.stages[0].id.clone();
+        let n0 = d.components.len();
+        let bolt = f
+            .add_part(
+                &body,
+                "masscomponent",
+                Some("Eye bolt, 1/4 in forged, with nut and washer"),
+            )
+            .unwrap();
+        let tube = f.add_part(&stage, "bodytube", None).unwrap();
+        let fins = f.add_part(&tube, "trapezoidfinset", None).unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.components.len(), n0 + 3);
+        let by = |id: &str| d.components.iter().find(|c| c.id == id).unwrap();
+        assert!(by(&bolt).name.starts_with("Eye bolt"));
+        // The new body tube follows the first, at the same radius (auto).
+        let first = d.components.iter().find(|c| c.kind == "bodytube").unwrap();
+        assert!((by(&tube).x - (first.x + first.length)).abs() < 1e-9);
+        assert!(by(&fins).x > by(&tube).x);
+        // A body tube can't go inside a body tube.
+        assert!(f.add_part(&body, "bodytube", None).is_err());
+        // Placing: 0.1 m below the top of the body tube.
+        f.set_position(&bolt, "top", 0.1).unwrap();
+        let d = f.design().unwrap();
+        let b = d.components.iter().find(|c| c.id == bolt).unwrap();
+        let first = d.components.iter().find(|c| c.kind == "bodytube").unwrap();
+        assert!((b.x - (first.x + 0.1)).abs() < 1e-9);
+        f.remove_part(&tube).unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.components.len(), n0 + 1);
+    }
+
+    #[test]
+    fn motor_goes_in_the_mount_for_the_default_configuration() {
+        let mut f = OrkFile::new_rocket("T");
+        let d = f.design().unwrap();
+        let mmt = d
+            .components
+            .iter()
+            .find(|c| c.kind == "innertube")
+            .unwrap()
+            .id
+            .clone();
+        f.set_motor(&mmt, "AeroTech", "H128W", 0.029, 0.194, Some(10.0))
+            .unwrap();
+        let d = f.design().unwrap();
+        let cfg = d.default_config.clone().unwrap();
+        let m = &d.motor_mounts[0].motors[&cfg];
+        assert_eq!(m.designation, "H128W");
+        assert_eq!(m.delay, Some(10.0));
+        // Choosing another replaces it.
+        f.set_motor(&mmt, "AeroTech", "I211W", 0.038, 0.248, None)
+            .unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.motor_mounts[0].motors.len(), 1);
+        assert_eq!(d.motor_mounts[0].motors[&cfg].designation, "I211W");
+    }
+}
