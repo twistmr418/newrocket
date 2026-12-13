@@ -12,6 +12,7 @@ pub mod flightcsv;
 pub mod heating;
 pub mod loads;
 pub mod materials;
+pub mod montecarlo;
 pub mod motor;
 pub mod naca1307;
 pub mod ork;

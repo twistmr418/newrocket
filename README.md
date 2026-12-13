@@ -47,6 +47,22 @@ variables) and pass it with `--flight flight.csv`. Useful options:
 
 The exit code is 3 when any part fails, so it can gate a build.
 
+### Dispersion
+
+```sh
+./target/release/nr disperse my_rocket.ork --runs 500 --csv runs.csv
+```
+
+flies the first stored simulation (`--sim N` for another) many times with
+wind, launcher and model uncertainties, the way OpenRocket 26's landing
+dispersion does, and reports the spread of apogee, speed, acceleration,
+flight time and landing speed, and each body's landing ellipse and the
+radius holding 50 % and 95 % of its landings. Settings saved in the file by
+OpenRocket 26 are used; otherwise a typical club launch is assumed
+(listed in the output). Change any with
+`--vary wind_speed=normal:2` (m/s, radians, metres, seconds, or fractions
+for multipliers such as `thrust=log_normal:0.03`).
+
 ## What is here
 
 | Path | Contents |
@@ -54,7 +70,7 @@ The exit code is 3 when any part fails, so it can gate a build.
 | `crates/nr-core` | Rust physics core: US Standard Atmosphere 1976, aerothermal heating (recovery temperature, flat-plate and cone heating with Eckert reference temperature, stagnation point, thin-skin wall response), tube stress and shell buckling, fin flutter, margin-of-safety verdicts, materials database loader |
 | `crates/nr-core` (io) | Reads OpenRocket `.ork` designs (ZIP, gzip or XML; all part positions verified against OpenRocket) with their stored flights, and OpenRocket CSV flight exports in any units |
 | `crates/nr-core` (checks) | Per-part mass and CG, flight loads (axial and bending along the airframe), airframe stress, shell buckling, fin root bending, fin flutter, per-part report |
-| `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer |
+| `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer. `nr disperse design.ork`: Monte Carlo flights and landing ellipses |
 | `crates/nr-py` | Python bindings (`import newrocket`) built with maturin |
 | `materials/library` | Materials database, one TOML file per material, every value sourced |
 | `validation/cases` | Reference cases run by `cargo test` |
