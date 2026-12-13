@@ -9,6 +9,7 @@ pub mod atmosphere;
 pub mod design;
 pub mod drag;
 pub mod flightcsv;
+pub mod flightlog;
 pub mod heating;
 pub mod loads;
 pub mod materials;

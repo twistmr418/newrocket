@@ -13,7 +13,7 @@ use nr_core::aero::{normal_force_with, Interference};
 use nr_core::design::Design as CoreDesign;
 use nr_core::montecarlo::{self, Distribution, Parameter, Settings, Stats};
 use nr_core::sim::{simulate_all, SimOptions, Trajectory};
-use nr_core::{atmosphere, drag};
+use nr_core::{atmosphere, drag, flightlog};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -376,6 +376,47 @@ impl Design {
             all.append(d)?;
         }
         out.set_item("all_runs", all)?;
+        Ok(out)
+    }
+
+    /// Compares an altimeter log (CSV) with the simulation and fits drag
+    /// and parachute-drag factors. Returns logged, simulated and fitted
+    /// summaries (apogee, time_to_apogee, max_velocity, descent,
+    /// drogue_descent, flight_time), the factors and notes.
+    #[pyo3(signature = (path, sim=None, **options))]
+    fn compare_log<'py>(
+        &self,
+        py: Python<'py>,
+        path: &str,
+        sim: Option<&Bound<'py, PyAny>>,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let o = self.options(sim, options)?;
+        let text = std::fs::read_to_string(path).map_err(err)?;
+        let log = flightlog::parse(&text).map_err(err)?;
+        let d = &self.inner;
+        let c = py
+            .allow_threads(|| flightlog::compare(d, &o, &log))
+            .map_err(err)?;
+        let summary = |s: &flightlog::Summary| -> PyResult<Bound<'py, PyDict>> {
+            let x = PyDict::new_bound(py);
+            x.set_item("apogee", s.apogee)?;
+            x.set_item("time_to_apogee", s.time_to_apogee)?;
+            x.set_item("max_velocity", s.max_velocity)?;
+            x.set_item("descent", s.descent)?;
+            x.set_item("drogue_descent", s.drogue_descent)?;
+            x.set_item("flight_time", s.flight_time)?;
+            Ok(x)
+        };
+        let out = PyDict::new_bound(py);
+        out.set_item("logged", summary(&c.measured)?)?;
+        out.set_item("simulated", summary(&c.simulated)?)?;
+        out.set_item("fitted", summary(&c.calibrated)?)?;
+        out.set_item("drag_factor", c.drag_factor)?;
+        out.set_item("recovery_factor", c.recovery_factor)?;
+        out.set_item("notes", c.notes.clone())?;
+        out.set_item("log_time", log.time.clone())?;
+        out.set_item("log_height", log.height.clone())?;
         Ok(out)
     }
 

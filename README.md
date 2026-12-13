@@ -48,6 +48,25 @@ variables) and pass it with `--flight flight.csv`. Useful options:
 
 The exit code is 3 when any part fails, so it can gate a build.
 
+### Flight logs
+
+```sh
+./target/release/nr log my_rocket.ork altimeter.csv
+./target/release/nr check my_rocket.ork --log altimeter.csv
+```
+
+`nr log` reads an altimeter's CSV export and sets the logged apogee, time
+to apogee, climb speed, descent speeds and flight time next to the
+simulation. It then finds the drag factor that makes the simulated
+apogee match the log, and the parachute-drag factor that matches the
+descent speed. `nr check --log` checks every part along that fitted
+flight. The reader finds the time and height or altitude columns by name,
+with units from the header (feet, metres, G, ms, and so on). That covers
+AltOS (EasyMini, TeleMetrum, EasyMega), Featherweight, Eggtimer,
+PerfectFlite, Jolly Logic and most home-built loggers. It skips repeated
+rows, takes the pad level from before launch, and back-dates lift-off for
+loggers that start recording late.
+
 ### Dispersion
 
 ```sh
@@ -71,7 +90,7 @@ for multipliers such as `thrust=log_normal:0.03`).
 | `crates/nr-core` | Rust physics core: US Standard Atmosphere 1976, aerothermal heating (recovery temperature, flat-plate and cone heating with Eckert reference temperature, stagnation point, thin-skin wall response), tube stress and shell buckling, fin flutter, margin-of-safety verdicts, materials database loader |
 | `crates/nr-core` (io) | Reads OpenRocket `.ork` designs (ZIP, gzip or XML; all part positions verified against OpenRocket) with their stored flights, and OpenRocket CSV flight exports in any units |
 | `crates/nr-core` (checks) | Per-part mass and CG, flight loads (axial and bending along the airframe), airframe stress, shell buckling, fin root bending, fin flutter, per-part report |
-| `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer. `nr disperse design.ork`: Monte Carlo flights and landing ellipses |
+| `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer. `nr disperse design.ork`: Monte Carlo flights and landing ellipses. `nr log design.ork log.csv`: altimeter log against the simulation |
 | `crates/nr-py` | Python bindings (`import newrocket`) built with maturin |
 | `materials/library` | Materials database, one TOML file per material, every value sourced |
 | `validation/cases` | Reference cases run by `cargo test` |
@@ -107,6 +126,8 @@ f["altitude"]                             # any OpenRocket column, SI units
 pandas.DataFrame(f.data)                  # every column at once
 r = d.disperse(runs=500, vary={"wind_speed": ("normal", 2.0)})
 r["apogee"]["p95"], r["landings"][0]["radius_95"]
+c = d.compare_log("altimeter.csv")        # logged vs simulated, fitted factors
+c["drag_factor"], c["fitted"]["apogee"]
 ```
 
 `simulate` takes the first stored simulation's launch settings (or
