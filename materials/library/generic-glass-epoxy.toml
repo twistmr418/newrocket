@@ -36,6 +36,12 @@ value = 2.0133e+08
 source = "norplex-fw251"
 note = "Axial, 29,200 psi, ASTM D695, condition A. Room temperature only here: hot strength depends on the resin."
 
+[properties.tensile_strength]
+unit = "Pa"
+value = 6.2053e+07
+source = "norplex-fw251"
+note = "Axial, 9,000 psi, ASTM D3039, condition A. Wound tubes are much weaker in axial tension than in compression."
+
 [properties.flexural_strength]
 unit = "Pa"
 value = 1.4410e+08

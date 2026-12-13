@@ -4,7 +4,7 @@
 //! nr inspect <design.ork>     list parts, materials and stored flights
 //! nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
-//!          [--assign "PART=ID"]... [--json OUT] [--html OUT]
+//!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
 //!                             and report per-part verdicts
 //! ```
@@ -13,6 +13,7 @@ use nr_core::design::{Design, Geometry};
 use nr_core::heating::{self, HeatingOptions};
 use nr_core::loads::{self, LoadOptions};
 use nr_core::materials::{Aliases, Library};
+use nr_core::recovery::{self, RecoveryOptions};
 use nr_core::report::{self, ReportOptions};
 use nr_core::strength::{self, StrengthOptions};
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     ExitCode::from(2)
 }
 
@@ -36,6 +37,7 @@ struct CheckArgs {
     tip_radius: Option<f64>,
     gust: f64,
     fs: f64,
+    opening_shock: f64,
     assign: Vec<(String, String)>,
     json: Option<PathBuf>,
     html: Option<PathBuf>,
@@ -57,6 +59,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         tip_radius: None,
         gust: LoadOptions::default().gust_speed,
         fs: StrengthOptions::default().factor_of_safety,
+        opening_shock: RecoveryOptions::default().opening_shock_factor,
         assign: Vec::new(),
         json: None,
         html: None,
@@ -88,6 +91,11 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             }
             "--gust" => a.gust = val()?.parse().map_err(|_| "--gust takes m/s")?,
             "--fs" => a.fs = val()?.parse().map_err(|_| "--fs takes a number")?,
+            "--opening-shock" => {
+                a.opening_shock = val()?
+                    .parse()
+                    .map_err(|_| "--opening-shock takes a number")?
+            }
             "--json" => a.json = Some(PathBuf::from(val()?)),
             "--html" => a.html = Some(PathBuf::from(val()?)),
             other => return Err(format!("unknown option {other}")),
@@ -205,9 +213,19 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             "factor of safety {} on stresses, flutter speed at least {}× flight speed",
             sopts.factor_of_safety, sopts.flutter_ratio
         ),
-        "deployment, landing and launch-rail loads are not yet checked".to_string(),
+        format!(
+            "parachute opening force = {}× steady drag at the deployment speed (design assumption; canopy- and packing-dependent), carried in tension by the tube it is packed in; shock cord and anchors not checked",
+            a.opening_shock
+        ),
+        "launch-rail loads are not yet checked".to_string(),
     ]);
-    let rep = report::build(
+    let rec_opts = RecoveryOptions {
+        opening_shock_factor: a.opening_shock,
+        factor_of_safety: a.fs,
+    };
+    let rec = recovery::analyse(&design, sim, &lib, &aliases, &rec_opts);
+    warnings.extend(rec.warnings.iter().cloned());
+    let mut rep = report::build(
         &design,
         sim,
         &heating,
@@ -218,10 +236,16 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         assumptions,
         warnings,
     );
-    print_report(&rep);
+    for d in &rec.deployments {
+        if let Some(t) = d.tube {
+            rep.add_checks(t, &d.checks);
+        }
+    }
+    print_report(&rep, &rec);
     if let Some(path) = &a.json {
         let json = serde_json::json!({
             "report": rep,
+            "recovery": rec,
             "heating": heating,
             "load_envelope": strength_result.as_ref().map(|s| &s.envelope),
             "loads_at_max_q": load_result.as_ref().and_then(|l| l.samples.iter().max_by(|a, b| a.q.total_cmp(&b.q))),
@@ -247,7 +271,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
     Ok(rep.status)
 }
 
-fn print_report(r: &report::Report) {
+fn print_report(r: &report::Report, rec: &recovery::RecoveryResult) {
     println!(
         "{} — {} (max Mach {:.2})\n",
         r.design, r.simulation, r.max_mach
@@ -295,6 +319,30 @@ fn print_report(r: &report::Report) {
             if c.status != report::Status::Pass {
                 println!("          {}: {} — {}", c.name, c.status.label(), c.detail);
             }
+        }
+    }
+    if !rec.deployments.is_empty() || !rec.landings.is_empty() {
+        println!("\nrecovery:");
+        for d in &rec.deployments {
+            println!(
+                "  {:<24} opens at {:>6.1} s, {:>6.1} m/s: steady drag {:>7.0} N, opening load {:>7.0} N ({:.0} g)",
+                d.name.chars().take(24).collect::<String>(),
+                d.time,
+                d.velocity,
+                d.steady_force,
+                d.peak_force,
+                d.peak_g
+            );
+        }
+        for l in &rec.landings {
+            println!(
+                "  {:<24} lands  at {:>6.1} s, {:>6.1} m/s: {:.2} kg, {:.0} J",
+                l.branch.chars().take(24).collect::<String>(),
+                l.time,
+                l.velocity,
+                l.mass,
+                l.energy
+            );
         }
     }
     println!("\nassumptions:");
@@ -361,6 +409,11 @@ fn print_design(d: &Design) {
                 outer_radius,
                 ..
             } => format!("{}× Ø{}", count, mm(2.0 * outer_radius)),
+            Geometry::Recovery { cd, area } => format!(
+                "Cd {} A {:.3} m²",
+                cd.map_or("auto".to_string(), |v| format!("{v:.2}")),
+                area
+            ),
             Geometry::Ring {
                 outer_radius,
                 inner_radius,

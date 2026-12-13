@@ -36,5 +36,7 @@ Durations assume about two developers working half-time.
 - [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
 - [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
 - [ ] Shock-layer edge conditions for surface heating above Mach 1
-- [ ] Deployment, landing and launch-rail loads
+- [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)
+- [ ] Shock cord, anchor and bulkhead checks at deployment
+- [ ] Launch-rail loads
 - [ ] Compare verdicts with 3 flown rockets (gate to Phase 2)
