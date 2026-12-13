@@ -11,6 +11,7 @@ pub mod drag;
 pub mod fea;
 pub mod flightcsv;
 pub mod flightlog;
+pub mod flutter;
 pub mod heating;
 pub mod laminate;
 pub mod loads;
