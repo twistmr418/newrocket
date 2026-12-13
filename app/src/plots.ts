@@ -8,8 +8,8 @@ import type { Flight, FlightLog } from "./types";
  * and the simulation share directly).
  */
 
-export const SIM_COLOUR = "#c78f2c";
-export const LOG_COLOUR = "#5b92e0";
+export const SIM_COLOUR = "#d24a12";
+export const LOG_COLOUR = "#2f6fd0";
 
 interface Series {
   t: number[];

@@ -126,7 +126,7 @@ function spark(curve: [number, number][], k: number): string {
   const x = (t: number) => 2 + ((t - t0) / (t1 - t0 || 1)) * (w - 4);
   const y = (v: number) => h - 3 - ((v - lo) / (hi - lo || 1)) * (h - 6);
   const d = curve.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1] * k).toFixed(1)}`).join("");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="#c78f2c" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="#d24a12" stroke-width="2" stroke-linejoin="round"/></svg>`;
 }
 
 function valueCell(name: string, p: MatProperty): string {

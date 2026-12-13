@@ -395,10 +395,10 @@ export class Rocket {
       const on = pm.part.index === this.selected;
       const hov = pm.part.index === this.hovered;
       if (this.mode === "model") {
-        m.emissive.set(on ? "#e3a83c" : hov ? "#6d5a2e" : "#000000");
+        m.emissive.set(on ? "#f2551d" : hov ? "#7a3412" : "#000000");
         m.emissiveIntensity = on ? 0.35 : hov ? 0.25 : 0;
       } else {
-        m.emissive.set(on ? "#e3a83c" : "#000000");
+        m.emissive.set(on ? "#f2551d" : "#000000");
         m.emissiveIntensity = on ? 0.25 : 0;
       }
     }
