@@ -94,7 +94,27 @@ import newrocket as nr
 nr.recovery_temperature(288.15, mach=2.0)          # 493.8 K
 nr.material_property("materials/library", "west-105-205", "tensile_strength", 360.0)
 # ValueError: no data at 360 K: room-temperature data is never used for a hot part
+
+d = nr.load("my_rocket.ork")
+d.parts                                   # name, kind, stage, position, mass, material
+d.lift(mach=0.8, aoa_deg=4)               # (C_Nα per rad, CP from the nose tip in m)
+d.drag(mach=0.8, altitude=1000)["total"]  # zero-angle drag coefficient
+flights = d.simulate(wind_speed=5, rod_angle=3)   # rocket first, then dropped stages
+f = flights[0]
+f.apogee, f.max_mach, f.landing_point     # m, -, (east, north) m
+f["altitude"]                             # any OpenRocket column, SI units
+pandas.DataFrame(f.data)                  # every column at once
+r = d.disperse(runs=500, vary={"wind_speed": ("normal", 2.0)})
+r["apogee"]["p95"], r["landings"][0]["radius_95"]
 ```
+
+`simulate` takes the first stored simulation's launch settings (or
+`sim=` index or name) and keyword changes: `rod_length` (m), `rod_angle`
+and `rod_direction` (degrees), `wind_speed` (m/s), `wind_direction`
+(degrees, where it blows from), `launch_altitude` (m), `latitude`
+(degrees), `time_step`, `max_time` (s), `config` (motor configuration id),
+`interference` (`"naca1307"` or `"barrowman"`), and `thrust_factor`,
+`drag_factor`, `mass_factor`, `cg_shift` (m) for what-if studies.
 
 ## Rules of the project
 
