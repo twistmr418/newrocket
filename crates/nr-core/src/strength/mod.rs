@@ -344,15 +344,61 @@ pub fn analyse(
                             Ok((e_mod, label)) => {
                                 let nu = property(m, &["poisson_ratio"], temp, None)
                                     .map_or(opts.default_poisson, |p| p.0);
+                                // Thermal stress needs the part's temperatures
+                                // and a recorded expansion coefficient.
+                                let part_heat = heating
+                                    .and_then(|h| h.parts.iter().find(|p| p.component == ci));
+                                let alpha = opts
+                                    .fea
+                                    .then(|| property(m, &["thermal_expansion"], temp, None))
+                                    .filter(|_| part_heat.is_some_and(|p| !p.stations.is_empty()));
+                                if let Some(Err(e)) = &alpha {
+                                    checks.push(no_data("FE thermal stress", e.clone(), None));
+                                }
+                                let picked = part_heat.and_then(|p| hottest_sample(&p.stations));
+                                let at_node = |p: [f64; 3]| -> (f64, f64) {
+                                    let (Some(ph), Some((k, _))) = (part_heat, picked) else {
+                                        return (ROOM, 0.0);
+                                    };
+                                    along_x(&ph.stations, k, c.x + p[0])
+                                };
+                                let field = match (&alpha, picked) {
+                                    (Some(Ok((a, _))), Some((_, (time, reference)))) => {
+                                        Some(fea::ThermalField {
+                                            time,
+                                            reference,
+                                            at: &at_node,
+                                            alpha: *a,
+                                        })
+                                    }
+                                    _ => None,
+                                };
                                 let fe = if !opts.fea {
                                     None
                                 } else if c.kind == "bodytube" {
                                     Some(fea::tube(
-                                        &tube, c.length, worst.2, worst.3, worst.1, e_mod, nu,
-                                        allow_min, fs,
+                                        &tube,
+                                        c.length,
+                                        worst.2,
+                                        worst.3,
+                                        worst.1,
+                                        e_mod,
+                                        nu,
+                                        allow_min,
+                                        fs,
+                                        field.as_ref(),
                                     ))
                                 } else {
-                                    fea_revolved(c, &tube, worst, e_mod, nu, allow_min, fs)
+                                    fea_revolved(
+                                        c,
+                                        &tube,
+                                        worst,
+                                        e_mod,
+                                        nu,
+                                        allow_min,
+                                        fs,
+                                        field.as_ref(),
+                                    )
                                 };
                                 if let Some((fe_checks, map)) = fe {
                                     fe_allowable = allow_min;
@@ -608,8 +654,50 @@ pub fn analyse(
                             density: rho,
                             shear_modulus: fin_g,
                         };
-                        let (fe_checks, map) =
-                            fea::fin(&fin, &samples, allow, fs, opts.flutter_ratio);
+                        let part_heat = heating
+                            .and_then(|h| h.parts.iter().find(|p| p.component == ci))
+                            .filter(|p| !p.stations.is_empty());
+                        let alpha =
+                            part_heat.map(|_| property(m, &["thermal_expansion"], temp, None));
+                        if let Some(Err(e)) = &alpha {
+                            checks.push(no_data("FE thermal stress", e.clone(), None));
+                        }
+                        let picked = part_heat.and_then(|p| hottest_sample(&p.stations));
+                        let (span, cx, cl) = (fin.span, c.x, c.length);
+                        let at_node = |p: [f64; 3]| -> (f64, f64) {
+                            let (Some(ph), Some((k, _))) = (part_heat, picked) else {
+                                return (ROOM, 0.0);
+                            };
+                            // Stations are placed by (x − part x) / length and
+                            // span fraction, as in the viewer.
+                            on_fin(
+                                &ph.stations,
+                                k,
+                                cx,
+                                cl,
+                                p[0] / cl.max(1e-9),
+                                p[1] / span.max(1e-9),
+                            )
+                        };
+                        let field = match (&alpha, picked) {
+                            (Some(Ok((a, _))), Some((_, (time, reference)))) => {
+                                Some(fea::ThermalField {
+                                    time,
+                                    reference,
+                                    at: &at_node,
+                                    alpha: *a,
+                                })
+                            }
+                            _ => None,
+                        };
+                        let (fe_checks, map) = fea::fin(
+                            &fin,
+                            &samples,
+                            allow,
+                            fs,
+                            opts.flutter_ratio,
+                            field.as_ref(),
+                        );
                         checks.extend(fe_checks);
                         fe_map = map;
                     }
@@ -638,9 +726,87 @@ pub fn analyse(
     StrengthResult { envelope, parts }
 }
 
+/// The history sample with the strongest temperature differences over a
+/// part's stations (largest through-wall difference plus largest spread of
+/// station temperatures): its index, time and the first sample's surface
+/// temperature as the stress-free reference. Histories of one part share
+/// their sample times.
+fn hottest_sample(stations: &[crate::heating::StationResult]) -> Option<(usize, (f64, f64))> {
+    let n = stations.iter().map(|s| s.history.len()).min()?;
+    if n == 0 {
+        return None;
+    }
+    let reference = stations[0].history[0][1];
+    (0..n)
+        .map(|k| {
+            let (mut lo, mut hi, mut dw) = (f64::MAX, f64::MIN, 0.0f64);
+            for s in stations {
+                let [_, ts, ti] = s.history[k];
+                lo = lo.min(ti);
+                hi = hi.max(ts);
+                dw = dw.max((ts - ti).abs());
+            }
+            (k, hi - lo + dw)
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| (k, (stations[0].history[k][0], reference)))
+}
+
+/// Mid-surface temperature and outward gradient at absolute `x` for a part
+/// heated from outside with an insulated inner face (profile roughly
+/// parabolic from the inner face: mean = inner + (surface − inner) / 3,
+/// best-fit gradient (surface − inner) / wall), linear between stations.
+fn along_x(stations: &[crate::heating::StationResult], k: usize, x: f64) -> (f64, f64) {
+    let at = |s: &crate::heating::StationResult| {
+        let [_, ts, ti] = s.history[k];
+        (ti + (ts - ti) / 3.0, (ts - ti) / s.wall_thickness.max(1e-6))
+    };
+    let mut v: Vec<&crate::heating::StationResult> = stations.iter().collect();
+    v.sort_by(|a, b| a.x.total_cmp(&b.x));
+    if x <= v[0].x {
+        return at(v[0]);
+    }
+    for w in v.windows(2) {
+        if x <= w[1].x {
+            let f = (x - w[0].x) / (w[1].x - w[0].x).max(1e-12);
+            let (a, b) = (at(w[0]), at(w[1]));
+            return (a.0 + f * (b.0 - a.0), a.1 + f * (b.1 - a.1));
+        }
+    }
+    at(v[v.len() - 1])
+}
+
+/// Mid-surface temperature on a fin heated equally on both faces (no net
+/// gradient; profile roughly parabolic from the mid-plane: mean = mid +
+/// 2/3 (surface − mid)), by inverse-distance weighting of its stations in
+/// (chord, span) fractions.
+fn on_fin(
+    stations: &[crate::heating::StationResult],
+    k: usize,
+    part_x: f64,
+    part_len: f64,
+    chord: f64,
+    span: f64,
+) -> (f64, f64) {
+    let (mut w, mut v) = (0.0, 0.0);
+    for s in stations {
+        let [_, ts, ti] = s.history[k];
+        let t = ti + 2.0 / 3.0 * (ts - ti);
+        let sc = (s.x - part_x) / part_len.max(1e-9);
+        let d2 = (sc - chord).powi(2) + (s.span_fraction - span).powi(2);
+        if d2 < 1e-9 {
+            return (t, 0.0);
+        }
+        let q = 1.0 / (d2 * d2);
+        w += q;
+        v += q * t;
+    }
+    (v / w, 0.0)
+}
+
 /// FE model of a nose cone or transition (`--fea`), under the worst load
 /// found for it by the closed-form check. Tail cones are not modelled.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn fea_revolved(
     c: &crate::design::Component,
     tube: &Tube,
@@ -649,6 +815,7 @@ fn fea_revolved(
     nu: f64,
     allow: Option<f64>,
     fs: f64,
+    thermal: Option<&fea::ThermalField>,
 ) -> Option<(Vec<Check>, Vec<[f64; 3]>)> {
     let (_, time, n, m, _) = worst;
     let t = tube.wall;
@@ -684,6 +851,7 @@ fn fea_revolved(
                 nu,
                 allow,
                 fs,
+                thermal,
             ))
         }
         Geometry::Transition {
@@ -711,6 +879,7 @@ fn fea_revolved(
                 nu,
                 allow,
                 fs,
+                thermal,
             ))
         }
         _ => None,

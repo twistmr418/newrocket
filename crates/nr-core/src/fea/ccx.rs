@@ -87,6 +87,10 @@ pub enum Load {
     Temperature(f64),
     /// Temperature per node, K.
     NodeTemperatures(Vec<f64>),
+    /// Mid-surface temperature (K) and gradient along the shell normal
+    /// (K/m, positive when the face the normal points out of is hotter)
+    /// per node.
+    NodeTemperatureGradients(Vec<(f64, f64)>),
 }
 
 /// A shell model ready to write as CalculiX input.
@@ -120,12 +124,57 @@ pub struct Results {
 }
 
 impl Results {
-    /// Largest von Mises stress over all integration points, Pa.
+    /// Largest von Mises stress on the shell faces, Pa (see
+    /// [`Results::face_stress`]).
     pub fn max_von_mises(&self) -> f64 {
-        self.stress
+        self.face_stress()
             .iter()
-            .map(|(_, _, s)| von_mises(s))
+            .map(|(_, s)| von_mises(s))
             .fold(0.0, f64::max)
+    }
+
+    /// Stress on the lower and upper face of every shell layer, Pa.
+    ///
+    /// CalculiX expands S8R shells to C3D20R solids and reports stress at
+    /// the 2×2×2 integration points of each layer, which sit at ±1/√3 of
+    /// the layer's half-thickness: points 1–4 below the mid-plane, 5–8
+    /// above it at the same in-plane positions. Stress is linear through a
+    /// layer, so the face values are the pair's mean ± √3 times its half
+    /// difference. Without this a bending stress reads 1/√3 (58 %) of its
+    /// face value. Elements without a multiple of 8 points are returned
+    /// as reported.
+    pub fn face_stress(&self) -> Vec<(usize, [f64; 6])> {
+        let mut out = Vec::with_capacity(self.stress.len());
+        let mut i = 0;
+        while i < self.stress.len() {
+            let e = self.stress[i].0;
+            let mut j = i;
+            while j < self.stress.len() && self.stress[j].0 == e {
+                j += 1;
+            }
+            let pts = &self.stress[i..j];
+            if pts.len().is_multiple_of(8) {
+                for layer in pts.chunks(8) {
+                    for k in 0..4 {
+                        let (lo, hi) = (layer[k].2, layer[k + 4].2);
+                        let mut a = [0.0; 6];
+                        let mut b = [0.0; 6];
+                        for c in 0..6 {
+                            let mean = 0.5 * (lo[c] + hi[c]);
+                            let half = 0.5 * (hi[c] - lo[c]) * 3f64.sqrt();
+                            a[c] = mean - half;
+                            b[c] = mean + half;
+                        }
+                        out.push((e, a));
+                        out.push((e, b));
+                    }
+                }
+            } else {
+                out.extend(pts.iter().map(|p| (e, p.2)));
+            }
+            i = j;
+        }
+        out
     }
 }
 
@@ -315,6 +364,12 @@ impl Model {
                     s.push_str("*TEMPERATURE\n");
                     for (i, v) in t.iter().enumerate() {
                         let _ = writeln!(s, "{},{v}", i + 1);
+                    }
+                }
+                Load::NodeTemperatureGradients(t) => {
+                    s.push_str("*TEMPERATURE\n");
+                    for (i, (v, g)) in t.iter().enumerate() {
+                        let _ = writeln!(s, "{},{v},{g}", i + 1);
                     }
                 }
             }

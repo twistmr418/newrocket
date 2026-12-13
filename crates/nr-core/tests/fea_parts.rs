@@ -111,3 +111,82 @@ fn fea_nose_follows_closed_form() {
     assert!(get("FE nose buckling").detail.contains("buckling factor"));
     assert!(!nose.fe_map.is_empty());
 }
+
+/// `--fea --conduction` on the supersonic example with aluminium parts
+/// (the library has 6061-T6 strength, modulus and expansion when hot):
+/// every tube, the nose and the fin set get a thermal-stress check. Tubes
+/// and noses are free to expand, so their nearly even temperatures give
+/// almost no stress; fins are held at the root, so they carry about
+/// E α ΔT.
+#[test]
+fn thermal_stress_on_aluminium_example() {
+    use nr_core::heating::{self, HeatingOptions};
+    if !ccx::available() {
+        assert!(
+            std::env::var("NR_REQUIRE_CCX").is_err(),
+            "CalculiX required"
+        );
+        return;
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let d = read_file(&root.join("validation/openrocket/examples/Dual parachute deployment.ork"))
+        .unwrap();
+    let lib = Library::load_dir(&root.join("materials/library")).unwrap();
+    let mut aliases = Aliases::load(&root.join("materials/aliases.toml")).unwrap();
+    for part in ["Nose cone", "Body tube", "Trapezoidal fin set"] {
+        aliases.parts.push((part.into(), "al-6061-t6".into()));
+    }
+    // The Mach 1.13 flight.
+    let si = d
+        .simulations
+        .iter()
+        .position(|s| s.name == "Simulation 3")
+        .unwrap();
+    let heat = heating::analyse(
+        &d,
+        si,
+        &lib,
+        &aliases,
+        &HeatingOptions {
+            fin_conduction: true,
+            nose_conduction: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let l = loads::analyse(&d, si, &LoadOptions::default()).unwrap();
+    let opts = StrengthOptions {
+        fea: true,
+        ..Default::default()
+    };
+    let st = strength::analyse(&d, &l, Some(&heat), &lib, &aliases, &opts);
+    let num = |s: &str| -> f64 {
+        let i = s.find(" MPa").unwrap();
+        s[..i].rsplit(' ').next().unwrap().parse().unwrap()
+    };
+    let mut seen = std::collections::BTreeMap::new();
+    for p in &st.parts {
+        for c in p
+            .checks
+            .iter()
+            .filter(|c| c.name.contains("thermal stress"))
+        {
+            let s = num(&c.detail);
+            eprintln!("{}: {} {s} MPa", c.name, d.components[p.component].name);
+            *seen.entry(c.name.clone()).or_insert(0) += 1;
+            match c.name.as_str() {
+                "FE tube thermal stress" | "FE nose thermal stress" => {
+                    assert!(s < 2.0, "{}", c.detail)
+                }
+                "FE fin thermal stress" => {
+                    // E α ΔT for ΔT 20–60 K.
+                    assert!((30.0..100.0).contains(&s), "{}", c.detail)
+                }
+                other => panic!("unexpected {other}"),
+            }
+        }
+    }
+    assert_eq!(seen.get("FE tube thermal stress"), Some(&4), "{seen:?}");
+    assert_eq!(seen.get("FE nose thermal stress"), Some(&1), "{seen:?}");
+    assert_eq!(seen.get("FE fin thermal stress"), Some(&1), "{seen:?}");
+}
