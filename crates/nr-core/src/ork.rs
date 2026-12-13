@@ -6,8 +6,8 @@
 //! bottom, absolute), and reads stored simulation data.
 
 use crate::design::{
-    Component, Design, DesignMaterial, FinShape, FlightBranch, FlightEvent, Geometry, Simulation,
-    Stage,
+    Component, Design, DesignMaterial, FinShape, FlightBranch, FlightEvent, Geometry, ShroudLines,
+    Simulation, Stage,
 };
 use crate::shapes;
 use roxmltree::{Document, Node};
@@ -671,10 +671,19 @@ impl Builder {
             "parachute" => Geometry::Recovery {
                 cd: num(c, "cd").or(Some(0.8)),
                 area: std::f64::consts::PI * num(c, "diameter").unwrap_or(0.0).powi(2) / 4.0,
+                lines: Some(ShroudLines {
+                    count: num(c, "linecount").unwrap_or(0.0).max(0.0) as u32,
+                    length: num(c, "linelength").unwrap_or(0.0),
+                    material: material(child(c, "linematerial")),
+                }),
             },
             "streamer" => Geometry::Recovery {
                 cd: num(c, "cd"),
                 area: num(c, "striplength").unwrap_or(0.0) * num(c, "stripwidth").unwrap_or(0.0),
+                lines: None,
+            },
+            "shockcord" => Geometry::ShockCord {
+                length: num(c, "cordlength").unwrap_or(0.0),
             },
             _ => Geometry::Other,
         }

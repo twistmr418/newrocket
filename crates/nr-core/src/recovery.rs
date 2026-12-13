@@ -3,12 +3,13 @@
 //! landing speed and energy of every descending section.
 
 use crate::constants::{G0, R_AIR};
-use crate::design::{Design, FlightBranch, Geometry};
-use crate::materials::{Aliases, Library};
+use crate::design::{Component, Design, FlightBranch, Geometry};
+use crate::materials::{Aliases, Library, Material};
 use crate::report::{Check, Status};
 use crate::safety;
 use crate::structures::Tube;
 use serde::Serialize;
+use std::f64::consts::PI;
 
 #[derive(Debug, Clone)]
 pub struct RecoveryOptions {
@@ -17,6 +18,9 @@ pub struct RecoveryOptions {
     /// how fast the canopy fills.
     pub opening_shock_factor: f64,
     pub factor_of_safety: f64,
+    /// Radius over which an eye bolt or U-bolt spreads its load on a
+    /// bulkhead (its washer or plate), m.
+    pub anchor_radius: f64,
 }
 
 impl Default for RecoveryOptions {
@@ -24,8 +28,126 @@ impl Default for RecoveryOptions {
         Self {
             opening_shock_factor: 1.5,
             factor_of_safety: 1.5,
+            // A 1/2 in washer.
+            anchor_radius: 0.00635,
         }
     }
+}
+
+/// A check on one part.
+#[derive(Debug, Clone, Serialize)]
+pub struct PartCheck {
+    pub component: usize,
+    pub check: Check,
+}
+
+#[derive(Clone, Copy)]
+enum Unit {
+    MPa,
+    N,
+}
+
+impl Unit {
+    fn show(self, v: f64) -> String {
+        match self {
+            Unit::MPa => format!("{:.1} MPa", v / 1e6),
+            Unit::N => format!("{v:.0} N"),
+        }
+    }
+}
+
+struct Ctx<'a> {
+    lib: &'a Library,
+    aliases: &'a Aliases,
+    fs: f64,
+    time: f64,
+}
+
+impl<'a> Ctx<'a> {
+    fn material(&self, c: &Component) -> Option<&'a Material> {
+        self.aliases
+            .resolve_part(&c.name, c.material.as_ref().map(|m| m.name.as_str()))
+            .and_then(|id| self.lib.get(id))
+    }
+
+    /// Breaking load of a line: a library entry (assigned to the part, or
+    /// matched by name) first, then a rating written in the material name.
+    fn line_rating(&self, part: Option<&str>, material: Option<&str>) -> Option<(f64, String)> {
+        let id = match part {
+            Some(p) => self.aliases.resolve_part(p, material),
+            None => material.and_then(|m| self.aliases.resolve(m)),
+        };
+        if let Some(m) = id.and_then(|id| self.lib.get(id)) {
+            if let Ok(v) = m.property_at("breaking_load", 293.15) {
+                return Some((v, format!("{} breaking load", m.name)));
+            }
+        }
+        material
+            .and_then(rating_in_name)
+            .map(|v| (v, "breaking load stated in the material name".to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check(
+        &self,
+        component: usize,
+        name: &str,
+        what: String,
+        applied: f64,
+        allowable: Option<(f64, String)>,
+        unit: Unit,
+        missing: &str,
+    ) -> PartCheck {
+        let check = match allowable {
+            Some((allow, basis)) => Check {
+                name: name.into(),
+                status: safety::load_verdict(allow, applied, self.fs).into(),
+                detail: format!(
+                    "{what} vs {basis} {}; margin of safety {:+.2} at FS {}",
+                    unit.show(allow),
+                    safety::margin_of_safety(allow, applied, self.fs),
+                    self.fs
+                ),
+                time: Some(self.time),
+            },
+            None => Check {
+                name: name.into(),
+                status: Status::NoData,
+                detail: format!("{what}; {missing}"),
+                time: Some(self.time),
+            },
+        };
+        PartCheck { component, check }
+    }
+}
+
+/// A rating written in a line's name, such as "Nylon Paracord, 110 lb", in N.
+fn rating_in_name(name: &str) -> Option<f64> {
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '.'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.windows(2).find_map(|w| {
+        let unit = matches!(w[1], "lb" | "lbs" | "lbf");
+        let v: f64 = w[0].parse().ok()?;
+        (unit && v > 0.0).then_some(v * 4.448_221_615_260_5)
+    })
+}
+
+/// Peak bending stress in a simply supported circular plate of radius `a`
+/// and thickness `t` under a load `w` spread over a central circle of
+/// radius `r0` (Roark's Formulas for Stress and Strain, table 11.2 case
+/// 16; for a load patch small against the thickness Roark's equivalent
+/// radius applies). Simple support is the conservative edge condition.
+pub fn plate_central_load_stress(w: f64, a: f64, t: f64, r0: f64, nu: f64) -> f64 {
+    let r0 = if r0 < 0.5 * t {
+        (1.6 * r0 * r0 + t * t).sqrt() - 0.675 * t
+    } else {
+        r0
+    };
+    let r0 = r0.min(a);
+    3.0 * w / (2.0 * PI * t * t) * ((1.0 + nu) * (a / r0).ln() + 1.0)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,7 +168,7 @@ pub struct Deployment {
     pub peak_g: f64,
     /// The tube that carries the opening load, if one was found.
     pub tube: Option<usize>,
-    pub checks: Vec<Check>,
+    pub checks: Vec<PartCheck>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -72,7 +194,7 @@ impl RecoveryResult {
     pub fn status(&self) -> Status {
         self.deployments
             .iter()
-            .flat_map(|d| d.checks.iter().map(|c| c.status))
+            .flat_map(|d| d.checks.iter().map(|c| c.check.status))
             .filter(|s| *s != Status::NoData)
             .max()
             .unwrap_or(Status::NoData)
@@ -133,7 +255,12 @@ pub fn analyse(
                 continue;
             };
             let c = &design.components[ci];
-            let Geometry::Recovery { cd, area } = c.geometry else {
+            let Geometry::Recovery {
+                cd,
+                area,
+                ref lines,
+            } = c.geometry
+            else {
                 continue;
             };
             let v = at(b, "velocity_total", e.time);
@@ -155,8 +282,14 @@ pub fn analyse(
             };
             let steady = q * cd * area;
             let peak = steady * opts.opening_shock_factor;
-            let mut checks = Vec::new();
+            let mut checks: Vec<PartCheck> = Vec::new();
             let mut tube_index = None;
+            let ctx = Ctx {
+                lib,
+                aliases,
+                fs: opts.factor_of_safety,
+                time: e.time,
+            };
             // The tube the device is packed in takes the load in tension.
             let mut parent = c.parent;
             while let Some(pi) = parent {
@@ -172,59 +305,149 @@ pub fn analyse(
                     };
                     tube_index = Some(pi);
                     let sigma = peak / tube.area();
-                    let lib_mat = aliases
-                        .resolve_part(&pc.name, pc.material.as_ref().map(|m| m.name.as_str()))
-                        .and_then(|id| lib.get(id));
-                    let what = format!(
-                        "'{}' carries the {:.0} N opening load in tension: {:.2} MPa",
-                        pc.name,
-                        peak,
-                        sigma / 1e6
-                    );
                     // Paper is weaker in compression than in tension, so for
                     // paper tubes without tensile data the compressive strength
                     // is a safe lower bound.
-                    let allowable =
-                        lib_mat.and_then(|m| match m.property_at("tensile_strength", 293.15) {
-                            Ok(v) => Some((v, "tensile strength")),
+                    let allowable = ctx.material(pc).and_then(|m| {
+                        match m.property_at("tensile_strength", 293.15) {
+                            Ok(v) => Some((v, "tensile strength".to_string())),
                             Err(_) if m.category == "paper" => {
                                 m.property_at("compressive_strength", 293.15).ok().map(|v| {
                                     (
                                         v,
-                                        "compressive strength, a lower bound for paper in tension",
+                                        "compressive strength, a lower bound for paper in tension"
+                                            .to_string(),
                                     )
                                 })
                             }
                             Err(_) => None,
-                        });
-                    checks.push(match allowable {
-                        Some((allow, basis)) => {
-                            let status: Status =
-                                safety::load_verdict(allow, sigma, opts.factor_of_safety).into();
-                            Check {
-                                name: "tube tension at deployment".into(),
-                                status,
-                                detail: format!(
-                                    "{what} vs {basis} {:.1} MPa; margin of safety {:+.2} at FS {}",
-                                    allow / 1e6,
-                                    safety::margin_of_safety(allow, sigma, opts.factor_of_safety),
-                                    opts.factor_of_safety
-                                ),
-                                time: Some(e.time),
-                            }
                         }
-                        None => Check {
-                            name: "tube tension at deployment".into(),
-                            status: Status::NoData,
-                            detail: format!(
-                                "{what}; no tensile strength in the library for its material"
-                            ),
-                            time: Some(e.time),
-                        },
                     });
+                    checks.push(ctx.check(
+                        pi,
+                        "tube tension at deployment",
+                        format!(
+                            "'{}' carries the {:.0} N opening load in tension: {:.2} MPa",
+                            pc.name,
+                            peak,
+                            sigma / 1e6
+                        ),
+                        sigma,
+                        allowable,
+                        Unit::MPa,
+                        "no tensile strength in the library for its material",
+                    ));
                     break;
                 }
                 parent = pc.parent;
+            }
+            // Shroud lines share the load; each pulls at an angle to the axis.
+            if let Some(lines) = lines.as_ref().filter(|l| l.count > 0) {
+                let r = (area / PI).sqrt();
+                let sin = if lines.length > 0.0 {
+                    (r / lines.length).min(0.95)
+                } else {
+                    0.95
+                };
+                let per_line = peak / (lines.count as f64 * (1.0 - sin * sin).sqrt());
+                let mat = lines.material.as_ref().map(|m| m.name.as_str());
+                checks.push(ctx.check(
+                    ci,
+                    "shroud lines at deployment",
+                    format!(
+                        "{} lines of {} share the {:.0} N opening load at {:.0}° to the axis: {:.0} N each",
+                        lines.count,
+                        mat.unwrap_or("unknown line"),
+                        peak,
+                        sin.asin().to_degrees(),
+                        per_line
+                    ),
+                    per_line,
+                    ctx.line_rating(None, mat),
+                    Unit::N,
+                    "no breaking load known for the line; name its rating in the material (\"... 110 lb\") or add it to the library",
+                ));
+            }
+            // Shock cords and bulkheads packed beside the device take the full load.
+            let anchor_parent = c.parent;
+            for (ki, k) in design.components.iter().enumerate() {
+                if k.parent != anchor_parent || anchor_parent.is_none() {
+                    continue;
+                }
+                match k.geometry {
+                    Geometry::ShockCord { .. } => {
+                        let mat = k.material.as_ref().map(|m| m.name.as_str());
+                        checks.push(ctx.check(
+                            ki,
+                            "shock cord at deployment",
+                            format!(
+                                "'{}' ({}) carries the {:.0} N opening load",
+                                k.name,
+                                mat.unwrap_or("unknown cord"),
+                                peak
+                            ),
+                            peak,
+                            ctx.line_rating(Some(&k.name), mat),
+                            Unit::N,
+                            "no breaking load known for the cord; assign a rated library entry (for example --assign \"Shock cord=mil-w-5625-9-16\") or name its rating in the material",
+                        ));
+                    }
+                    Geometry::Ring {
+                        outer_radius,
+                        inner_radius,
+                    } if k.kind == "bulkhead" && inner_radius == 0.0 && k.length > 0.0 => {
+                        let mat = ctx.material(k);
+                        let nu = mat
+                            .and_then(|m| m.property_at("poisson_ratio", 293.15).ok())
+                            .unwrap_or(0.5);
+                        let sigma = plate_central_load_stress(
+                            peak,
+                            outer_radius,
+                            k.length,
+                            opts.anchor_radius,
+                            nu,
+                        );
+                        // A bent paper plate fails first on its compressed face.
+                        let allowable = mat.and_then(|m| {
+                            ["flexural_strength", "tensile_strength", "yield_strength"]
+                                .iter()
+                                .find_map(|p| {
+                                    m.property_at(p, 293.15)
+                                        .ok()
+                                        .map(|v| (v, p.replace('_', " ")))
+                                })
+                                .or_else(|| {
+                                    (m.category == "paper")
+                                        .then(|| m.property_at("compressive_strength", 293.15).ok())
+                                        .flatten()
+                                        .map(|v| {
+                                            (
+                                                v,
+                                                "compressive strength, a lower bound for paper in bending"
+                                                    .to_string(),
+                                            )
+                                        })
+                                })
+                        });
+                        checks.push(ctx.check(
+                            ki,
+                            "bulkhead bending at deployment",
+                            format!(
+                                "'{}' ({:.1} mm thick, Ø{:.0} mm) takes the {:.0} N opening load at its centre: {:.2} MPa",
+                                k.name,
+                                k.length * 1000.0,
+                                outer_radius * 2000.0,
+                                peak,
+                                sigma / 1e6
+                            ),
+                            sigma,
+                            allowable,
+                            Unit::MPa,
+                            "no bending strength in the library for its material",
+                        ));
+                    }
+                    _ => {}
+                }
             }
             deployments.push(Deployment {
                 component: ci,
@@ -279,5 +502,21 @@ mod tests {
         assert_eq!(at(&b, "x", 1.5), 20.0);
         assert_eq!(at(&b, "x", -1.0), 0.0);
         assert_eq!(at(&b, "x", 5.0), 30.0);
+    }
+
+    #[test]
+    fn reads_ratings_from_names() {
+        let n = rating_in_name("Nylon Paracord, 110 lb, 1/16 in. dia.").unwrap();
+        assert!((n - 489.3).abs() < 0.1);
+        assert!(rating_in_name("Spectra #200 [Round 1.5 mm, 1/16 in]").is_none());
+        assert!(rating_in_name("Elastic cord (round 2 mm, 1/16 in)").is_none());
+    }
+
+    #[test]
+    fn plate_matches_roark_formula() {
+        // 1000 N on a 50 mm radius, 6 mm plate over a 10 mm radius, nu 0.3:
+        // 3W/(2 pi t^2) [(1.3) ln 5 + 1] = 13.263 MPa x 3.0923 = 41.01 MPa.
+        let s = plate_central_load_stress(1000.0, 0.05, 0.006, 0.01, 0.3);
+        assert!((s / 1e6 - 41.01).abs() < 0.02, "{}", s / 1e6);
     }
 }

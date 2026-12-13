@@ -18,6 +18,15 @@ pub struct DesignMaterial {
     pub group: Option<String>,
 }
 
+/// Parachute shroud lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShroudLines {
+    pub count: u32,
+    /// Length of each line, m.
+    pub length: f64,
+    pub material: Option<DesignMaterial>,
+}
+
 /// Fin planform shapes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FinShape {
@@ -176,7 +185,14 @@ pub enum Geometry {
     },
     /// Parachute or streamer: drag coefficient (None when `auto` and not
     /// known) and reference area, m².
-    Recovery { cd: Option<f64>, area: f64 },
+    Recovery {
+        cd: Option<f64>,
+        area: f64,
+        /// Parachute shroud lines (none for streamers).
+        lines: Option<ShroudLines>,
+    },
+    /// Shock cord: length, m. Its line material is the part's material.
+    ShockCord { length: f64 },
     /// Mass components, shock cords, rail buttons, assemblies.
     Other,
 }

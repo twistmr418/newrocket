@@ -202,6 +202,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             (None, None)
         }
     };
+    let rec_defaults = RecoveryOptions::default();
     assumptions.extend([
         format!(
             "loads from lift-off to apogee; angle of attack at least a {:.0} m/s crosswind gust, capped at {:.0}°",
@@ -214,14 +215,19 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             sopts.factor_of_safety, sopts.flutter_ratio
         ),
         format!(
-            "parachute opening force = {}× steady drag at the deployment speed (design assumption; canopy- and packing-dependent), carried in tension by the tube it is packed in; shock cord and anchors not checked",
+            "parachute opening force = {}× steady drag at the deployment speed (design assumption; canopy- and packing-dependent), carried in tension by the tube it is packed in, by every shock cord and bulkhead beside it, and shared by the shroud lines",
             a.opening_shock
+        ),
+        format!(
+            "bulkheads are simply supported plates loaded over a {:.1} mm radius at the centre (eye-bolt washer); Poisson's ratio 0.5 when the library has none (conservative); eye bolts, glue joints and knots not checked",
+            rec_defaults.anchor_radius * 1000.0
         ),
         "launch-rail loads are not yet checked".to_string(),
     ]);
     let rec_opts = RecoveryOptions {
         opening_shock_factor: a.opening_shock,
         factor_of_safety: a.fs,
+        ..Default::default()
     };
     let rec = recovery::analyse(&design, sim, &lib, &aliases, &rec_opts);
     warnings.extend(rec.warnings.iter().cloned());
@@ -237,8 +243,10 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         warnings,
     );
     for d in &rec.deployments {
-        if let Some(t) = d.tube {
-            rep.add_checks(t, &d.checks);
+        for pc in &d.checks {
+            let c = &design.components[pc.component];
+            let id = aliases.resolve_part(&c.name, c.material.as_ref().map(|m| m.name.as_str()));
+            rep.add_checks(&design, pc.component, id, std::slice::from_ref(&pc.check));
         }
     }
     print_report(&rep, &rec);
@@ -409,7 +417,7 @@ fn print_design(d: &Design) {
                 outer_radius,
                 ..
             } => format!("{}× Ø{}", count, mm(2.0 * outer_radius)),
-            Geometry::Recovery { cd, area } => format!(
+            Geometry::Recovery { cd, area, .. } => format!(
                 "Cd {} A {:.3} m²",
                 cd.map_or("auto".to_string(), |v| format!("{v:.2}")),
                 area
@@ -418,6 +426,7 @@ fn print_design(d: &Design) {
                 outer_radius,
                 inner_radius,
             } => format!("Ø{}/{}", mm(2.0 * outer_radius), mm(2.0 * inner_radius)),
+            Geometry::ShockCord { length } => format!("{length:.2} m"),
             Geometry::Other => String::new(),
         };
         let indent = {
