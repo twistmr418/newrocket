@@ -274,6 +274,45 @@ pub struct FlightBranch {
 }
 
 impl FlightBranch {
+    /// OpenRocket 23.09 and older do not store C_Nα. Derive it from the
+    /// normal-force coefficient and angle of attack where the angle is
+    /// large enough to divide by (over 0.5°), and hold the nearest such
+    /// value in time elsewhere. Does nothing if C_Nα is already present.
+    pub fn fill_cna(&mut self) {
+        if self.columns.contains_key("cna") {
+            return;
+        }
+        let (Some(cn), Some(aoa)) = (self.column("normal_force_coeff"), self.column("aoa")) else {
+            return;
+        };
+        let n = cn.len().min(aoa.len());
+        let min_aoa = 0.5f64.to_radians();
+        let known: Vec<Option<f64>> = (0..n)
+            .map(|i| {
+                let (c, a) = (cn[i], aoa[i]);
+                (c.is_finite() && a.is_finite() && a.abs() > min_aoa && c / a > 0.0).then(|| c / a)
+            })
+            .collect();
+        if known.iter().all(Option::is_none) {
+            return;
+        }
+        let mut out = vec![f64::NAN; n];
+        for (i, slot) in out.iter_mut().enumerate() {
+            // Nearest sample with a usable value.
+            let mut best: Option<(usize, f64)> = None;
+            for (j, v) in known.iter().enumerate() {
+                if let Some(v) = v {
+                    let d = i.abs_diff(j);
+                    if best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, *v));
+                    }
+                }
+            }
+            *slot = best.map_or(f64::NAN, |b| b.1);
+        }
+        self.columns.insert("cna".into(), out);
+    }
+
     pub fn column(&self, name: &str) -> Option<&[f64]> {
         self.columns.get(name).map(|v| v.as_slice())
     }

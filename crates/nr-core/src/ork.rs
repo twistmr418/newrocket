@@ -720,7 +720,16 @@ fn parse_simulation(n: Node) -> Simulation {
             .attribute("types")
             .unwrap_or_default()
             .split(',')
-            .map(|s| s.trim().to_string())
+            // OpenRocket 23.09 and older store English display names
+            // ("Total velocity"); newer files store keys ("velocity_total").
+            .map(|s| {
+                let s = s.trim();
+                if s.chars().any(|c| c.is_uppercase() || c == ' ') {
+                    crate::flightcsv::key_for(s)
+                } else {
+                    s.to_string()
+                }
+            })
             .collect();
         let mut branch = FlightBranch {
             name: b.attribute("name").unwrap_or_default().to_string(),
@@ -756,6 +765,7 @@ fn parse_simulation(n: Node) -> Simulation {
                 _ => {}
             }
         }
+        branch.fill_cna();
         sim.branches.push(branch);
     }
     sim
