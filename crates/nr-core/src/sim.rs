@@ -6,7 +6,7 @@
 //! The sustainer (the top stage) is followed to the ground; stages that
 //! separate are recorded but not flown on.
 
-use crate::aero::{fin_geometry, normal_force};
+use crate::aero::{fin_geometry, normal_force_with, Interference};
 use crate::atmosphere;
 use crate::design::{
     Component, Design, EventSpec, FlightBranch, FlightEvent, Geometry, Simulation,
@@ -111,6 +111,8 @@ pub struct SimOptions {
     /// OpenRocket simulation extensions the source flight used; they are
     /// not modelled, so a warning is raised.
     pub extensions: Vec<String>,
+    /// Fin–body lift model: OpenRocket 26's NACA 1307 by default.
+    pub interference: Interference,
 }
 
 impl Default for SimOptions {
@@ -129,6 +131,7 @@ impl Default for SimOptions {
             max_angle_step: 3f64.to_radians(),
             max_time: 1200.0,
             extensions: Vec::new(),
+            interference: Interference::default(),
         }
     }
 }
@@ -162,6 +165,7 @@ impl SimOptions {
             }),
             max_time: c("maxtime").unwrap_or(d.max_time),
             extensions: sim.extensions.clone(),
+            interference: d.interference,
         }
     }
 }
@@ -1307,7 +1311,7 @@ fn derivative(
 
     // Aerodynamics.
     let q = 0.5 * air.density * v * v;
-    let lift = normal_force(design, mach, aoa, Some(theta), active);
+    let lift = normal_force_with(design, mach, aoa, Some(theta), active, opts.interference);
     let cn = lift.cna * aoa.min(PI / 2.0);
     let cp = if lift.cp.is_finite() { lift.cp } else { mp.cg };
     let d = drag(

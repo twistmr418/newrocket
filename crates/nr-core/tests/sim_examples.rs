@@ -19,6 +19,7 @@
 //! - Flights that use OpenRocket simulation extensions (air-start, roll
 //!   control scripts) are skipped: we warn that they are not modelled.
 
+use nr_core::aero::Interference;
 use nr_core::ork::read_file;
 use nr_core::sim::{simulate, SimOptions};
 use std::path::PathBuf;
@@ -49,7 +50,11 @@ fn compare(dir: &str, multi_stage_allowance: f64) -> Tally {
             let Some(or_apogee) = s("maxaltitude") else {
                 continue;
             };
-            let opts = SimOptions::from_simulation(sim);
+            let mut opts = SimOptions::from_simulation(sim);
+            if dir == "or2309" {
+                // OpenRocket 23.09 predates the NACA 1307 lift model.
+                opts.interference = Interference::Barrowman;
+            }
             let t = simulate(&d, &opts).unwrap_or_else(|e| panic!("{name}/{}: {e}", sim.name));
             if !sim.extensions.is_empty() {
                 assert!(

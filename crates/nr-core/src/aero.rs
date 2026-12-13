@@ -10,13 +10,18 @@
 //! - Fin sets: Barrowman / Diederich lift slope from the fin's strip
 //!   geometry (span, area, mid-chord sweep), the same three-term
 //!   Busemann expansion above Mach 1.5, OpenRocket's polynomial blend in
-//!   between, fin–fin interference for more than four fins and the
-//!   classical body–fin interference factor 1 + r/(s + r).
+//!   between and fin–fin interference for more than four fins.
+//! - Fin–body interference: by default OpenRocket 26's NACA Report 1307
+//!   model (fin-in-body and body-in-fin lift, the body share placed on the
+//!   body behind the fin) for trapezoid fins on a body tube, and
+//!   (1 + τ)² fading to (1 + τ) through the transonic range elsewhere.
+//!   [`Interference::Barrowman`] keeps OpenRocket 23.09's 1 + r/(s + r).
 //!
 //! All coefficients use the rocket's reference area A_ref (largest body
 //! cross-section). Positions are from the nose tip, m.
 
-use crate::design::{Design, FinShape, Geometry};
+use crate::design::{Component, Design, FinShape, Geometry};
+use crate::naca1307;
 use std::f64::consts::PI;
 
 const STALL_ANGLE: f64 = 20.0 * PI / 180.0;
@@ -57,6 +62,64 @@ pub struct FinGeometry {
     /// Cosine of the leading-edge sweep.
     pub cos_gamma_lead: f64,
     pub aspect_ratio: f64,
+}
+
+/// NACA 1307 geometry of a trapezoid fin set on a body tube, when the
+/// report applies (OpenRocket createBodyFinInterferenceModel).
+fn fin_body_model(
+    design: &Design,
+    ci: usize,
+    shape: &FinShape,
+    body_r: f64,
+    g: &FinGeometry,
+) -> Option<naca1307::FinBody> {
+    let FinShape::Trapezoid {
+        root_chord,
+        tip_chord,
+        sweep,
+        ..
+    } = shape
+    else {
+        return None;
+    };
+    let c = &design.components[ci];
+    let pi = c.parent?;
+    let tube = &design.components[pi];
+    if tube.kind != "bodytube" || c.x - tube.x < -1e-9 {
+        return None;
+    }
+    // Flush tubes of the same radius behind it count as one cylinder.
+    let radius = |b: &Component, at_end: bool| {
+        b.geometry
+            .radius_at(if at_end { b.length } else { 0.0 }, b.length)
+            .unwrap_or(f64::NAN)
+    };
+    let r = radius(tube, true);
+    let mut end = tube.x + tube.length;
+    for next in design.components[pi + 1..]
+        .iter()
+        .filter(|o| o.parent == tube.parent)
+        .filter(|o| matches!(o.kind.as_str(), "nosecone" | "transition" | "bodytube"))
+    {
+        if next.kind != "bodytube"
+            || (next.x - end).abs() > 1e-9
+            || (radius(next, false) - r).abs() > 1e-9
+            || (radius(next, true) - r).abs() > 1e-9
+        {
+            break;
+        }
+        end = next.x + next.length;
+    }
+    let m = naca1307::FinBody {
+        body_radius: body_r,
+        span: g.span,
+        root_chord: *root_chord,
+        tip_chord: *tip_chord,
+        sweep: *sweep,
+        aspect_ratio: g.aspect_ratio,
+        body_end: end - c.x,
+    };
+    m.applicable().then_some(m)
 }
 
 /// Outline of a fin from the root leading edge, root included, as
@@ -319,6 +382,36 @@ pub fn normal_force(
     roll_plane: Option<f64>,
     active: &[usize],
 ) -> Lift {
+    normal_force_with(
+        design,
+        mach,
+        aoa,
+        roll_plane,
+        active,
+        Interference::default(),
+    )
+}
+
+/// How lift is shared between fins and the body they sit on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Interference {
+    /// OpenRocket 23.09 and earlier: fin lift times (1 + τ).
+    Barrowman,
+    /// OpenRocket 26: NACA Report 1307 fin-in-body and body-in-fin lift,
+    /// with the body share placed where the report puts it.
+    #[default]
+    Naca1307,
+}
+
+/// [`normal_force`] with a chosen fin-body interference model.
+pub fn normal_force_with(
+    design: &Design,
+    mach: f64,
+    aoa: f64,
+    roll_plane: Option<f64>,
+    active: &[usize],
+    model: Interference,
+) -> Lift {
     let r_ref = design.max_radius();
     let a_ref = PI * r_ref * r_ref;
     let aoa = aoa.clamp(0.0, PI);
@@ -438,8 +531,35 @@ pub fn normal_force(
                 })
                 .unwrap_or(0.0);
             let tau = body_r / (g.span + body_r);
-            cna *= 1.0 + if tau.is_finite() { tau } else { 0.0 };
-            let x = g.mac_lead + fin_cp_fraction(g.aspect_ratio, mach) * g.mac_length;
+            let tau = if tau.is_finite() { tau } else { 0.0 };
+            let fin_cp = g.mac_lead + fin_cp_fraction(g.aspect_ratio, mach) * g.mac_length;
+            let mut x = fin_cp;
+            match model {
+                Interference::Barrowman => cna *= 1.0 + tau,
+                Interference::Naca1307 => {
+                    // OpenRocket 26 FinSetCalc: NACA Report 1307 where its
+                    // geometry holds, the (1 + τ)² fallback elsewhere, faded
+                    // between 10° and the 20° stall angle.
+                    let isolated = cna;
+                    let fallback = isolated * naca1307::fallback_factor(tau, mach);
+                    let weight = naca1307::applicability_weight(aoa);
+                    let model = fin_body_model(design, ci, shape, body_r, &g);
+                    match model {
+                        Some(m) if weight > 0.0 => {
+                            let f = m.factors(mach, cna1 * a_ref / g.area);
+                            let (fin_cna, body_cna) = (isolated * f.fin, isolated * f.body);
+                            let naca = fin_cna + body_cna;
+                            let fb_moment = fallback * fin_cp;
+                            let naca_moment = fin_cna * fin_cp + body_cna * f.body_cp;
+                            cna = fallback + weight * (naca - fallback);
+                            if cna > 1e-12 {
+                                x = (fb_moment + weight * (naca_moment - fb_moment)) / cna;
+                            }
+                        }
+                        _ => cna = fallback,
+                    }
+                }
+            }
             parts.push(PartLift {
                 component: ci,
                 cna,

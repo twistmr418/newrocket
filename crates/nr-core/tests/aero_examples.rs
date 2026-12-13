@@ -1,8 +1,10 @@
-//! Our Barrowman normal-force model against the C_Nα and centre of pressure
-//! OpenRocket 23.09 computed for its example flights
-//! (`validation/openrocket/or2309`, re-simulated with `RunSims.java`).
+//! Our normal-force model against the C_Nα and centre of pressure
+//! OpenRocket computed for its example flights: 23.09 re-simulations
+//! (`validation/openrocket/or2309`, made with `RunSims.java`) with the
+//! Barrowman interference factor, and the 26.x example files
+//! (`validation/openrocket/examples`) with the NACA 1307 model.
 
-use nr_core::aero::normal_force;
+use nr_core::aero::{normal_force_with, Interference};
 use nr_core::design::{Design, Geometry};
 use nr_core::ork::read_file;
 use std::f64::consts::PI;
@@ -15,12 +17,14 @@ fn roll_dependent(d: &Design) -> bool {
         .any(|c| matches!(c.geometry, Geometry::FinSet { count, .. } if count <= 2))
 }
 
-#[test]
-fn barrowman_matches_openrocket_2309() {
+/// Compares every flight in `dir`; returns how many were compared exactly
+/// and how many by range over roll.
+fn compare(dir: &str, model: Interference) -> (usize, usize) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = std::env::var("AERO_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("validation/openrocket/or2309"));
+    let dir = root.join(dir);
+    let normal_force = |d: &Design, m: f64, a: f64, roll: Option<f64>| {
+        normal_force_with(d, m, a, roll, &[], model)
+    };
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -64,12 +68,12 @@ fn barrowman_matches_openrocket_2309() {
                     continue;
                 }
                 let (m, a) = (mach[i], aoa[i].abs());
-                let l = normal_force(&d, m, a, None, &[]);
+                let l = normal_force(&d, m, a, None);
                 stored += cna[i];
                 ours += l.cna;
                 if asym {
                     let v: Vec<f64> = (0..24)
-                        .map(|k| normal_force(&d, m, a, Some(k as f64 * PI / 24.0), &[]).cna)
+                        .map(|k| normal_force(&d, m, a, Some(k as f64 * PI / 24.0)).cna)
                         .collect();
                     lo += v.iter().cloned().fold(f64::INFINITY, f64::min);
                     hi += v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -109,9 +113,21 @@ fn barrowman_matches_openrocket_2309() {
             }
         }
     }
+    (exact, bracketed)
+}
+
+#[test]
+fn barrowman_matches_openrocket_2309() {
+    let (exact, bracketed) = compare("validation/openrocket/or2309", Interference::Barrowman);
     assert!(exact >= 15, "only {exact} flights compared");
     assert!(
         bracketed >= 2,
         "only {bracketed} roll-dependent flights compared"
     );
+}
+
+#[test]
+fn naca1307_matches_openrocket_26() {
+    let (exact, _) = compare("validation/openrocket/examples", Interference::Naca1307);
+    assert!(exact >= 15, "only {exact} flights compared");
 }
