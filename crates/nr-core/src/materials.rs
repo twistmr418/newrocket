@@ -336,6 +336,10 @@ source = "s"
 pub struct Aliases {
     #[serde(default)]
     pub alias: Vec<Alias>,
+    /// Per-part assignments (part name, library id) that win over the rules,
+    /// set by the user for one run.
+    #[serde(skip)]
+    pub parts: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -367,6 +371,18 @@ impl Aliases {
     }
 }
 
+impl Aliases {
+    /// Library id for a part: a per-part assignment by name first, then the
+    /// rules on its material name.
+    pub fn resolve_part(&self, part_name: &str, material_name: Option<&str>) -> Option<&str> {
+        self.parts
+            .iter()
+            .find(|(p, _)| p.eq_ignore_ascii_case(part_name.trim()))
+            .map(|(_, id)| id.as_str())
+            .or_else(|| material_name.and_then(|n| self.resolve(n)))
+    }
+}
+
 fn contains_word(haystack: &str, needle: &str) -> bool {
     haystack.match_indices(needle).any(|(i, _)| {
         let before = haystack[..i].chars().next_back();
@@ -392,7 +408,10 @@ mod alias_tests {
                     material: "generic-paper".into(),
                 },
             ],
+            parts: vec![("Fins".into(), "g10-fr4".into())],
         };
+        assert_eq!(a.resolve_part("fins", Some("Plywood")), Some("g10-fr4"));
+        assert_eq!(a.resolve_part("Tube", Some("Paper")), Some("generic-paper"));
         assert_eq!(a.resolve("PLA - 100% infill"), Some("generic-pla"));
         assert_eq!(a.resolve("Plastic"), None);
         assert_eq!(a.resolve("Paper, kraft glassine"), Some("generic-paper"));

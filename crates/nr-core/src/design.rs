@@ -60,23 +60,22 @@ impl FinShape {
         }
     }
 
-    /// Axial position of the planform centroid from the root leading edge, m.
-    pub fn centroid_x(&self) -> f64 {
-        let poly = |pts: &[[f64; 2]]| -> f64 {
+    /// Planform centroid (x from the root leading edge, y outward from the
+    /// root), m.
+    pub fn centroid(&self) -> (f64, f64) {
+        let poly = |pts: &[[f64; 2]]| -> Option<(f64, f64)> {
             let n = pts.len();
-            let (mut a, mut cx) = (0.0, 0.0);
+            let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
             for i in 0..n {
                 let (p, q) = (pts[i], pts[(i + 1) % n]);
                 let cross = p[0] * q[1] - q[0] * p[1];
                 a += cross;
                 cx += (p[0] + q[0]) * cross;
+                cy += (p[1] + q[1]) * cross;
             }
-            if a.abs() > 1e-15 {
-                cx / (3.0 * a)
-            } else {
-                0.5 * self.root_chord()
-            }
+            (a.abs() > 1e-15).then(|| (cx / (3.0 * a), cy / (3.0 * a)))
         };
+        let fallback = (0.5 * self.root_chord(), 0.5 * self.height());
         match self {
             FinShape::Trapezoid {
                 root_chord,
@@ -88,10 +87,19 @@ impl FinShape {
                 [*sweep, *height],
                 [sweep + tip_chord, *height],
                 [*root_chord, 0.0],
-            ]),
-            FinShape::Elliptical { root_chord, .. } => 0.5 * root_chord,
-            FinShape::Freeform { points } => poly(points),
+            ])
+            .unwrap_or(fallback),
+            FinShape::Elliptical { root_chord, height } => (
+                0.5 * root_chord,
+                4.0 * height / (3.0 * std::f64::consts::PI),
+            ),
+            FinShape::Freeform { points } => poly(points).unwrap_or(fallback),
         }
+    }
+
+    /// Axial position of the planform centroid from the root leading edge, m.
+    pub fn centroid_x(&self) -> f64 {
+        self.centroid().0
     }
 
     /// Planform area of one fin, m².

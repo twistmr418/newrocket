@@ -1,0 +1,416 @@
+//! Structural checks along the flight: airframe compression and bending,
+//! shell buckling, fin root bending and fin flutter.
+
+use crate::constants::{GAMMA_AIR, R_AIR};
+use crate::design::{Design, Geometry};
+use crate::heating::HeatingResult;
+use crate::loads::LoadResult;
+use crate::materials::{Aliases, Library, Material};
+use crate::report::{Check, Status};
+use crate::safety;
+use crate::structures::{flutter_speed, FinPlanform, Tube};
+use serde::Serialize;
+
+#[derive(Debug, Clone)]
+pub struct StrengthOptions {
+    /// Factor of safety on stresses.
+    pub factor_of_safety: f64,
+    /// Required ratio of flutter speed to flight speed.
+    pub flutter_ratio: f64,
+    /// Poisson's ratio when the material has none recorded.
+    pub default_poisson: f64,
+}
+
+impl Default for StrengthOptions {
+    fn default() -> Self {
+        Self {
+            factor_of_safety: 1.5,
+            flutter_ratio: 1.5,
+            default_poisson: 0.3,
+        }
+    }
+}
+
+/// Worst load along the airframe at one station, for plots and the viewer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Envelope {
+    pub x: f64,
+    pub max_axial: f64,
+    pub max_moment: f64,
+}
+
+/// Structural results of one part.
+#[derive(Debug, Clone, Serialize)]
+pub struct PartStrength {
+    pub component: usize,
+    pub checks: Vec<Check>,
+    /// Peak stress, Pa, for tubes and fins.
+    pub peak_stress: Option<f64>,
+    /// Highest utilisation (applied · FS / allowable) over all checks.
+    pub utilisation: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StrengthResult {
+    pub envelope: Vec<Envelope>,
+    pub parts: Vec<PartStrength>,
+}
+
+const ROOM: f64 = 293.15;
+
+fn mpa(p: f64) -> String {
+    format!("{:.2} MPa", p / 1e6)
+}
+
+/// Temperature at which to take strength: the part's peak surface
+/// temperature, or room temperature when it was not heated.
+fn part_temperature(heating: Option<&HeatingResult>, component: usize) -> f64 {
+    heating
+        .and_then(|h| h.parts.iter().find(|p| p.component == component))
+        .and_then(|p| p.peak_surface())
+        .map_or(293.15, |p| p.0.max(293.15))
+}
+
+fn library_material<'a>(
+    design: &Design,
+    component: usize,
+    heating: Option<&HeatingResult>,
+    lib: &'a Library,
+    aliases: &Aliases,
+) -> Option<&'a Material> {
+    heating
+        .and_then(|h| h.parts.iter().find(|p| p.component == component))
+        .and_then(|p| p.material.as_ref())
+        .and_then(|m| m.library_id.as_deref())
+        .or_else(|| {
+            let c = &design.components[component];
+            aliases.resolve_part(&c.name, c.material.as_ref().map(|m| m.name.as_str()))
+        })
+        .and_then(|id| lib.get(id))
+}
+
+/// First of several properties the material has at temperature `t`.
+fn property(m: &Material, names: &[&str], t: f64) -> Result<(f64, String), String> {
+    let mut last = format!("no {} recorded for {}", names.join(" or "), m.name);
+    for n in names {
+        match m.property_at(n, t) {
+            Ok(v) => return Ok((v, n.replace('_', " "))),
+            Err(e) if m.properties.contains_key(*n) => {
+                // No data at the flight temperature: fall back to the
+                // room-temperature value and say so. The temperature check
+                // judges whether the part is too hot to keep its strength.
+                if let Ok(v) = m.property_at(n, ROOM) {
+                    return Ok((
+                        v,
+                        format!(
+                            "room-temperature {} (no data at {:.0} °C)",
+                            n.replace('_', " "),
+                            t - 273.15
+                        ),
+                    ));
+                }
+                last = e.to_string()
+            }
+            Err(_) => {}
+        }
+    }
+    Err(last)
+}
+
+fn verdict_check(
+    name: &str,
+    allow: f64,
+    applied: f64,
+    fs: f64,
+    detail: String,
+    time: f64,
+) -> Check {
+    let status: Status = safety::load_verdict(allow, applied, fs).into();
+    let ms = safety::margin_of_safety(allow, applied, fs);
+    Check {
+        name: name.into(),
+        status,
+        detail: format!("{detail}; margin of safety {ms:+.2} at FS {fs}"),
+        time: Some(time),
+    }
+}
+
+fn no_data(name: &str, detail: String, time: Option<f64>) -> Check {
+    Check {
+        name: name.into(),
+        status: Status::NoData,
+        detail,
+        time,
+    }
+}
+
+/// Run every structural check.
+pub fn analyse(
+    design: &Design,
+    loads: &LoadResult,
+    heating: Option<&HeatingResult>,
+    lib: &Library,
+    aliases: &Aliases,
+    opts: &StrengthOptions,
+) -> StrengthResult {
+    let fs = opts.factor_of_safety;
+    let envelope = loads
+        .stations
+        .iter()
+        .enumerate()
+        .map(|(k, &x)| Envelope {
+            x,
+            max_axial: loads.samples.iter().map(|s| s.axial[k]).fold(0.0, f64::max),
+            max_moment: loads
+                .samples
+                .iter()
+                .map(|s| s.moment[k].abs())
+                .fold(0.0, f64::max),
+        })
+        .collect();
+
+    let mut parts = Vec::new();
+    for (ci, c) in design.components.iter().enumerate() {
+        // Sections to check: (x, outer radius, wall).
+        let sections: Vec<(f64, f64, f64)> = match &c.geometry {
+            Geometry::Tube {
+                outer_radius,
+                thickness,
+            } if c.kind == "bodytube" => {
+                let (a, b) = (loads.station(c.x), loads.station(c.x + c.length));
+                (a..=b)
+                    .map(|k| (loads.stations[k], *outer_radius, *thickness))
+                    .collect()
+            }
+            Geometry::NoseCone {
+                aft_radius,
+                thickness,
+                ..
+            } => vec![(c.x + c.length, *aft_radius, *thickness)],
+            Geometry::Transition {
+                fore_radius,
+                aft_radius,
+                thickness,
+                ..
+            } => vec![
+                (c.x, *fore_radius, *thickness),
+                (c.x + c.length, *aft_radius, *thickness),
+            ],
+            _ => Vec::new(),
+        };
+        let is_fin = matches!(c.geometry, Geometry::FinSet { .. });
+        if sections.is_empty() && !is_fin {
+            continue;
+        }
+        let temp = part_temperature(heating, ci);
+        let mat = library_material(design, ci, heating, lib, aliases);
+        let mut checks = Vec::new();
+        let mut peak_stress = None;
+        let mut utilisation: Option<f64> = None;
+        let mut note_util = |u: f64| utilisation = Some(utilisation.map_or(u, |x: f64| x.max(u)));
+
+        if !sections.is_empty() {
+            // Worst combined compressive stress over stations and time.
+            let mut worst = (0.0, 0.0, 0.0, 0.0, 0.0); // stress, time, N, M, buckling-equivalent
+            let mut worst_tube = None;
+            for &(x, r, t) in &sections {
+                if r <= 0.0 || t <= 0.0 {
+                    continue;
+                }
+                let tube = Tube {
+                    outer_diameter: 2.0 * r,
+                    wall: t.min(r),
+                };
+                let k = loads.station(x);
+                for s in &loads.samples {
+                    let (n, m) = (s.axial[k].max(0.0), s.moment[k]);
+                    let sigma = tube.peak_compressive_stress(n, m);
+                    if sigma > worst.0 {
+                        worst = (sigma, s.time, n, m, 0.0);
+                        worst_tube = Some(tube);
+                    }
+                }
+            }
+            if let Some(tube) = worst_tube {
+                peak_stress = Some(worst.0);
+                let what = format!(
+                    "peak compressive stress {} (axial {:.0} N, bending {:.1} N·m) at {:.0} °C",
+                    mpa(worst.0),
+                    worst.2,
+                    worst.3.abs(),
+                    temp - 273.15
+                );
+                match mat {
+                    Some(m) => {
+                        match property(m, &["compressive_strength", "yield_strength"], temp) {
+                            Ok((allow, label)) => {
+                                note_util(worst.0 * fs / allow);
+                                checks.push(verdict_check(
+                                    "airframe stress",
+                                    allow,
+                                    worst.0,
+                                    fs,
+                                    format!("{what} vs {label} {}", mpa(allow)),
+                                    worst.1,
+                                ));
+                            }
+                            Err(e) => checks.push(no_data(
+                                "airframe stress",
+                                format!("{what}; {e}"),
+                                Some(worst.1),
+                            )),
+                        }
+                        match property(m, &["youngs_modulus", "flexural_modulus"], temp) {
+                            Ok((e_mod, label)) => {
+                                let nu = property(m, &["poisson_ratio"], temp)
+                                    .map_or(opts.default_poisson, |p| p.0);
+                                let cr = tube.buckling_stress(e_mod, nu);
+                                note_util(worst.0 * fs / cr);
+                                checks.push(verdict_check(
+                                    "shell buckling",
+                                    cr,
+                                    worst.0,
+                                    fs,
+                                    format!(
+                                        "{} vs buckling stress {} (SP-8007 knockdown, {label}, ν {nu})",
+                                        mpa(worst.0),
+                                        mpa(cr)
+                                    ),
+                                    worst.1,
+                                ));
+                            }
+                            Err(e) => checks.push(no_data("shell buckling", e, Some(worst.1))),
+                        }
+                    }
+                    None => checks.push(no_data(
+                        "airframe stress",
+                        format!("{what}; material has no strength data in the library"),
+                        Some(worst.1),
+                    )),
+                }
+            }
+        }
+
+        if let Geometry::FinSet {
+            shape, thickness, ..
+        } = &c.geometry
+        {
+            let (_, y_c) = shape.centroid();
+            let root = shape.root_chord();
+            // Root bending.
+            let worst = loads
+                .samples
+                .iter()
+                .filter_map(|s| {
+                    s.fins.iter().find(|f| f.component == ci).map(|f| {
+                        (
+                            6.0 * f.force_per_fin * y_c / (root * thickness * thickness),
+                            s.time,
+                            f.force_per_fin,
+                        )
+                    })
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((sigma, time, force)) = worst.filter(|_| root > 0.0 && *thickness > 0.0) {
+                peak_stress = Some(sigma);
+                let what = format!(
+                    "fin root bending stress {} ({force:.1} N per fin)",
+                    mpa(sigma)
+                );
+                match mat.map(|m| {
+                    property(
+                        m,
+                        &["flexural_strength", "tensile_strength", "yield_strength"],
+                        temp,
+                    )
+                }) {
+                    Some(Ok((allow, label))) => {
+                        note_util(sigma * fs / allow);
+                        checks.push(verdict_check(
+                            "fin root bending",
+                            allow,
+                            sigma,
+                            fs,
+                            format!("{what} vs {label} {}", mpa(allow)),
+                            time,
+                        ));
+                    }
+                    Some(Err(e)) => checks.push(no_data(
+                        "fin root bending",
+                        format!("{what}; {e}"),
+                        Some(time),
+                    )),
+                    None => checks.push(no_data(
+                        "fin root bending",
+                        format!("{what}; material has no strength data in the library"),
+                        Some(time),
+                    )),
+                }
+            }
+            // Flutter.
+            let g = mat
+                .and_then(|m| m.property_at("shear_modulus", temp).ok())
+                .map(|g| (g, "library"))
+                .or_else(|| {
+                    c.material
+                        .as_ref()
+                        .map(|m| m.shear_modulus)
+                        .filter(|g| *g > 0.0)
+                        .map(|g| (g, "design file"))
+                });
+            let planform = FinPlanform {
+                root_chord: root,
+                tip_chord: shape.equivalent_tip_chord(),
+                semi_span: shape.height(),
+                thickness: *thickness,
+            };
+            let attached: Vec<_> = loads
+                .samples
+                .iter()
+                .filter(|s| s.fins.iter().any(|f| f.component == ci) && s.velocity > 1.0)
+                .collect();
+            match g {
+                Some((g, source)) if root > 0.0 && *thickness > 0.0 && planform.semi_span > 0.0 => {
+                    let worst = attached
+                        .iter()
+                        .map(|s| {
+                            let a = (GAMMA_AIR * R_AIR * s.air_temperature).sqrt();
+                            let vf = flutter_speed(&planform, g, s.pressure, a);
+                            (vf / s.velocity, vf, s.velocity, s.time)
+                        })
+                        .min_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some((_, vf, v, time)) = worst {
+                        note_util(v * opts.flutter_ratio / vf);
+                        let status: Status =
+                            safety::flutter_verdict(vf, v, opts.flutter_ratio).into();
+                        checks.push(Check {
+                            name: "fin flutter".into(),
+                            status,
+                            detail: format!(
+                                "flutter speed {vf:.0} m/s vs flight speed {v:.0} m/s (ratio {:.2}, needs {}); shear modulus {:.2} GPa from {source}; formula scatter 10–20 %",
+                                vf / v,
+                                opts.flutter_ratio,
+                                g / 1e9
+                            ),
+                            time: Some(time),
+                        });
+                    }
+                }
+                _ => checks.push(no_data(
+                    "fin flutter",
+                    "no shear modulus for the fin material".into(),
+                    None,
+                )),
+            }
+        }
+        if !checks.is_empty() {
+            parts.push(PartStrength {
+                component: ci,
+                checks,
+                peak_stress,
+                utilisation,
+            });
+        }
+    }
+    StrengthResult { envelope, parts }
+}

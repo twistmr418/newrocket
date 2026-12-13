@@ -42,3 +42,43 @@ note = "55,000 psi at 10 % deformation, ASTM D695."
 value = 413.15
 source = "curbell"
 note = "284 °F maximum continuous service temperature in air."
+
+[sources.wikipedia-fr4]
+title = "Wikipedia, FR-4 (property table citing NEMA LI 1 grade values)"
+url = "https://en.wikipedia.org/wiki/FR-4"
+accessed = "2026-12-13"
+
+[sources.nist-g10cr]
+title = "NIST Cryogenic Technologies Group, Material Properties: G-10 CR (Fiberglass Epoxy), curve fits"
+url = "https://trc.nist.gov/cryogenics/materials/G-10%20CR%20Fiberglass%20Epoxy/G10CRFiberglassEpoxy_rev.htm"
+accessed = "2026-12-13"
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.29
+source = "wikipedia-fr4"
+note = "Through-plane, the direction heat crosses a fin or tube wall. Lower of the two values listed (0.29 and 0.343), which gives a hotter, conservative surface."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 995.0
+valid_range = [4.0, 300.0]
+source = "nist-g10cr"
+note = "NIST curve fit evaluated at 300 K (fit range 4–300 K, 2 % fit error). G-10 CR is the cryogenic grade of the same glass/epoxy laminate."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 2.1e+10
+source = "wikipedia-fr4"
+note = "Crosswise 3.0e6 psi (21 GPa), the lower of the two in-plane directions (lengthwise 24 GPa)."
+
+[properties.poisson_ratio]
+unit = "1"
+value = 0.118
+source = "wikipedia-fr4"
+note = "Crosswise value (lengthwise 0.136)."
+
+[limits.glass_transition]
+value = 393.15
+source = "wikipedia-fr4"
+note = "\"Can vary, but is over 120 °C\": 120 °C used as a lower bound. Check the supplier's sheet for your grade."

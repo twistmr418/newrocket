@@ -5,6 +5,7 @@ use crate::design::{Design, Geometry};
 use crate::heating::HeatingResult;
 use crate::materials::{Aliases, Library, Material};
 use crate::safety::{self, Verdict};
+use crate::strength::StrengthResult;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -62,6 +63,10 @@ pub struct PartReport {
     pub peak_surface_temperature: Option<f64>,
     pub peak_surface_time: Option<f64>,
     pub peak_inner_temperature: Option<f64>,
+    /// Peak structural stress, Pa.
+    pub peak_stress: Option<f64>,
+    /// Highest structural utilisation (applied · FS / allowable); above 1 fails the margin.
+    pub utilisation: Option<f64>,
     pub checks: Vec<Check>,
     pub status: Status,
 }
@@ -163,6 +168,7 @@ fn temperature_check(what: &str, m: &Material, peak: f64, time: f64, tg_margin: 
 }
 
 /// Build the report from heating results.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     design: &Design,
     sim: usize,
@@ -170,7 +176,9 @@ pub fn build(
     lib: &Library,
     aliases: &Aliases,
     opts: &ReportOptions,
+    strength: Option<&StrengthResult>,
     assumptions: Vec<String>,
+    mut warnings: Vec<String>,
 ) -> Report {
     let mut parts = Vec::new();
     for ph in &heating.parts {
@@ -257,9 +265,16 @@ pub fn build(
                 }
             }
         }
+        let ps = strength.and_then(|st| st.parts.iter().find(|p| p.component == ph.component));
+        if let Some(ps) = ps {
+            checks.extend(ps.checks.iter().cloned());
+        }
+        // A part's verdict is its worst completed check; it shows NO DATA only
+        // when no check could be made.
         let status = checks
             .iter()
             .map(|c| c.status)
+            .filter(|s| *s != Status::NoData)
             .max()
             .unwrap_or(Status::NoData);
         let inner = ph.peak_inner();
@@ -275,6 +290,8 @@ pub fn build(
             peak_surface_temperature: peak.map(|p| p.0),
             peak_surface_time: peak.map(|p| p.1),
             peak_inner_temperature: inner.map(|p| p.0),
+            peak_stress: ps.and_then(|p| p.peak_stress),
+            utilisation: ps.and_then(|p| p.utilisation),
             checks,
             status,
         });
@@ -290,7 +307,10 @@ pub fn build(
         simulation: design.simulations[sim].name.clone(),
         max_mach: heating.max_mach,
         assumptions,
-        warnings: heating.warnings.clone(),
+        warnings: {
+            warnings.extend(heating.warnings.iter().cloned());
+            warnings
+        },
         parts,
         status,
     }

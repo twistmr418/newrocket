@@ -128,8 +128,13 @@ pub fn wall_material(
 ) -> Result<WallMaterial, String> {
     let m = c.material.as_ref().ok_or("no material in design")?;
     let id = aliases
-        .resolve(&m.name)
-        .ok_or_else(|| format!("material '{}' not in library; add an alias", m.name))?;
+        .resolve_part(&c.name, Some(&m.name))
+        .ok_or_else(|| {
+            format!(
+                "material '{}' not in library; add an alias or assign one with --assign",
+                m.name
+            )
+        })?;
     let entry = lib
         .get(id)
         .ok_or_else(|| format!("alias points to missing library entry '{id}'"))?;

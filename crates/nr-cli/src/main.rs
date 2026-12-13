@@ -3,21 +3,24 @@
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
 //! nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID]
-//!          [--transition-re RE] [--tip-radius M] [--json OUT]
-//!                             heat every part along a stored flight and
-//!                             report per-part verdicts
+//!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
+//!          [--assign "PART=ID"]... [--json OUT]
+//!                             heat and load every part along a stored flight
+//!                             and report per-part verdicts
 //! ```
 
 use nr_core::design::{Design, Geometry};
 use nr_core::heating::{self, HeatingOptions};
+use nr_core::loads::{self, LoadOptions};
 use nr_core::materials::{Aliases, Library};
 use nr_core::report::{self, ReportOptions};
+use nr_core::strength::{self, StrengthOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--json OUT]");
+    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--assign PART=ID]... [--json OUT]");
     ExitCode::from(2)
 }
 
@@ -29,6 +32,9 @@ struct CheckArgs {
     resin: Option<String>,
     transition_re: Option<f64>,
     tip_radius: Option<f64>,
+    gust: f64,
+    fs: f64,
+    assign: Vec<(String, String)>,
     json: Option<PathBuf>,
 }
 
@@ -46,6 +52,9 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         resin: None,
         transition_re: None,
         tip_radius: None,
+        gust: LoadOptions::default().gust_speed,
+        fs: StrengthOptions::default().factor_of_safety,
+        assign: Vec::new(),
         json: None,
     };
     while let Some(flag) = it.next() {
@@ -65,6 +74,16 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--tip-radius" => {
                 a.tip_radius = Some(val()?.parse().map_err(|_| "--tip-radius takes metres")?)
             }
+            "--assign" => {
+                let v = val()?;
+                let (part, id) = v
+                    .rsplit_once('=')
+                    .ok_or("--assign takes \"PART NAME=library-id\"")?;
+                a.assign
+                    .push((part.trim().to_string(), id.trim().to_string()));
+            }
+            "--gust" => a.gust = val()?.parse().map_err(|_| "--gust takes m/s")?,
+            "--fs" => a.fs = val()?.parse().map_err(|_| "--fs takes a number")?,
             "--json" => a.json = Some(PathBuf::from(val()?)),
             other => return Err(format!("unknown option {other}")),
         }
@@ -75,7 +94,20 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
 fn check(a: CheckArgs) -> Result<report::Status, String> {
     let design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
     let lib = Library::load_dir(&a.materials.join("library")).map_err(|e| e.to_string())?;
-    let aliases = Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
+    let mut aliases =
+        Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
+    for (part, id) in &a.assign {
+        lib.get(id)
+            .ok_or(format!("'{id}' is not in the materials library"))?;
+        if !design
+            .components
+            .iter()
+            .any(|c| c.name.eq_ignore_ascii_case(part))
+        {
+            return Err(format!("--assign: no part named '{part}'"));
+        }
+        aliases.parts.push((part.clone(), id.clone()));
+    }
     for id in a.adhesive.iter().chain(a.resin.iter()) {
         lib.get(id)
             .ok_or(format!("'{id}' is not in the materials library"))?;
@@ -131,10 +163,59 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         resin: a.resin.clone(),
         ..Default::default()
     };
-    let rep = report::build(&design, sim, &heating, &lib, &aliases, &ropts, assumptions);
+    let lopts = LoadOptions {
+        gust_speed: a.gust,
+        ..Default::default()
+    };
+    let sopts = StrengthOptions {
+        factor_of_safety: a.fs,
+        ..Default::default()
+    };
+    let mut assumptions = assumptions;
+    let mut warnings = Vec::new();
+    let (load_result, strength_result) = match loads::analyse(&design, sim, &lopts) {
+        Ok(l) => {
+            let st = strength::analyse(&design, &l, Some(&heating), &lib, &aliases, &sopts);
+            warnings.extend(l.warnings.iter().cloned());
+            (Some(l), Some(st))
+        }
+        Err(e) => {
+            warnings.push(format!("structural checks skipped: {e}"));
+            (None, None)
+        }
+    };
+    assumptions.extend([
+        format!(
+            "loads from lift-off to apogee; angle of attack at least a {:.0} m/s crosswind gust, capped at {:.0}°",
+            lopts.gust_speed,
+            lopts.max_aoa.to_degrees()
+        ),
+        "all drag applied at the nose; nose carries C_Nα = 2, fin sets the rest of OpenRocket's C_Nα; body lift ignored".to_string(),
+        format!(
+            "factor of safety {} on stresses, flutter speed at least {}× flight speed",
+            sopts.factor_of_safety, sopts.flutter_ratio
+        ),
+        "deployment, landing and launch-rail loads are not yet checked".to_string(),
+    ]);
+    let rep = report::build(
+        &design,
+        sim,
+        &heating,
+        &lib,
+        &aliases,
+        &ropts,
+        strength_result.as_ref(),
+        assumptions,
+        warnings,
+    );
     print_report(&rep);
     if let Some(path) = &a.json {
-        let json = serde_json::json!({ "report": rep, "heating": heating });
+        let json = serde_json::json!({
+            "report": rep,
+            "heating": heating,
+            "load_envelope": strength_result.as_ref().map(|s| &s.envelope),
+            "loads_at_max_q": load_result.as_ref().and_then(|l| l.samples.iter().max_by(|a, b| a.q.total_cmp(&b.q))),
+        });
         std::fs::write(
             path,
             serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?,
@@ -151,8 +232,8 @@ fn print_report(r: &report::Report) {
         r.design, r.simulation, r.max_mach
     );
     println!(
-        "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10}",
-        "verdict", "part", "material", "peak skin", "at s", "inner"
+        "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10} {:>10} {:>6}",
+        "verdict", "part", "material", "peak skin", "at s", "inner", "stress", "util"
     );
     for p in &r.parts {
         let name: String = p.name.chars().take(26).collect();
@@ -169,7 +250,7 @@ fn print_report(r: &report::Report) {
                 .unwrap_or_else(|| "-".into())
         };
         println!(
-            "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10}",
+            "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10} {:>10} {:>6}",
             p.status.label(),
             name,
             mat,
@@ -177,7 +258,13 @@ fn print_report(r: &report::Report) {
             p.peak_surface_time
                 .map(|v| format!("{v:.1}"))
                 .unwrap_or_else(|| "-".into()),
-            t(p.peak_inner_temperature)
+            t(p.peak_inner_temperature),
+            p.peak_stress
+                .map(|v| format!("{:.2} MPa", v / 1e6))
+                .unwrap_or_else(|| "-".into()),
+            p.utilisation
+                .map(|v| format!("{:.0}%", 100.0 * v))
+                .unwrap_or_else(|| "-".into())
         );
         for c in &p.checks {
             if c.status != report::Status::Pass {
