@@ -90,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
-    let mut design = nr_core::ork::read_file(Path::new(file)).map_err(|e| e.to_string())?;
+    let mut design = nr_core::designfile::read_path(Path::new(file))?;
     for n in nr_core::motordb::fill_missing(&mut design, &motors) {
         eprintln!("note: {n}");
     }

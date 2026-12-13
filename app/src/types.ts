@@ -91,6 +91,7 @@ export interface Workspace {
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;
+  editable: boolean;
 }
 
 export interface MaterialInfo {

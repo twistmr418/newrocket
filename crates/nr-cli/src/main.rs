@@ -11,6 +11,9 @@
 //! nr log <design.ork> <altimeter.csv> [--sim N] [--motors PATH]...
 //!                             compare a flight log with the simulation and fit
 //!                             drag and parachute factors (nr check --log uses them)
+//! nr convert <design.ork> <design.nr.toml>
+//!                             write the design as newrocket's own text file
+//!                             (diff-friendly; every command reads either)
 //! nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=DIST:SPREAD]... [--csv OUT]
 //!                             Monte Carlo flights: spread of apogee, speed and
 //!                             landing points under wind, launcher and model
@@ -37,6 +40,7 @@ fn usage() -> ExitCode {
     eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
+    eprintln!("       nr convert <design.ork> <design.nr.toml>");
     ExitCode::from(2)
 }
 
@@ -141,7 +145,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
 }
 
 fn check(mut a: CheckArgs) -> Result<report::Status, String> {
-    let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let mut design = nr_core::designfile::read_path(Path::new(&a.file))?;
     let motor_notes = if a.flight.is_none() {
         nr_core::motordb::fill_missing(&mut design, &a.motors)
     } else {
@@ -462,10 +466,32 @@ fn print_design(d: &Design) {
     }
 }
 
+/// Write a design (a `.ork` or a design file) as a newrocket design file.
+fn convert(from: &Path, to: &Path) -> Result<(), String> {
+    if !nr_core::designfile::is_design_file(to) {
+        return Err(format!(
+            "{}: write to a .nr.toml file; newrocket can't write .ork files from scratch yet",
+            to.display()
+        ));
+    }
+    let mut d = nr_core::designfile::read_path(from)?;
+    for s in &mut d.simulations {
+        s.branches.clear();
+    }
+    let text = nr_core::designfile::to_toml(&d)?;
+    std::fs::write(to, text).map_err(|e| format!("{}: {e}", to.display()))?;
+    eprintln!(
+        "wrote {} ({} parts; flight data is not stored, nr check flies it)",
+        to.display(),
+        d.components.len()
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, file] if cmd == "inspect" => match nr_core::ork::read_file(Path::new(file)) {
+        [cmd, file] if cmd == "inspect" => match nr_core::designfile::read_path(Path::new(file)) {
             Ok(d) => {
                 print_design(&d);
                 ExitCode::SUCCESS
@@ -484,6 +510,13 @@ fn main() -> ExitCode {
             }
         },
         [cmd, rest @ ..] if cmd == "log" => match log::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        [cmd, from, to] if cmd == "convert" => match convert(Path::new(from), Path::new(to)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");

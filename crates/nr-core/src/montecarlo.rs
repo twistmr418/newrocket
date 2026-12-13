@@ -10,7 +10,8 @@ use crate::sim::{simulate_all, SimOptions, Variation};
 
 /// How a parameter is spread. `spread` is the standard deviation for
 /// `Normal` and `LogNormal` (of the log), the half-width for `Uniform`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Distribution {
     Normal,
     Uniform,
@@ -20,7 +21,8 @@ pub enum Distribution {
 
 /// What is varied. Units: m/s for wind speed, rad for angles, m for the
 /// CG shift, s for delays, and fractions for multipliers (0.05 = 5 %).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Parameter {
     WindSpeed,
     WindDirection,
@@ -114,7 +116,7 @@ impl Distribution {
 }
 
 /// Number of runs, seed and the spread of each varied parameter.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     pub runs: usize,
     pub seed: u64,
