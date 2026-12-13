@@ -171,6 +171,22 @@ async function addMotors() {
 }
 $("addMotors").addEventListener("click", addMotors);
 
+/** A flight exported as CSV becomes one more flight to check along. */
+async function importFlightCsv() {
+  if (!state.ws) return;
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Flight data (CSV)", extensions: ["csv", "txt"] }] });
+  if (typeof path !== "string") return;
+  const ws = await call<Workspace>("import_flight_csv", { path });
+  if (!ws) return;
+  setWorkspace(ws, false);
+  const added = ws.simulations[ws.simulations.length - 1];
+  const sel = $<HTMLSelectElement>("sim");
+  sel.value = String(added.index);
+  sel.dispatchEvent(new Event("change"));
+  if (state.check) state.stale = true;
+  toast(`${added.name} added. Run the check to follow this flight.`);
+}
+
 async function openDialog() {
   const path = await open({
     multiple: false,
@@ -274,6 +290,7 @@ function renderFlights(ws: Workspace, fresh: boolean) {
     const facts = [s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null, s.apogee != null ? `${Math.round(s.apogee)} m` : null].filter(Boolean);
     sel.append(new Option(`${s.name}${facts.length ? `, ${facts.join(", ")}` : ""}`, String(s.index)));
   }
+  sel.append(new Option("Import a flight CSV…", "import"));
   sel.disabled = false;
   if (!fresh) sel.value = keep;
 }
@@ -828,7 +845,15 @@ function setCam(cam: "range" | "chase") {
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
   b.addEventListener("click", () => setCam(b.dataset.cam as "range" | "chase"));
 }
-$("sim").addEventListener("change", () => {
+let lastSim = "";
+$("sim").addEventListener("change", async () => {
+  const sel = $<HTMLSelectElement>("sim");
+  if (sel.value === "import") {
+    sel.value = lastSim;
+    await importFlightCsv();
+    return;
+  }
+  lastSim = sel.value;
   state.flight = null;
   if (state.mode === "flight") {
     applyMode("model");
