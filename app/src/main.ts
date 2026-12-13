@@ -15,7 +15,7 @@ import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
-import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, PartInfo, SceneData, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -407,6 +407,9 @@ function renderInspector() {
     return;
   }
   $("inspector").innerHTML = part ? partPanel(part) : designPanel(ws);
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#inspector .part-jump")) {
+    b.addEventListener("click", () => select(Number(b.dataset.index), true));
+  }
   if (part) wirePartPanel(part);
   else
     document.getElementById("addSection")?.addEventListener("change", (e) => {
@@ -480,6 +483,31 @@ async function loadLog() {
   toast(`Flight log read: ${log.time.length} samples.`);
 }
 
+/** The one check that decided a part's verdict, in a short phrase. */
+function reason(p: ScenePart, status: Status): string {
+  const k = p.checks.find((c) => c.status === status) ?? p.checks[0];
+  if (!k) return "";
+  // Details read "<what> — <numbers>; <why>": keep the check's name and
+  // the first clause after the dash.
+  const after = k.detail.includes(" — ") ? k.detail.split(" — ").slice(1).join(" — ") : k.detail;
+  let why = status === "no_data" ? (after.split("; ").slice(-1)[0] ?? after) : after.split("; ")[0];
+  if (why.length > 110) why = why.slice(0, 107).replace(/\s+\S*$/, "") + "…";
+  return `${k.name}: ${why}`;
+}
+
+/** One sentence on the whole rocket, before the lists. */
+function verdictHeadline(parts: ScenePart[]): string {
+  const n = (s: Status) => parts.filter((p) => p.status === s).length;
+  const [f, m, d] = [n("fail"), n("marginal"), n("no_data")];
+  const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  let text: string;
+  if (f) text = `${plural(f, "part")} would fail on this flight. Fix ${f === 1 ? "it" : "them"} before flying.`;
+  else if (m) text = `Nothing fails, but ${plural(m, "part")} ${m === 1 ? "is" : "are"} close to ${m === 1 ? "its" : "their"} limit.`;
+  else if (d) text = `Nothing fails. ${plural(d, "part")} could not be checked fully; give ${d === 1 ? "its" : "their"} material${d === 1 ? "" : "s"} to complete the check.`;
+  else text = "Every part passes on this flight, with the factor of safety.";
+  return `<p class="verdict-line">${text}</p>`;
+}
+
 function designPanel(ws: Workspace): string {
   const s = ws.stability;
   const words = s.margin_calibers < 1 ? "Under one caliber: likely unstable." : s.margin_calibers > 4 ? "Very stable; may turn into the wind." : "Stable.";
@@ -506,12 +534,18 @@ function designPanel(ws: Workspace): string {
     const counts: Record<string, number> = {};
     for (const p of c.scene.parts) counts[p.status] = (counts[p.status] ?? 0) + 1;
     out += `<h3>Check along ${esc(c.scene.simulation)}</h3>
-      <ul class="checks">${(["fail", "marginal", "no_data", "pass"] as const)
+      ${verdictHeadline(c.scene.parts)}
+      <ul class="checks verdicts">${(["fail", "marginal", "no_data", "pass"] as const)
         .filter((k) => counts[k])
-        .map((k) => `<li style="--c:${STATUS[k]}"><div class="h"><span>${counts[k]} ${counts[k] === 1 ? "part" : "parts"}</span><em>${STATUS_LABEL[k]}</em></div></li>`)
+        .map((k) => {
+          const parts = c.scene.parts.filter((p) => p.status === k);
+          // Problems open by default; the passing list stays folded.
+          return `<li style="--c:${STATUS[k]}"><details${k === "pass" ? "" : " open"}><summary class="h"><span>${counts[k]} ${counts[k] === 1 ? "part" : "parts"}</span><em>${STATUS_LABEL[k]}</em></summary>
+            <ol>${parts.map((p) => `<li><button class="link part-jump" data-index="${p.component}">${esc(p.name)}</button><span>${esc(reason(p, k))}</span></li>`).join("")}</ol></details></li>`;
+        })
         .join("")}</ul>
       ${state.stale ? `<p class="note">You changed the design after this check. Run it again to update the results.</p>` : ""}
-      <p class="sub small">Pick a part to see its checks.</p>
+      <p class="sub small">Pick a part here or on the rocket to see all its checks.</p>
       <details class="assume"><summary>Assumptions (${c.scene.assumptions.length})</summary><ul>${c.scene.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></details>`;
   } else {
     out += `<p class="note">Run the check to see every part's heating, stress and flutter margin.</p>`;
