@@ -278,6 +278,18 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .form-error { color: var(--danger-ink); background: var(--danger-soft); padding: 8px 12px; border-radius: var(--r-sm); max-width: 900px; }
 .switch small code { word-break: break-all; font-size: 11px; }
 
+/* Verdict report: a sentence, then each verdict's parts with the reason. */
+.verdict-line { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.verdicts details > summary { list-style: none; cursor: pointer; }
+.verdicts details > summary::-webkit-details-marker { display: none; }
+.verdicts details > summary span::before { content: "▸"; display: inline-block; width: 1em; color: var(--muted); transition: transform 0.15s; }
+.verdicts details[open] > summary span::before { transform: rotate(90deg); }
+.verdicts ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.verdicts ol li { display: grid; gap: 1px; padding: 0; background: none; border: 0; }
+.verdicts ol li .part-jump { justify-self: start; font-weight: 600; font-size: 13px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--c); text-underline-offset: 3px; }
+.verdicts ol li span { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .verdicts details > summary span::before { transition: none; } }
+
 /* Part guide: what a part is, beside the parts panel. */
 .part-guide { position: fixed; z-index: 9; width: 300px; padding: 14px 16px; border-radius: var(--r-md, 10px);
   background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop);
