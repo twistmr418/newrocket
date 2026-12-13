@@ -30,7 +30,8 @@ Durations assume about two developers working half-time.
 - [x] Load cases: axial compression and bending moment along the airframe from lift-off to apogee, with design gust and inertial relief
 - [x] Airframe stress, shell buckling, fin root bending, fin flutter
 - [x] Per-part safety report (text and JSON) and a self-contained 3D heat and margin viewer (`nr check --html`)
-- [ ] Strength and stiffness data for paper tubes, plywood, balsa and fibreglass tubes (most hobby parts show NO DATA for stresses today)
+- [x] Strength and stiffness data for paper tubes, plywood, balsa and fibreglass tubes (conservative lower bounds, sourced)
+- [ ] Strength data for polystyrene and other plastic nose cones, phenolic tubes and cardboard fins
 - [ ] Strength curves at temperature (today strength is only known near room temperature, so hot parts show NO DATA for stress)
 - [ ] Shock-layer edge conditions for surface heating above Mach 1
 - [ ] Deployment, landing and launch-rail loads

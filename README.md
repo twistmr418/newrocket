@@ -12,8 +12,9 @@ licensed GPLv3 so OpenRocket's proven code can be reused, and it will import
 **Status: Phase 1 working end to end.** Give it an OpenRocket design with a
 stored flight and it heats every part along that flight, works out the loads,
 checks stress, buckling, fin bending and flutter, and gives each part a
-verdict, with a 3D viewer. Material data is still thin, so many hobby
-materials show NO DATA for stresses. See the [roadmap](docs/roadmap.md).
+verdict, with a 3D viewer. Paper, plywood, balsa and fibreglass have
+conservative strength data; plastic nose cones, phenolic tubes and
+cardboard fins still show NO DATA for stresses. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
