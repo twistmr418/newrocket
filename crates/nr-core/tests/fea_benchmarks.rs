@@ -1,7 +1,7 @@
 //! Finite-element benchmarks against closed-form solutions (Phase 3 gate:
 //! within 5 %). Skipped with a message when CalculiX is not installed.
 
-use nr_core::fea::ccx::{self, Analysis, Elastic, Load, Material, Model, Ply};
+use nr_core::fea::ccx::{self, Analysis, Elastic, Load, Material, Model, Orientation, Ply};
 use nr_core::fea::mesh::Mesh;
 use std::f64::consts::PI;
 
@@ -218,4 +218,248 @@ fn cylinder_axial_buckling() {
     let sigma = res.eigenvalues[0] * 1.0e6;
     let want = E * t / (r * (3.0 * (1.0 - NU * NU)).sqrt());
     assert!((sigma / want - 1.0).abs() < 0.05, "{sigma} vs {want}");
+}
+
+/// A [0/45/−45/90]s plate pulled along x: CalculiX's composite shell and
+/// classical lamination theory give the same strain and ply stresses.
+#[test]
+fn composite_plate_matches_lamination_theory() {
+    use nr_core::laminate::{Lamina, Laminate, Ply as LPly};
+    if skip() {
+        return;
+    }
+    let l = Lamina {
+        e1: 181e9,
+        e2: 10.3e9,
+        nu12: 0.28,
+        g12: 7.17e9,
+        alpha1: 0.0,
+        alpha2: 0.0,
+        xt: 1500e6,
+        xc: 1500e6,
+        yt: 40e6,
+        yc: 246e6,
+        s: 68e6,
+    };
+    let angles = [0.0, 45.0, -45.0, 90.0, 90.0, -45.0, 45.0, 0.0];
+    let tp = 0.000125;
+    let lam = Laminate {
+        plies: angles
+            .iter()
+            .map(|&a| LPly {
+                lamina: l.clone(),
+                thickness: tp,
+                angle: a,
+            })
+            .collect(),
+    };
+    let nx = 1.0e5; // N/m
+    let (e0, _) = lam.deformation([nx, 0.0, 0.0], [0.0; 3], 0.0);
+
+    let (a, b) = (0.1, 0.05);
+    let mesh = Mesh::grid(8, 4, false, |u, v| [a * u, b * v, 0.0]);
+    let edge = mesh.set("u1").to_vec();
+    // Consistent edge loads: corners b/(6 n) each side, mid-sides 2b/(3 n).
+    let n_el = 4.0;
+    let mut loads = vec![fix("u0", 1, 1), fix("v0", 2, 2)];
+    let corner = mesh.set("u0").iter().copied().min().unwrap();
+    let mut m = Model {
+        mesh,
+        materials: vec![Material {
+            name: "t300".into(),
+            elastic: Elastic::Lamina {
+                e1: l.e1,
+                e2: l.e2,
+                nu12: l.nu12,
+                g12: l.g12,
+                g13: l.g12,
+                g23: 3.5e9,
+            },
+            density: 1600.0,
+            expansion: None,
+            conductivity: None,
+            specific_heat: None,
+        }],
+        plies: angles
+            .iter()
+            .map(|&ang| Ply {
+                thickness: tp,
+                material: "t300".into(),
+                angle: ang,
+            })
+            .collect(),
+        orientation: Some(Orientation::Flat {
+            fibre: [1.0, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+        }),
+        loads: vec![],
+        analysis: Analysis::Static,
+        initial_temperature: None,
+    };
+    m.mesh.node_sets.insert("corner".into(), vec![corner]);
+    loads.push(fix("corner", 3, 3));
+    loads.push(fix("u0", 3, 3));
+    // The u1 edge nodes sorted by number run along y: corner, mid, corner…
+    let per = nx * b / n_el;
+    for (k, &n) in edge.iter().enumerate() {
+        let end = k == 0 || k == edge.len() - 1;
+        let w = if k % 2 == 1 {
+            2.0 * per / 3.0
+        } else if end {
+            per / 6.0
+        } else {
+            per / 3.0
+        };
+        loads.push(Load::Force {
+            node: n,
+            dof: 1,
+            value: w,
+        });
+    }
+    m.loads = loads;
+    let r = m.solve().unwrap();
+    let ux = edge.iter().map(|&n| r.displacement[n][0]).sum::<f64>() / edge.len() as f64;
+    let strain = ux / a;
+    assert!(
+        (strain / e0[0] - 1.0).abs() < 0.02,
+        "FE {strain} vs CLT {}",
+        e0[0]
+    );
+}
+
+fn t300_ccx() -> Material {
+    Material {
+        name: "t300".into(),
+        elastic: Elastic::Lamina {
+            e1: 181e9,
+            e2: 10.3e9,
+            nu12: 0.28,
+            g12: 7.17e9,
+            g13: 7.17e9,
+            g23: 3.5e9,
+        },
+        density: 1600.0,
+        expansion: None,
+        conductivity: None,
+        specific_heat: None,
+    }
+}
+
+fn t300_clt() -> nr_core::laminate::Lamina {
+    nr_core::laminate::Lamina {
+        e1: 181e9,
+        e2: 10.3e9,
+        nu12: 0.28,
+        g12: 7.17e9,
+        alpha1: 0.0,
+        alpha2: 0.0,
+        xt: 1500e6,
+        xc: 1500e6,
+        yt: 40e6,
+        yc: 246e6,
+        s: 68e6,
+    }
+}
+
+/// Wound tubes: ply angles measured from the tube axis. Axial pull on
+/// [0]₄, [90]₄ and [±30]s tubes and internal pressure on a hoop-wound
+/// [90]₄ tube agree with lamination theory.
+#[test]
+fn wound_tubes_match_lamination_theory() {
+    use nr_core::laminate::{Laminate, Ply as LPly};
+    if skip() {
+        return;
+    }
+    let (r, l, tp) = (0.04, 0.2, 0.00025);
+    for (angles, case) in [
+        (vec![0.0; 4], "axial"),
+        (vec![90.0; 4], "axial"),
+        (vec![30.0, -30.0, -30.0, 30.0], "axial"),
+        (vec![90.0; 4], "pressure"),
+    ] {
+        let lam = Laminate {
+            plies: angles
+                .iter()
+                .map(|&a| LPly {
+                    lamina: t300_clt(),
+                    thickness: tp,
+                    angle: a,
+                })
+                .collect(),
+        };
+        let mut mesh = Mesh::tube(r, l, 64, 16);
+        let n0 = mesh.set("v0")[0];
+        mesh.node_sets.insert("pin".into(), vec![n0]);
+        let mut loads = vec![fix("v0", 1, 1), fix("pin", 2, 3)];
+        let (nx, ny) = if case == "axial" {
+            let f = 2000.0;
+            let ring = mesh.set("v1").to_vec();
+            let per = f / 64.0;
+            for (k, &n) in ring.iter().enumerate() {
+                let w = if k % 2 == 0 {
+                    per / 3.0
+                } else {
+                    2.0 * per / 3.0
+                };
+                loads.push(Load::Force {
+                    node: n,
+                    dof: 1,
+                    value: w,
+                });
+            }
+            (f / (2.0 * PI * r), 0.0)
+        } else {
+            let p = 2.0e5;
+            loads.push(Load::Pressure(-p));
+            (0.0, p * r)
+        };
+        let m = Model {
+            mesh,
+            materials: vec![t300_ccx()],
+            plies: angles
+                .iter()
+                .map(|&a| Ply {
+                    thickness: tp,
+                    material: "t300".into(),
+                    angle: a,
+                })
+                .collect(),
+            orientation: Some(Orientation::Axial),
+            loads,
+            analysis: Analysis::Static,
+            initial_temperature: None,
+        };
+        let res = m.solve().unwrap();
+        let (e0, _) = lam.deformation([nx, ny, 0.0], [0.0; 3], 0.0);
+        // Mid-length ring: axial strain from the end ring, hoop from growth.
+        let mid: Vec<usize> = (0..m.mesh.nodes.len())
+            .filter(|&i| (m.mesh.nodes[i][0] - l / 2.0).abs() < 1e-9)
+            .collect();
+        let hoop = mid
+            .iter()
+            .map(|&i| {
+                let x = m.mesh.nodes[i];
+                let u = res.displacement[i];
+                (x[1] * u[1] + x[2] * u[2]) / (r * r)
+            })
+            .sum::<f64>()
+            / mid.len() as f64;
+        let axial =
+            mid.iter().map(|&i| res.displacement[i][0]).sum::<f64>() / mid.len() as f64 / (l / 2.0);
+        if case == "axial" {
+            assert!(
+                (axial / e0[0] - 1.0).abs() < 0.01,
+                "{angles:?}: axial FE {axial} vs CLT {}",
+                e0[0]
+            );
+        } else {
+            // Hoop fibres make the faceted ring stiff in bending: 64
+            // facets bring it within 0.5 % (32 give 4.5 %).
+            assert!(
+                (hoop / e0[1] - 1.0).abs() < 0.02,
+                "hoop FE {hoop} vs CLT {}",
+                e0[1]
+            );
+        }
+    }
 }

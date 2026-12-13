@@ -12,6 +12,7 @@ pub mod fea;
 pub mod flightcsv;
 pub mod flightlog;
 pub mod heating;
+pub mod laminate;
 pub mod loads;
 pub mod materials;
 pub mod montecarlo;

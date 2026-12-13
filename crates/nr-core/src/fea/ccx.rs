@@ -4,6 +4,7 @@
 //! input format. It is found as `ccx` on the PATH, or at `NR_CCX`.
 
 use super::mesh::Mesh;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,8 +16,8 @@ pub enum Elastic {
         e: f64,
         nu: f64,
     },
-    /// In-plane orthotropic lamina (1 = fibre direction): E1, E2, ν12,
-    /// G12, G13, G23 (Abaqus `TYPE=LAMINA`).
+    /// Unidirectional ply, transversely isotropic about the fibre
+    /// (1 = fibre direction): E1, E2, ν12, G12, G13, G23.
     Lamina {
         e1: f64,
         e2: f64,
@@ -45,6 +46,15 @@ pub struct Ply {
     pub material: String,
     /// Fibre angle from the section's local 1 direction, degrees.
     pub angle: f64,
+}
+
+/// The reference direction of ply angles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Orientation {
+    /// Flat parts: 0° along `fibre`; `normal` is the shell normal.
+    Flat { fibre: [f64; 3], normal: [f64; 3] },
+    /// Tubes and cones round the x axis: 0° along the axis, 90° round it.
+    Axial,
 }
 
 /// What is solved.
@@ -85,8 +95,8 @@ pub struct Model {
     /// One section for the whole mesh: plies from the negative to the
     /// positive face. A single ply is a homogeneous shell.
     pub plies: Vec<Ply>,
-    /// Local 1 direction of the plies (projected on each element).
-    pub orientation: Option<[f64; 3]>,
+    /// How ply angles are measured; needed for lamina materials.
+    pub orientation: Option<Orientation>,
     pub loads: Vec<Load>,
     pub analysis: Analysis,
     pub initial_temperature: Option<f64>,
@@ -159,10 +169,13 @@ impl Model {
                     g13,
                     g23,
                 } => {
-                    let _ = writeln!(
-                        s,
-                        "*ELASTIC, TYPE=LAMINA\n{e1:.8e},{e2:.8e},{nu12},{g12:.8e},{g13:.8e},{g23:.8e}"
+                    // Transversely isotropic about the fibre: E3 = E2,
+                    // ν13 = ν12, ν23 = E2 / 2 G23 − 1.
+                    let nu23 = e2 / (2.0 * g23) - 1.0;
+                    let line = format!(
+                        "{e1:.8e},{e2:.8e},{e2:.8e},{nu12},{nu12},{nu23},{g12:.8e},{g13:.8e}\n{g23:.8e}"
                     );
+                    let _ = writeln!(s, "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n{line}");
                 }
             }
             let _ = writeln!(s, "*DENSITY\n{}", mat.density);
@@ -180,70 +193,76 @@ impl Model {
                 let _ = writeln!(s, "*SPECIFIC HEAT\n{c}");
             }
         }
-        if let Some(o) = self.orientation {
-            // Local 1 axis along o; 2 from a second point off it.
-            let b = if o[2].abs() < 0.9 {
-                [0.0, 0.0, 1.0]
-            } else {
-                [0.0, 1.0, 0.0]
-            };
-            let _ = writeln!(
-                s,
-                "*ORIENTATION, NAME=ORI\n{},{},{},{},{},{}",
-                o[0], o[1], o[2], b[0], b[1], b[2]
-            );
-        }
-        let ori = if self.orientation.is_some() {
-            ", ORIENTATION=ORI"
-        } else {
-            ""
-        };
-        if self.plies.len() == 1 {
-            let p = &self.plies[0];
-            let _ = writeln!(
-                s,
-                "*SHELL SECTION, ELSET=EALL, MATERIAL={}{ori}\n{:.8e}",
-                p.material.to_uppercase(),
-                p.thickness
-            );
-        } else {
-            let _ = writeln!(s, "*SHELL SECTION, ELSET=EALL, COMPOSITE{ori}");
-            for p in &self.plies {
-                let _ = writeln!(
-                    s,
-                    "{:.8e},,{},ORI{}",
-                    p.thickness,
-                    p.material.to_uppercase(),
-                    ply_ori(p.angle)
-                );
-            }
-        }
-        // Ply orientations rotate the section axis about the normal.
-        if self.plies.len() > 1 {
-            let o = self.orientation.unwrap_or([1.0, 0.0, 0.0]);
-            let mut seen = Vec::new();
-            for p in &self.plies {
-                if seen.contains(&ply_ori(p.angle)) {
-                    continue;
+        // Element groups that share a frame, each with one orientation per
+        // ply angle (turned about the shell normal) and its own section.
+        let groups = self.frame_groups();
+        for (g, (fibre, normal, elems)) in groups.iter().enumerate() {
+            if groups.len() > 1 || self.orientation.is_some() {
+                let _ = writeln!(s, "*ELSET, ELSET=G{g}");
+                for c in elems.chunks(12) {
+                    let line: Vec<String> = c.iter().map(|e| (e + 1).to_string()).collect();
+                    let _ = writeln!(s, "{}", line.join(","));
                 }
-                seen.push(ply_ori(p.angle));
-                let b = if o[2].abs() < 0.9 {
-                    [0.0, 0.0, 1.0]
+            }
+            let set = if groups.len() > 1 || self.orientation.is_some() {
+                format!("G{g}")
+            } else {
+                "EALL".to_string()
+            };
+            let ori = |p: &Ply| -> String {
+                if self.orientation.is_some() {
+                    format!("G{g}A{}", ply_ori(p.angle))
                 } else {
-                    [0.0, 1.0, 0.0]
+                    String::new()
+                }
+            };
+            if self.orientation.is_some() {
+                let a = *fibre;
+                let n = *normal;
+                let b = [
+                    n[1] * a[2] - n[2] * a[1],
+                    n[2] * a[0] - n[0] * a[2],
+                    n[0] * a[1] - n[1] * a[0],
+                ];
+                let mut seen: Vec<String> = Vec::new();
+                for p in &self.plies {
+                    let name = ori(p);
+                    if seen.contains(&name) {
+                        continue;
+                    }
+                    seen.push(name.clone());
+                    let _ = writeln!(
+                        s,
+                        "*ORIENTATION, NAME={name}\n{:.10},{:.10},{:.10},{:.10},{:.10},{:.10}\n3,{}",
+                        a[0], a[1], a[2], b[0], b[1], b[2], p.angle
+                    );
+                }
+            }
+            if self.plies.len() == 1 {
+                let p = &self.plies[0];
+                let o = ori(p);
+                let o = if o.is_empty() {
+                    o
+                } else {
+                    format!(", ORIENTATION={o}")
                 };
                 let _ = writeln!(
                     s,
-                    "*ORIENTATION, NAME=ORI{}\n{},{},{},{},{},{}\n3,{}",
-                    ply_ori(p.angle),
-                    o[0],
-                    o[1],
-                    o[2],
-                    b[0],
-                    b[1],
-                    b[2],
-                    p.angle
+                    "*SHELL SECTION, ELSET={set}, MATERIAL={}{o}\n{:.8e}",
+                    p.material.to_uppercase(),
+                    p.thickness
                 );
+            } else {
+                let _ = writeln!(s, "*SHELL SECTION, ELSET={set}, COMPOSITE");
+                for p in &self.plies {
+                    let _ = writeln!(
+                        s,
+                        "{:.8e},,{},{}",
+                        p.thickness,
+                        p.material.to_uppercase(),
+                        ori(p)
+                    );
+                }
             }
         }
         if let Some(t0) = self.initial_temperature {
@@ -296,6 +315,37 @@ impl Model {
         }
         s.push_str("*END STEP\n");
         s
+    }
+
+    /// Elements grouped by ply frame: 0° direction and normal. Flat
+    /// orientations give one group; tubes one group per column round the
+    /// axis (elements of a structured tube share a frame along it).
+    fn frame_groups(&self) -> Vec<([f64; 3], [f64; 3], Vec<usize>)> {
+        let all: Vec<usize> = (0..self.mesh.elements.len()).collect();
+        match self.orientation {
+            None => vec![([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], all)],
+            Some(Orientation::Flat { fibre, normal }) => vec![(fibre, normal, all)],
+            Some(Orientation::Axial) => {
+                let mut groups: Vec<([f64; 3], [f64; 3], Vec<usize>)> = Vec::new();
+                for e in all {
+                    let n = self.mesh.element_normal(e);
+                    // 0° along the axis, projected into the element plane.
+                    let d = n[0];
+                    let mut a = [1.0 - d * n[0], -d * n[1], -d * n[2]];
+                    let la = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+                    a.iter_mut().for_each(|x| *x /= la);
+                    let key = |v: &[f64; 3]| v.map(|x| (x * 1e6).round());
+                    match groups
+                        .iter_mut()
+                        .find(|g| key(&g.0) == key(&a) && key(&g.1) == key(&n))
+                    {
+                        Some(g) => g.2.push(e),
+                        None => groups.push((a, n, vec![e])),
+                    }
+                }
+                groups
+            }
+        }
     }
 
     /// Writes the deck to a fresh folder, runs CalculiX and reads results.
