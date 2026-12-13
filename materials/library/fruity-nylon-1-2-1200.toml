@@ -1,0 +1,15 @@
+id = "fruity-nylon-1-2-1200"
+name = "Nylon webbing shock cord, Fruity Chutes, 1/2 in, 1200 lb"
+category = "line"
+description = "Shock cord sold for rocket recovery. Assign it to your shock cord with --assign."
+
+[sources.fruity-chutes]
+title = "Fruity Chutes, shock cords (product listing, strength ratings)"
+url = "https://shop.fruitychutes.com/collections/shock-cords"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 5337.9
+source = "fruity-chutes"
+note = "1200 lb as stated by the seller."

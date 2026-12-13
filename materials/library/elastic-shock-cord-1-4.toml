@@ -1,0 +1,20 @@
+id = "elastic-shock-cord-1-4"
+name = "Elastic shock cord (bungee), 1/4 in"
+category = "line"
+description = "Braided-jacket rubber shock cord as sold by the foot. Assign it to your shock cord with --assign. Rubber loses strength with age, sunlight and the heat of ejection charges, so replace it when it goes stiff or shiny."
+
+[sources.rightrope]
+title = "Right Rope, shock cord (breaking strength table)"
+url = "https://rightrope.com/shock-cord-stretch-cord/"
+accessed = "2026-12-13"
+
+[sources.usnetting]
+title = "US Netting, bungee shock cord (tensile strength table)"
+url = "https://usnetting.com/rope/bungee-shock-cord/"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 1334.5
+source = "rightrope"
+note = "300 lb breaking strength for new cord (Right Rope; US Netting lists the same 300 lb). Neither seller says whether it is a minimum or an average, so it is taken as typical."

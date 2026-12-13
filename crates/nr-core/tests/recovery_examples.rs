@@ -70,3 +70,58 @@ fn recovery_speeds_match_openrocket_summary() {
     );
     assert!(land_checked >= 10, "only {land_checked} landings compared");
 }
+
+#[test]
+fn eye_bolts_and_bulkhead_glue_are_checked() {
+    let lib = Library::load_dir(&root().join("materials/library")).unwrap();
+    let mut aliases = Aliases::load(&root().join("materials/aliases.toml")).unwrap();
+    let mut d =
+        read_file(&root().join("validation/openrocket/or2309/Simulation_scripting.ork")).unwrap();
+    // Put an eye bolt beside the first parachute that has a bulkhead next to it.
+    let parent = d
+        .components
+        .iter()
+        .find(|c| c.kind == "bulkhead")
+        .and_then(|c| c.parent)
+        .unwrap();
+    let mut bolt = d
+        .components
+        .iter()
+        .find(|c| c.kind == "bulkhead")
+        .unwrap()
+        .clone();
+    bolt.name = "Eye bolt".into();
+    bolt.kind = "masscomponent".into();
+    bolt.geometry = nr_core::design::Geometry::Other;
+    bolt.material = None;
+    bolt.parent = Some(parent);
+    d.components.push(bolt);
+    aliases
+        .parts
+        .push(("Eye bolt".into(), "eye-bolt-forged-1-4".into()));
+    let opts = RecoveryOptions {
+        adhesive: Some("3m-dp420-black".into()),
+        ..Default::default()
+    };
+    let (mut anchors, mut glue) = (0, 0);
+    for si in 0..d.simulations.len() {
+        let r = analyse(&d, si, &lib, &aliases, &opts);
+        for dep in &r.deployments {
+            for pc in &dep.checks {
+                match pc.check.name.as_str() {
+                    "anchor at deployment" => {
+                        assert!(pc.check.detail.contains("2224 N"), "{}", pc.check.detail);
+                        assert_ne!(pc.check.status, nr_core::report::Status::NoData);
+                        anchors += 1;
+                    }
+                    "glue joint at deployment" => {
+                        assert!(pc.check.detail.contains("31.0 MPa"), "{}", pc.check.detail);
+                        glue += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(anchors > 0 && glue > 0, "anchors {anchors}, glue {glue}");
+}

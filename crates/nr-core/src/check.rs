@@ -227,11 +227,11 @@ pub fn run(
             o.opening_shock
         ),
         format!(
-            "bulkheads are simply supported plates loaded over a {:.1} mm radius at the centre (eye-bolt washer); Poisson's ratio 0.5 when the library has none (conservative); eye bolts, glue joints and knots not checked",
+            "bulkheads are simply supported plates loaded over a {:.1} mm radius at the centre (eye-bolt washer); Poisson's ratio 0.5 when the library has none (conservative); eye bolts, U-bolts, quick links and swivels (found by name) checked against their rated load; bulkhead glue joints checked in shear only when --adhesive is given; knots not checked",
             rec_defaults.anchor_radius * 1000.0
         ),
         format!(
-            "rail side loads: rail angle's share of the weight at the CG plus the normal force at the CP in a {:.0} m/s crosswind (or the simulation's wind if larger), split between the outermost rail guides; rail-button and screw strength not checked",
+            "rail side loads: rail angle's share of the weight at the CG plus the normal force at the CP in a {:.0} m/s crosswind (or the simulation's wind if larger), split between the outermost rail guides; each rail button's screw (#8-32 under 14.5 mm button diameter, else 1/4-20) is a cantilever loaded at half the button's height in low-carbon steel at SAE J429 Grade 1 minimums; the plastic button and the tube wall around the screw are not checked",
             o.gust
         ),
     ]);
@@ -241,6 +241,7 @@ pub fn run(
     let rec_opts = RecoveryOptions {
         opening_shock_factor: o.opening_shock,
         factor_of_safety: o.fs,
+        adhesive: o.adhesive.clone(),
         ..Default::default()
     };
     let rec = recovery::analyse(design, sim, lib, &aliases, &rec_opts);
@@ -267,6 +268,16 @@ pub fn run(
         assumptions,
         warnings,
     );
+    if let Some(r) = &rail_result {
+        for (ci, check) in rail::screw_checks(design, r, lib, o.fs) {
+            rep.add_checks(
+                design,
+                ci,
+                Some(rail::DEFAULT_SCREW),
+                std::slice::from_ref(&check),
+            );
+        }
+    }
     for d in &rec.deployments {
         for pc in &d.checks {
             let c = &design.components[pc.component];

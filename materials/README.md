@@ -68,4 +68,6 @@ terms do not allow redistribution.
 - No elevated-temperature curves yet for any material.
 - G10/FR-4: tensile modulus, shear modulus, conductivity and Tg not stated by the source.
 - WEST SYSTEM: modulus units not printed for some entries (psi assumed, noted per value).
-- Still needed: carbon/epoxy laminates, phenolic, cardboard tubing, birch plywood, PLA, PETG, ABS, nylon, 7075-T6, structural adhesives (e.g. JB Weld, Proline 4500), high-Tg epoxies (e.g. Aeropoxy, Cotronics).
+- Still needed: carbon/epoxy laminates, ABS, nylon, 7075-T6, more structural adhesives (e.g. JB Weld, Proline 4500), high-Tg epoxies (e.g. Aeropoxy, Cotronics).
+- Lines are rated by the seller (Kevlar, Spectra, nylon, elastic) or by MIL-C-5651; OpenRocket's own stock cord materials ("Elastic cord (round 2mm, 1/16 in)", "Kevlar thread 800") have no rating anyone publishes, so they stay NO DATA until you assign a rated entry.
+- Eye bolts are rated at their working load limit (a fifth of breaking), so their checks are conservative. Adhesive shear strengths are lap shear on aluminium; paper tubes tear before the glue does.

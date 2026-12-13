@@ -1,0 +1,15 @@
+id = "fruity-spectra-725"
+name = "Spectra microline shock cord, Fruity Chutes, 725 lb"
+category = "line"
+description = "Shock cord sold for rocket recovery. Assign it to your shock cord with --assign."
+
+[sources.fruity-chutes]
+title = "Fruity Chutes, shock cords (product listing, strength ratings)"
+url = "https://shop.fruitychutes.com/collections/shock-cords"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 3225.0
+source = "fruity-chutes"
+note = "725 lb as stated by the seller. Spectra (UHMWPE) loses strength fast with heat: keep it away from ejection gases with a Kevlar leader."

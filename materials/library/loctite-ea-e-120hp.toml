@@ -1,0 +1,28 @@
+id = "loctite-ea-e-120hp"
+name = "Loctite EA E-120HP epoxy"
+category = "adhesive"
+description = "Two-part structural epoxy (formerly Hysol E-120HP). Shear strength is ISO 4587 lap shear on etched and abraded aluminium after 12 h at 65 °C. The same data sheet gives 11.3 MPa on fir and 6.9 MPa on polycarbonate. Typical values."
+
+[sources.loctite-e120hp]
+title = "Loctite EA E-120HP technical data sheet"
+url = "https://DragonPlate.com/Images/uploaded/PDFs/Loctite EA E-120HP-EN technical data sheet.pdf"
+accessed = "2026-12-13"
+
+[properties.shear_strength]
+unit = "Pa"
+value = 3.3e+07
+source = "loctite-e120hp"
+basis = "typical"
+note = "33 N/mm² (4,800 psi), ISO 4587, aluminium etched and abraded, 0.1–0.2 mm gap. Hot strength is only shown as a chart and is not used."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 4.1e+07
+source = "loctite-e120hp"
+basis = "typical"
+note = "ISO 527-3."
+
+[limits.glass_transition]
+value = 363.15
+source = "loctite-e120hp"
+note = "90 °C, ASTM E1640, after 7 days at 22 °C."

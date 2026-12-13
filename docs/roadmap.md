@@ -39,9 +39,9 @@ Durations assume about two developers working half-time.
 - [ ] Angle-of-attack (windward) heating and shock–fin interaction
 - [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)
 - [x] Shock cord, shroud line and bulkhead checks at deployment (rated lines from the library or the rating in the material name; bulkheads as centrally loaded plates, Roark)
-- [ ] Breaking loads for common rocketry cords (Kevlar, elastic, Spectra) from a citable source; eye bolts and glue joints
+- [x] Breaking loads for common rocketry cords from sellers' published ratings (Kevlar, Spectra, tubular nylon, elastic, MIL-C-5651 cord), forged eye bolts (working load limit), and bulkhead glue joints in shear with `--adhesive` (3M DP420, Loctite E-120HP)
 - [x] Launch-rail loads: side load on each rail button or lug while on the rail (rail-angle weight share plus crosswind normal force, two-support statics), rail-exit speed (matches OpenRocket within 5 %) and angle of attack at exit
-- [ ] Rail-button and screw strength
+- [x] Rail-button screw strength: #8-32 or 1/4-20 by button size, bending plus shear against SAE J429 Grade 1 minimums (also fixed: rail side loads read 0 N on OpenRocket files, which store no CP at zero angle of attack)
 - [ ] Compare verdicts with 3 flown rockets (gate to Phase 2): 2 of 3 done, see [validation-flights.md](validation-flights.md)
 
 ## Phase 2 checklist

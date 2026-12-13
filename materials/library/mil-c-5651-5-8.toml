@@ -1,0 +1,16 @@
+id = "mil-c-5651-5-8"
+name = "Elastic shock cord, MIL-C-5651 Type I, 5/8 in"
+category = "line"
+description = "Braided-jacket rubber elastic (bungee) cord to the military specification. Hobby elastic of the same width is often weaker: assign this only to cord sold as MIL-C-5651."
+
+[sources.lexco-5651]
+title = "Lexco Cable, MIL-C-5651 Type I elastic shock cord (catalog table, minimum breaking strength)"
+url = "https://catalog.lexcocable.com/viewitems/-components-fibertex-rolls-military-spec-1/ents-fibertex-rolls-military-spec-type-i-1"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 2224.1
+basis = "minimum"
+source = "lexco-5651"
+note = "Minimum breaking strength 500 lb."

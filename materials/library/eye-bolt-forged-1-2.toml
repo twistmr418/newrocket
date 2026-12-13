@@ -1,0 +1,16 @@
+id = "eye-bolt-forged-1-2"
+name = "Forged steel eye bolt, 1/2 in"
+category = "hardware"
+description = "Forged carbon-steel eye bolt (the drop-forged kind, not bent wire). The value is the working load limit for a straight pull, a fifth of the minimum breaking load, so the check is conservative. Bent-wire eye bolts and side loads are weaker. Assign it to the eye bolt (a mass component named like 'Eye bolt'): --assign \"Eye bolt=eye-bolt-forged-1-2\"."
+
+[sources.boltdepot-eye]
+title = "Bolt Depot, Forged Eye Bolt Working Load Limits"
+url = "https://www.boltdepot.com/Fastener-Information/Eye-Bolts/Forged-Eye-Bolt-Working-Load-Limits"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 9786.1
+basis = "minimum"
+source = "boltdepot-eye"
+note = "Working load limit 2200 lb for a straight, gradual pull, from a 5:1 safety factor. Used as the breaking load, so a pass here has about five times more margin than it shows."
