@@ -22,6 +22,7 @@ pub mod motordb;
 pub mod naca1307;
 pub mod ork;
 pub mod orkedit;
+pub mod plugin;
 pub mod rail;
 pub mod recovery;
 pub mod report;

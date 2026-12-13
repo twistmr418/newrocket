@@ -37,6 +37,7 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
           case 'material_schema': return j('schema.json');
           case 'save_material': case 'delete_material': case 'import_material': return j('library.json');
           case 'export_material': return true;
+          case 'plugins': return { dir: '/home/you/.local/share/newrocket/plugins', files: ['club_rules.py'], python: 'python3' };
           case 'plugin:dialog|save': return '/x/out.toml';
           default: console.log('unmocked', cmd); return null;
         }
