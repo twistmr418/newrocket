@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 mod matlib;
+mod thrustcurve;
 
 /// The materials library (bundled plus the user's own) and name rules.
 pub(crate) struct Materials {
@@ -130,7 +131,7 @@ fn aliases(m: &Materials) -> Aliases {
 
 fn load(file: &OrkFile) -> Result<Design, String> {
     let mut design = file.design().map_err(|e| e.to_string())?;
-    nr_core::motordb::fill_missing(&mut design, &[]);
+    thrustcurve::fill(&mut design);
     Ok(design)
 }
 
@@ -247,11 +248,23 @@ fn edit(
     })
 }
 
+/// Adds thrust curves (.eng, .rse, OpenRocket's motors.db) the user picked,
+/// and gives the open design's motors their curves.
+#[tauri::command]
+fn add_motor_files(paths: Vec<String>, state: St) -> Result<Workspace, String> {
+    thrustcurve::add_files(&paths)?;
+    with_session(&state, |s, m| {
+        s.design.warnings.retain(|w| !w.contains("thrust curve"));
+        thrustcurve::fill(&mut s.design);
+        Ok(workspace(s, m))
+    })
+}
+
 #[tauri::command]
 fn open_design(path: String, state: St) -> Result<Workspace, String> {
     let (file, design) = if nr_core::designfile::is_design_file(Path::new(&path)) {
         let mut d = nr_core::designfile::read_path(Path::new(&path))?;
-        nr_core::motordb::fill_missing(&mut d, &[]);
+        thrustcurve::fill(&mut d);
         (None, d)
     } else {
         let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
@@ -554,6 +567,9 @@ fn main() {
             let dir = find_materials(app)?;
             let user_dir = app.path().app_data_dir().ok().map(|d| d.join("materials"));
             let m = Materials::load(dir, user_dir)?;
+            if let Ok(d) = app.path().app_data_dir() {
+                let _ = thrustcurve::MOTOR_DIR.set(d.join("motors"));
+            }
             let plugin_dir = app.path().app_data_dir().ok().map(|d| d.join("plugins"));
             if let Some(d) = &plugin_dir {
                 let _ = std::fs::create_dir_all(d);
@@ -567,6 +583,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            add_motor_files,
             disperse,
             load_log,
             edit_part,
