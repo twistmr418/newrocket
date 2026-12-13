@@ -14,6 +14,7 @@ pub mod loads;
 pub mod materials;
 pub mod montecarlo;
 pub mod motor;
+pub mod motordb;
 pub mod naca1307;
 pub mod ork;
 pub mod rail;

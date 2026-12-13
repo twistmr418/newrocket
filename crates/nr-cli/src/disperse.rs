@@ -5,7 +5,7 @@ use nr_core::sim::SimOptions;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=normal|uniform|log_normal:SPREAD]... [--csv OUT]";
+pub const USAGE: &str = "nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=normal|uniform|log_normal:SPREAD]... [--motors PATH]... [--csv OUT]";
 
 pub struct Args {
     file: String,
@@ -14,6 +14,7 @@ pub struct Args {
     seed: Option<u64>,
     vary: Vec<(Parameter, Distribution, f64)>,
     csv: Option<PathBuf>,
+    motors: Vec<PathBuf>,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -25,6 +26,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         seed: None,
         vary: Vec::new(),
         csv: None,
+        motors: Vec::new(),
     };
     while let Some(flag) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{flag} needs a value"));
@@ -33,6 +35,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--runs" => a.runs = Some(val()?.parse().map_err(|_| "--runs takes a number")?),
             "--seed" => a.seed = Some(val()?.parse().map_err(|_| "--seed takes a number")?),
             "--csv" => a.csv = Some(PathBuf::from(val()?)),
+            "--motors" => a.motors.push(PathBuf::from(val()?)),
             "--vary" => {
                 let v = val()?;
                 let bad = || format!("--vary takes PARAM=DISTRIBUTION:SPREAD, got {v}");
@@ -74,7 +77,10 @@ fn row(out: &mut String, label: &str, unit: &str, s: Option<Stats>) {
 }
 
 pub fn run(a: Args) -> Result<(), String> {
-    let design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    for n in nr_core::motordb::fill_missing(&mut design, &a.motors) {
+        eprintln!("note: {n}");
+    }
     let sim = design.simulations.get(a.sim);
     let base = sim.map(SimOptions::from_simulation).unwrap_or_default();
     let mut settings = sim

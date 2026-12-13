@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
@@ -30,7 +30,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
 }
@@ -40,6 +40,7 @@ struct CheckArgs {
     sim: Option<usize>,
     flight: Option<PathBuf>,
     simulate: bool,
+    motors: Vec<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
     resin: Option<String>,
@@ -64,6 +65,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         sim: None,
         flight: None,
         simulate: false,
+        motors: Vec::new(),
         materials: default_materials,
         adhesive: None,
         resin: None,
@@ -83,6 +85,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--materials" => a.materials = PathBuf::from(val()?),
             "--flight" => a.flight = Some(PathBuf::from(val()?)),
             "--simulate" => a.simulate = true,
+            "--motors" => a.motors.push(PathBuf::from(val()?)),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
             "--transition-re" => {
@@ -120,6 +123,14 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
 
 fn check(a: CheckArgs) -> Result<report::Status, String> {
     let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let motor_notes = if a.flight.is_none() {
+        nr_core::motordb::fill_missing(&mut design, &a.motors)
+    } else {
+        Vec::new()
+    };
+    for n in &motor_notes {
+        eprintln!("note: {n}");
+    }
     // A flight exported from OpenRocket as CSV replaces the stored ones.
     if let Some(path) = &a.flight {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -212,6 +223,12 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         sim_notes
             .iter()
             .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
+            .cloned(),
+    );
+    assumptions.extend(
+        motor_notes
+            .iter()
+            .filter(|n| n.contains("thrust curve from"))
             .cloned(),
     );
     let ropts = ReportOptions {

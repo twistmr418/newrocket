@@ -13,3 +13,4 @@ thiserror.workspace = true
 roxmltree = "0.20"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }

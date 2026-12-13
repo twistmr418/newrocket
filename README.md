@@ -36,6 +36,7 @@ variables) and pass it with `--flight flight.csv`. Useful options:
 
 | Option | Meaning |
 | --- | --- |
+| `--motors motors.db` | thrust curves for motors the file names but doesn't carry (OpenRocket 23.09 and older files): `.eng` or `.rse` files, folders of them, or OpenRocket's `motors.db`; repeatable. `NR_MOTORS` works too, and OpenRocket's own database is used when installed |
 | `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable); for a rated shock cord, for example `--assign "Shock cord=mil-w-5625-9-16"` |
 | `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg; the resin's Tg also sets how much strength and stiffness hot composite parts keep |
 | `--gust 9` | design crosswind gust for bending loads, m/s |
