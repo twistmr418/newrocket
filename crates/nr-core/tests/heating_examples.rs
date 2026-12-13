@@ -195,3 +195,51 @@ fn conduction_bodies_agree_with_1d_away_from_edges() {
     assert!(tip.peak_surface_temperature <= t_total + 0.5);
     assert!(n2.iter().any(|s| s.label.starts_with("aft end")));
 }
+
+#[test]
+fn windward_side_is_hotter_and_a_shock_on_a_fin_is_flagged() {
+    let lib = Library::load_dir(&root().join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root().join("materials/aliases.toml")).unwrap();
+    let mut d =
+        read_file(&root().join("validation/openrocket/or2309/Dual_parachute_deployment.ork"))
+            .unwrap();
+    let sim = 2;
+    let peak = |r: &nr_core::heating::HeatingResult| {
+        r.parts
+            .iter()
+            .filter(|p| p.kind == "trapezoidfinset")
+            .flat_map(|p| p.stations.iter())
+            .filter(|s| s.label.contains("chord"))
+            .map(|s| s.peak_surface_temperature)
+            .fold(f64::MIN, f64::max)
+    };
+    let off = HeatingOptions {
+        windward: false,
+        ..Default::default()
+    };
+    let on = HeatingOptions {
+        gust_speed: 30.0,
+        ..Default::default()
+    };
+    let r0 = analyse(&d, sim, &lib, &aliases, &off).unwrap();
+    let r1 = analyse(&d, sim, &lib, &aliases, &on).unwrap();
+    // Only the short supersonic part of this flight (to Mach 1.15) changes.
+    assert!(peak(&r1) > peak(&r0), "{} vs {}", peak(&r1), peak(&r0));
+    assert!(!r1.warnings.iter().any(|w| w.contains("nose shock crosses")));
+    // Fins so tall that the nose shock (about 60° at Mach 1.15) reaches them.
+    for c in d.components.iter_mut() {
+        if let nr_core::design::Geometry::FinSet {
+            shape: nr_core::design::FinShape::Trapezoid { height, .. },
+            ..
+        } = &mut c.geometry
+        {
+            *height = 5.0;
+        }
+    }
+    let r2 = analyse(&d, sim, &lib, &aliases, &on).unwrap();
+    assert!(
+        r2.warnings.iter().any(|w| w.contains("nose shock crosses")),
+        "{:?}",
+        r2.warnings
+    );
+}

@@ -34,6 +34,13 @@ pub struct HeatingOptions {
     /// Model nose cones with 2D axisymmetric conduction (along the profile
     /// and through the wall) instead of separate 1D stations.
     pub nose_conduction: bool,
+    /// Heat the windward side: above Mach 1, surfaces are turned further
+    /// into the flow by the flight's angle of attack (tangent cone on
+    /// noses and the body, tangent wedge on fin faces).
+    pub windward: bool,
+    /// Steady crosswind the windward side is heated in, m/s: the angle of
+    /// attack used is at least atan(crosswind / speed).
+    pub gust_speed: f64,
 }
 
 impl Default for HeatingOptions {
@@ -46,6 +53,8 @@ impl Default for HeatingOptions {
             cells: 12,
             fin_conduction: false,
             nose_conduction: false,
+            windward: true,
+            gust_speed: 0.0,
         }
     }
 }
@@ -190,6 +199,9 @@ enum Edge {
     Surface(f64),
     /// Behind the nose shock: free-stream pressure, less total pressure.
     BehindNose,
+    /// A fin face behind the nose shock: as `BehindNose`, turned into the
+    /// flow as a wedge at angle of attack.
+    Fin,
 }
 
 /// Slope angle of a nose or transition profile at `x` from its fore end.
@@ -310,7 +322,7 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
                             cone: false,
                         },
                         thickness: half,
-                        edge: Edge::BehindNose,
+                        edge: Edge::Fin,
                     });
                 }
             }
@@ -355,6 +367,65 @@ fn col(b: &FlightBranch, name: &str, i: usize) -> f64 {
 }
 
 /// Run the heating analysis for one simulation of a design.
+/// Fin sets whose leading edge the nose shock crosses at some point above
+/// Mach 1. Where a shock meets a leading edge, shock–shock interference can
+/// raise local heating far above the edge's own stagnation value (up to 17×
+/// in NASA's hypersonic tests, Keyes and Hains 1973, NASA TN D-7139,
+/// NTRS 19730016556); that is not modelled, so this only warns. The nose
+/// shock is taken as the straight conical shock of the nose's equivalent
+/// cone from its tip.
+fn nose_shock_on_fins(design: &Design, main: &FlightBranch, nose_angle: f64) -> Vec<String> {
+    let Some(nose) = design.components.iter().find(|c| c.kind == "nosecone") else {
+        return Vec::new();
+    };
+    let Some(mach) = main.column("mach_number") else {
+        return Vec::new();
+    };
+    // Shock half-angle at each distinct Mach number above 1 (to 0.01).
+    let mut keys: Vec<i64> = mach
+        .iter()
+        .filter(|m| m.is_finite() && **m > 1.0)
+        .map(|m| (m * 100.0).round() as i64)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let shocks: Vec<(f64, f64)> = keys
+        .iter()
+        .filter_map(|k| {
+            let m = *k as f64 / 100.0;
+            shock::taylor_maccoll(m, nose_angle).map(|(beta, _)| (m, beta))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for c in &design.components {
+        let Geometry::FinSet { shape, .. } = &c.geometry else {
+            continue;
+        };
+        let Some(parent) = c.parent.map(|p| &design.components[p]) else {
+            continue;
+        };
+        let Some(r_body) = parent.geometry.radius_at(c.x - parent.x, parent.length) else {
+            continue;
+        };
+        let span = shape.height();
+        let dx = c.x - nose.x;
+        if span <= 0.0 || dx <= 0.0 {
+            continue;
+        }
+        if let Some((m, frac)) = shocks.iter().find_map(|&(m, beta)| {
+            let r = dx * beta.tan();
+            (r > r_body && r < r_body + span).then(|| (m, (r - r_body) / span))
+        }) {
+            out.push(format!(
+                "'{}': the nose shock crosses its leading edge at Mach {m:.2} ({:.0} % of the span out); where a shock meets a leading edge, interference heating can be several times the edge's own stagnation heating, which is not modelled",
+                c.name,
+                frac * 100.0
+            ));
+        }
+    }
+    out
+}
+
 pub fn analyse(
     design: &Design,
     sim: usize,
@@ -391,7 +462,12 @@ pub fn analyse(
     let mut warnings = Vec::new();
     if max_mach > 1.0 {
         warnings.push(format!(
-            "max Mach {max_mach:.2}: above Mach 1, nose and transition surfaces use tangent-cone (Taylor–Maccoll) or Prandtl–Meyer edge conditions, the body and fins the flow behind the nose shock at free-stream pressure; stagnation stations account for the bow shock"
+            "max Mach {max_mach:.2}: above Mach 1, nose and transition surfaces use tangent-cone (Taylor–Maccoll) or Prandtl–Meyer edge conditions, the body and fins the flow behind the nose shock at free-stream pressure; stagnation stations account for the bow shock{}",
+            if opts.windward {
+                format!("; surfaces are heated on the windward side, turned into the flow by the flight's angle of attack or atan({:.0} m/s crosswind / speed), whichever is larger (tangent cone on the nose and body, tangent wedge on fin faces)", opts.gust_speed)
+            } else {
+                String::new()
+            }
         ));
     }
     // Equivalent cone of the nose, for the total pressure its shock takes
@@ -407,6 +483,7 @@ pub fn analyse(
             _ => None,
         })
         .unwrap_or(0.0);
+    warnings.extend(nose_shock_on_fins(design, &branches[0], nose_angle));
     let mut parts = Vec::new();
     for (ci, c) in design.components.iter().enumerate() {
         let specs = stations_for(c, opts);
@@ -597,6 +674,7 @@ fn run_fin_3d(
             mid("mach_number"),
             mid("air_temperature"),
             mid("air_pressure"),
+            mid("aoa"),
         );
         let ta = flow.2;
         // Films for this flight interval, at the wall temperatures it
@@ -610,7 +688,7 @@ fn run_fin_3d(
                 };
                 faces[j * nx + i] = film(
                     &kind,
-                    Edge::BehindNose,
+                    Edge::Fin,
                     flow,
                     fin.surface_temperature(i, j),
                     opts,
@@ -793,6 +871,7 @@ fn run_nose_2d(
             mid("mach_number"),
             mid("air_temperature"),
             mid("air_pressure"),
+            mid("aoa"),
         );
         let ta = flow.2;
         let films: Vec<(f64, f64)> = (0..ns)
@@ -847,12 +926,12 @@ fn run_nose_2d(
 }
 
 /// Heat transfer coefficient and recovery temperature at a station for one
-/// flight sample (speed, Mach, air temperature, air pressure) and wall
-/// temperature `tw`.
+/// flight sample (speed, Mach, air temperature, air pressure, angle of
+/// attack) and wall temperature `tw`.
 fn film(
     kind: &StationKind,
     edge: Edge,
-    (v, m, ta, pa): (f64, f64, f64, f64),
+    (v, m, ta, pa, aoa): (f64, f64, f64, f64, f64),
     tw: f64,
     opts: &HeatingOptions,
     nose_angle: f64,
@@ -864,13 +943,18 @@ fn film(
     match *kind {
         StationKind::Surface { run_length, cone } => {
             let flow = if m > 1.0 {
-                let key = (m * 500.0).round() as i64;
+                // Angle of attack in quarter degrees, up to 30°.
+                let a_key = if opts.windward {
+                    let flight = if aoa.is_finite() { aoa.abs() } else { 0.0 };
+                    let a = flight.max((opts.gust_speed / v).atan());
+                    (a.to_degrees().min(30.0) * 4.0).round() as i64
+                } else {
+                    0
+                };
+                let key = (m * 500.0).round() as i64 * 1024 + a_key;
                 let e = *edges.entry(key).or_insert_with(|| {
-                    let mk = key as f64 / 500.0;
-                    match edge {
-                        Edge::Surface(angle) => shock::tangent_cone(mk, angle),
-                        Edge::BehindNose => shock::behind_nose(mk, nose_angle),
-                    }
+                    let mk = (key / 1024) as f64 / 500.0;
+                    windward_edge(edge, mk, (a_key as f64 / 4.0).to_radians(), nose_angle)
                 });
                 let te = ta * e.temperature;
                 LocalFlow {
@@ -920,6 +1004,22 @@ fn film(
                 aerothermal::stagnation_h(ta, pa, m, radius, shape, sweep),
                 aerothermal::stagnation_temperature(ta, m),
             )
+        }
+    }
+}
+
+/// Edge state on the windward side at angle of attack `a`: the surface
+/// turned `a` further into the flow.
+fn windward_edge(edge: Edge, m: f64, a: f64, nose_angle: f64) -> shock::EdgeRatios {
+    match edge {
+        Edge::Surface(angle) => shock::tangent_cone(m, angle + a),
+        Edge::BehindNose => {
+            let e = shock::behind_nose(m, nose_angle);
+            shock::compound(e, shock::tangent_cone(e.mach, a))
+        }
+        Edge::Fin => {
+            let e = shock::behind_nose(m, nose_angle);
+            shock::compound(e, shock::tangent_wedge(e.mach, a))
         }
     }
 }
@@ -977,17 +1077,18 @@ fn run_station(
                 a
             }
         };
-        let (v, m, ta, pa) = (
+        let (v, m, ta, pa, aoa) = (
             mid("velocity_total"),
             mid("mach_number"),
             mid("air_temperature"),
             mid("air_pressure"),
+            mid("aoa"),
         );
         let tw = wall.temperature[0];
         let (h, tr) = film(
             &spec.kind,
             spec.edge,
-            (v, m, ta, pa),
+            (v, m, ta, pa, aoa),
             tw,
             opts,
             nose_angle,
