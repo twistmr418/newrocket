@@ -1,11 +1,11 @@
 //! Self-contained HTML viewer: a 3D model of the rocket coloured by peak
 //! temperature, temperature over the flight, structural margin or verdict.
 
-use nr_core::design::{Design, FinShape, Geometry};
-use nr_core::heating::HeatingResult;
-use nr_core::report::Report;
-use nr_core::shapes;
-use nr_core::strength::StrengthResult;
+use crate::design::{Design, FinShape, Geometry};
+use crate::heating::HeatingResult;
+use crate::report::Report;
+use crate::shapes;
+use crate::strength::StrengthResult;
 use serde_json::{json, Value};
 
 const TEMPLATE: &str = include_str!("../assets/viewer.html");
@@ -41,6 +41,24 @@ pub fn render(
     strength: Option<&StrengthResult>,
     factor_of_safety: f64,
 ) -> String {
+    page(&data(design, report, heating, strength, factor_of_safety))
+}
+
+/// The viewer page around `data` (from [`data`]).
+pub fn page(data: &Value) -> String {
+    // `</` inside the JSON would end the script element early.
+    let text = data.to_string().replace("</", "<\\/");
+    TEMPLATE.replace("/*DATA*/", &text)
+}
+
+/// What the viewer draws: parts, profiles, temperatures and margins.
+pub fn data(
+    design: &Design,
+    report: &Report,
+    heating: &HeatingResult,
+    strength: Option<&StrengthResult>,
+    factor_of_safety: f64,
+) -> Value {
     let mut parts = Vec::new();
     let (mut t_lo, mut t_hi, mut t_end) = (f64::INFINITY, f64::NEG_INFINITY, 0.0_f64);
     let mut peak_lo = f64::INFINITY;
@@ -175,7 +193,7 @@ pub fn render(
     if !t_lo.is_finite() {
         (t_lo, t_hi) = (273.15, 373.15);
     }
-    let data = json!({
+    json!({
         "design": report.design,
         "simulation": report.simulation,
         "max_mach": report.max_mach,
@@ -190,8 +208,5 @@ pub fn render(
         "peak_range": [peak_lo.min(t_hi), t_hi.max(peak_lo.min(t_hi) + 1.0)],
         "flight_end": t_end,
         "parts": parts,
-    });
-    // `</` inside the JSON would end the script element early.
-    let text = data.to_string().replace("</", "<\\/");
-    TEMPLATE.replace("/*DATA*/", &text)
+    })
 }
