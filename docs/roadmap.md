@@ -90,6 +90,6 @@ same Rust core as `nr`, with its own Three.js scene (the HTML viewer that
 - [x] `.ork` round trip: save designs back to OpenRocket keeping everything we do not edit (edited files checked in OpenRocket 23.09)
 - [x] Monte Carlo landing map in 3D: every landing, 1σ and 2σ ellipses and the 95 % circle per body
 - [x] Flight plots beside the replay (altitude, speed, Mach, acceleration, hottest skin) with events, a synced cursor and click-to-seek; altimeter log overlay with the fitted drag and parachute factors
-- [ ] Community materials database: add and review materials in the app, every value with its source; validation as in `materials/`
+- [x] Community materials database: browse every material with its sources in the app; add, edit, import and export your own (saved as TOML in the app data folder, checked like `materials/` and never allowed to replace a bundled entry)
 - [ ] Plugins: Python scripts that add checks or post-process results through the `newrocket` module
 - [ ] Installers for Windows, macOS and Linux built in CI on tagged releases

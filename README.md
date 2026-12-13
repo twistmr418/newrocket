@@ -167,6 +167,14 @@ it comes down.
 
 ![Monte Carlo landing map](docs/images/app-landings.png)
 
+**Materials** (or press M) shows every material in the library with each
+value's source, basis and the temperatures it holds for. Add your own, or
+start from a bundled one, and they are saved as TOML files in the app's
+data folder, checked by the same rules as `materials/`. Export one to share
+it, or import one someone sent you.
+
+![Materials library](docs/images/app-materials.png)
+
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
 

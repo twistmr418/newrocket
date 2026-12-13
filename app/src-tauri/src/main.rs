@@ -17,11 +17,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
-/// The materials library and name rules, loaded once.
-struct Materials {
+mod matlib;
+
+/// The materials library (bundled plus the user's own) and name rules.
+pub(crate) struct Materials {
     dir: PathBuf,
     lib: Library,
     aliases: Aliases,
+    /// Where the user's own materials live, and which ids are theirs.
+    user_dir: Option<PathBuf>,
+    user_ids: std::collections::BTreeSet<String>,
+    /// User material files that failed to load, with the reason.
+    user_errors: Vec<String>,
 }
 
 /// The open design, with undo and redo.
@@ -35,7 +42,7 @@ struct Session {
 }
 
 struct AppState {
-    materials: Arc<Materials>,
+    materials: std::sync::RwLock<Arc<Materials>>,
     session: Mutex<Option<Session>>,
 }
 
@@ -87,12 +94,14 @@ struct Workspace {
 }
 
 #[derive(Serialize)]
-struct MaterialInfo {
+pub(crate) struct MaterialInfo {
     id: String,
     name: String,
     category: String,
     description: Option<String>,
     density: Option<f64>,
+    /// Added by the user (editable), not from the bundled library.
+    user: bool,
 }
 
 #[derive(Serialize)]
@@ -182,7 +191,12 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
     }
 }
 
-type St<'a> = tauri::State<'a, AppState>;
+pub(crate) type St<'a> = tauri::State<'a, AppState>;
+
+/// The current materials (replaced when the user adds or removes one).
+pub(crate) fn mats(state: &St) -> Arc<Materials> {
+    Arc::clone(&state.materials.read().expect("materials lock"))
+}
 
 fn with_session<T>(
     state: &St,
@@ -190,7 +204,8 @@ fn with_session<T>(
 ) -> Result<T, String> {
     let mut guard = state.session.lock().map_err(|e| e.to_string())?;
     let s = guard.as_mut().ok_or("no design is open")?;
-    f(s, &state.materials)
+    let m = mats(state);
+    f(s, &m)
 }
 
 /// Apply an edit with undo: keep the old file, re-read the design.
@@ -222,7 +237,7 @@ fn open_design(path: String, state: St) -> Result<Workspace, String> {
         redo: Vec::new(),
         dirty: false,
     };
-    let w = workspace(&s, &state.materials);
+    let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
     Ok(w)
 }
@@ -289,11 +304,11 @@ fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
 
 #[tauri::command]
 fn library(state: St) -> Vec<MaterialInfo> {
-    library_of(&state.materials)
+    library_of(&mats(&state))
 }
 
-fn library_of(m: &Materials) -> Vec<MaterialInfo> {
-    m.lib
+pub(crate) fn library_of(lib: &Materials) -> Vec<MaterialInfo> {
+    lib.lib
         .materials
         .values()
         .map(|m| MaterialInfo {
@@ -302,13 +317,14 @@ fn library_of(m: &Materials) -> Vec<MaterialInfo> {
             category: m.category.clone(),
             description: m.description.clone(),
             density: m.property_at("density", 293.15).ok(),
+            user: lib.user_ids.contains(&m.id),
         })
         .collect()
 }
 
 #[tauri::command]
 fn materials_dir(state: St) -> String {
-    state.materials.dir.display().to_string()
+    mats(&state).dir.display().to_string()
 }
 
 /// A design named on the command line (`nr-app rocket.ork`, or "Open with").
@@ -409,7 +425,7 @@ fn landings(design: &Design, sim: usize, runs: Option<usize>) -> Value {
 /// models it takes a minute.
 #[tauri::command]
 async fn run_check(options: CheckOptions, state: St<'_>) -> Result<CheckReply, String> {
-    let m = Arc::clone(&state.materials);
+    let m = mats(&state);
     let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
     tauri::async_runtime::spawn_blocking(move || {
         let out = check::run(&mut design, &m.lib, &m.aliases, &options)?;
@@ -458,10 +474,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = find_materials(app)?;
-            let lib = Library::load_dir(&dir.join("library")).map_err(|e| e.to_string())?;
-            let aliases = Aliases::load(&dir.join("aliases.toml")).map_err(|e| e.to_string())?;
+            let user_dir = app.path().app_data_dir().ok().map(|d| d.join("materials"));
+            let m = Materials::load(dir, user_dir)?;
             app.manage(AppState {
-                materials: Arc::new(Materials { dir, lib, aliases }),
+                materials: std::sync::RwLock::new(Arc::new(m)),
                 session: Mutex::new(None),
             });
             Ok(())
@@ -478,6 +494,12 @@ fn main() {
             save_design,
             library,
             materials_dir,
+            matlib::material_detail,
+            matlib::material_schema,
+            matlib::save_material,
+            matlib::delete_material,
+            matlib::import_material,
+            matlib::export_material,
             startup_file,
             flight,
             run_check
@@ -492,11 +514,7 @@ mod tests {
 
     pub(super) fn materials() -> Materials {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        Materials {
-            lib: Library::load_dir(&root.join("materials/library")).unwrap(),
-            aliases: Aliases::load(&root.join("materials/aliases.toml")).unwrap(),
-            dir: root.join("materials"),
-        }
+        Materials::load(root.join("materials"), None).unwrap()
     }
 
     pub(super) fn session() -> Session {
@@ -638,6 +656,8 @@ mod fixtures {
         write("workspace.json", &workspace(&s, &m));
         let lib: Vec<MaterialInfo> = library_of(&m);
         write("library.json", &lib);
+        write("material.json", &matlib::detail(&m, "al-6061-t6").unwrap());
+        write("schema.json", &matlib::schema(&m));
         let mut d = s.design.clone();
         nr_core::sim::fill_flights(&mut d, false);
         write("flight.json", &nr_core::viewer::flight(&d, 2, 800));
