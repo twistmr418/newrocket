@@ -9,8 +9,8 @@ use crate::aerothermal::{self, Blunt, LocalFlow, Regime};
 use crate::constants::{GAMMA_AIR, R_AIR};
 use crate::design::{Component, Design, FinShape, FlightBranch, Geometry};
 use crate::materials::{Aliases, Library};
+use crate::shock;
 use crate::thermal::{Layer, Wall};
-use crate::{shapes, shock};
 use serde::Serialize;
 
 /// Analysis options.
@@ -186,21 +186,7 @@ enum Edge {
 
 /// Slope angle of a nose or transition profile at `x` from its fore end.
 fn profile_angle(c: &Component, x: f64) -> f64 {
-    let r = |x: f64| match &c.geometry {
-        Geometry::NoseCone {
-            shape,
-            shape_parameter,
-            aft_radius,
-            ..
-        } => shapes::radius(shape, x, *aft_radius, c.length, *shape_parameter),
-        Geometry::Transition {
-            shape,
-            fore_radius,
-            aft_radius,
-            ..
-        } => shapes::transition_radius(shape, x, *fore_radius, *aft_radius, c.length, 1.0),
-        _ => 0.0,
-    };
+    let r = |x: f64| c.geometry.radius_at(x, c.length).unwrap_or(0.0);
     let h = (1e-3 * c.length).max(1e-6);
     let (a, b) = ((x - h).max(0.0), (x + h).min(c.length));
     if b <= a {
@@ -223,7 +209,11 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
         edge: Edge::BehindNose,
     };
     match &c.geometry {
-        Geometry::NoseCone { thickness, .. } if *thickness > 0.0 => {
+        Geometry::NoseCone {
+            thickness,
+            flipped: false,
+            ..
+        } if *thickness > 0.0 => {
             v.push(StationSpec {
                 label: "tip".into(),
                 x: c.x,
@@ -249,13 +239,16 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
                 v.push(st);
             }
         }
-        Geometry::Transition { thickness, .. } | Geometry::Tube { thickness, .. }
+        // A flipped nose (tail cone) faces aft like a transition.
+        Geometry::Transition { thickness, .. }
+        | Geometry::Tube { thickness, .. }
+        | Geometry::NoseCone { thickness, .. }
             if *thickness > 0.0 && c.is_external() =>
         {
             for f in [0.1, 0.5, 0.9] {
                 let x = c.x + f * c.length;
                 let mut st = surf(format!("{:.0}% length", f * 100.0), x, x, false, *thickness);
-                if c.kind == "transition" {
+                if c.kind != "bodytube" {
                     st.edge = Edge::Surface(profile_angle(c, f * c.length));
                 }
                 v.push(st);

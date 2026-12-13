@@ -3,6 +3,7 @@
 //! All quantities are SI: metres, seconds, kilograms, kelvin, pascals, watts.
 //! Every public model has at least one reference case in `validation/cases`.
 
+pub mod aero;
 pub mod aerothermal;
 pub mod atmosphere;
 pub mod design;

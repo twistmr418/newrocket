@@ -6,6 +6,8 @@
 | `positions.csv` | Absolute position and length of every part in those files, as computed by OpenRocket itself |
 | `flights/dual-parachute-*.csv` | The first stored flight of "Dual parachute deployment", exported by OpenRocket's CSV exporter in SI and imperial units |
 | `DumpPositionsTest.java` | The JUnit test that produced the two items above |
+| `or2309/*.ork` | The same examples re-simulated with the OpenRocket 23.09 release, for checking our aerodynamics against the classic Barrowman method (newer OpenRocket uses a different fin–body interference model). Examples that 23.09 could not run are missing |
+| `RunSims.java` | Headless runner that re-simulates every simulation in a `.ork` with a released OpenRocket jar and saves the flight data |
 
 `cargo test` checks that our `.ork` reader places all 311 parts within
 1 µm of OpenRocket, that every example's stored flight reads back with an
@@ -25,3 +27,17 @@ cd openrocket && ./gradlew :core:test --tests dump.DumpPositionsTest
 OpenRocket reports a canted fin set's location after rotating it about its
 mid-chord, x + c/2 (1 − cos δ); the test applies that shift before
 comparing, since the mounting position is what structural analysis needs.
+
+To regenerate `or2309/`:
+
+```sh
+# OpenRocket-23.09.jar from the 23.09 release on github.com/openrocket/openrocket/releases
+javac -cp OpenRocket-23.09.jar RunSims.java
+java -Djava.awt.headless=true -cp OpenRocket-23.09.jar:. RunSims in.ork out.ork
+```
+
+OpenRocket 23.09 files store C_N but not C_Nα, so the reader derives C_Nα
+as C_N/α and the aerodynamics test compares only at angles of 2–10°, where
+that ratio is clean. For one- and two-fin sets the lift depends on which
+roll direction the wind comes from, which the file does not store, so the
+test checks that OpenRocket's value lies within our range over roll angle.

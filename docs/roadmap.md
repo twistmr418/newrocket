@@ -43,3 +43,13 @@ Durations assume about two developers working half-time.
 - [x] Launch-rail loads: side load on each rail button or lug while on the rail (rail-angle weight share plus crosswind normal force, two-support statics), rail-exit speed (matches OpenRocket within 5 %) and angle of attack at exit
 - [ ] Rail-button and screw strength
 - [ ] Compare verdicts with 3 flown rockets (gate to Phase 2): 2 of 3 done, see [validation-flights.md](validation-flights.md)
+
+## Phase 2 checklist
+
+- [x] Normal force and centre of pressure per part (Barrowman, as OpenRocket 23.09 computes it): nose, transitions and body lift, trapezoid, elliptical and freeform fins with fin–fin and body–fin interference, tube fins (Ribner ring airfoil), pods and side boosters, tail cones, and the wind's roll direction for one- and two-fin sets. Matches OpenRocket 23.09 within 0.2 % on C_Nα and 1 mm on CP over 17 example flights (`validation/openrocket/or2309`)
+- [ ] Fin–body interference from NACA Report 1307 (Pitts, Nielsen and Kaattari), which OpenRocket 26 adopted; its stored C_Nα runs about 20 % above classic Barrowman
+- [ ] Drag: skin friction, pressure, base and fin drag, checked against OpenRocket's stored drag
+- [ ] Motor thrust curves (.eng / .rse) and variable mass
+- [ ] 6-DOF integrator with recovery and staging events
+- [ ] Apogee within 2 % of OpenRocket on 20 reference designs
+- [ ] `nr check` simulates designs that have no stored flight
