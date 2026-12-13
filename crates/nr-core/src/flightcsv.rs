@@ -77,6 +77,7 @@ pub const COLUMN_NAMES: &[(&str, &str)] = &[
     ("Base drag coefficient (CD_base)", "base_drag_coeff"),
     ("Axial drag coefficient (CA)", "axial_drag_coeff"),
     ("Normal force coefficient (CN)", "normal_force_coeff"),
+    ("Normal force coefficient", "normal_force_coeff"),
     ("Normal force coefficient derivative (CNα)", "cna"),
     ("Pitch moment coefficient (Cm)", "pitch_moment_coeff"),
     ("Yaw moment coefficient", "yaw_moment_coeff"),
@@ -181,7 +182,7 @@ fn split_header(h: &str) -> (&str, &str) {
     }
 }
 
-fn key_for(name: &str) -> String {
+pub fn key_for(name: &str) -> String {
     COLUMN_NAMES
         .iter()
         .find(|(n, _)| n.eq_ignore_ascii_case(name))
@@ -247,7 +248,11 @@ pub fn parse(text: &str) -> Result<FlightBranch, CsvError> {
             // "# Event LIFTOFF occurred at t=0.016 seconds"
             if let Some(rest) = t.trim_start_matches(comment).trim().strip_prefix("Event ") {
                 let mut parts = rest.split_whitespace();
-                let kind = parts.next().unwrap_or_default().to_lowercase();
+                let kind = parts
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .replace('_', "");
                 let time = rest
                     .split("t=")
                     .nth(1)
@@ -282,6 +287,7 @@ pub fn parse(text: &str) -> Result<FlightBranch, CsvError> {
         }
     }
     branch.events.sort_by(|a, b| a.time.total_cmp(&b.time));
+    branch.fill_cna();
     Ok(branch)
 }
 

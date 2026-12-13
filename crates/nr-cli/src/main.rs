@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv] [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
@@ -24,13 +24,14 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     ExitCode::from(2)
 }
 
 struct CheckArgs {
     file: String,
     sim: Option<usize>,
+    flight: Option<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
     resin: Option<String>,
@@ -53,6 +54,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
     let mut a = CheckArgs {
         file,
         sim: None,
+        flight: None,
         materials: default_materials,
         adhesive: None,
         resin: None,
@@ -70,6 +72,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         match flag.as_str() {
             "--sim" => a.sim = Some(val()?.parse().map_err(|_| "--sim takes a number")?),
             "--materials" => a.materials = PathBuf::from(val()?),
+            "--flight" => a.flight = Some(PathBuf::from(val()?)),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
             "--transition-re" => {
@@ -106,7 +109,21 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
 }
 
 fn check(a: CheckArgs) -> Result<report::Status, String> {
-    let design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    // A flight exported from OpenRocket as CSV replaces the stored ones.
+    if let Some(path) = &a.flight {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut branch =
+            nr_core::flightcsv::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if branch.name.is_empty() {
+            branch.name = "Sustainer".into();
+        }
+        design.simulations = vec![nr_core::design::Simulation {
+            name: format!("{}", path.file_name().unwrap_or_default().to_string_lossy()),
+            branches: vec![branch],
+            ..Default::default()
+        }];
+    }
     let lib = Library::load_dir(&a.materials.join("library")).map_err(|e| e.to_string())?;
     let mut aliases =
         Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
@@ -303,9 +320,9 @@ fn print_report(
     let rail_lines = |out: &mut Vec<String>| {
         let Some(rl) = rail else { return };
         out.push(format!(
-            "  leaves the {} rail at {:.2} s and {:.1} m/s; a {:.0} m/s crosswind gives {:.1}° angle of attack there",
+            "  leaves the {}rail at {:.2} s and {:.1} m/s; a {:.0} m/s crosswind gives {:.1}° angle of attack there",
             rl.rail_length
-                .map(|l| format!("{l:.2} m"))
+                .map(|l| format!("{l:.2} m "))
                 .unwrap_or_default(),
             rl.exit_time,
             rl.exit_speed,

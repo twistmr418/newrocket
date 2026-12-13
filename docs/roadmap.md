@@ -42,4 +42,4 @@ Durations assume about two developers working half-time.
 - [ ] Breaking loads for common rocketry cords (Kevlar, elastic, Spectra) from a citable source; eye bolts and glue joints
 - [x] Launch-rail loads: side load on each rail button or lug while on the rail (rail-angle weight share plus crosswind normal force, two-support statics), rail-exit speed (matches OpenRocket within 5 %) and angle of attack at exit
 - [ ] Rail-button and screw strength
-- [ ] Compare verdicts with 3 flown rockets (gate to Phase 2)
+- [ ] Compare verdicts with 3 flown rockets (gate to Phase 2): 2 of 3 done, see [validation-flights.md](validation-flights.md)
