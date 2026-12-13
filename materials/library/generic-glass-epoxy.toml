@@ -1,7 +1,7 @@
 id = "generic-glass-epoxy"
 name = "Fiberglass laminate (generic glass/epoxy)"
 category = "composite"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data. Uses cured epoxy values as a proxy: the glass raises conductivity and lowers specific heat, so surface temperatures come out somewhat high (conservative)."
+description = "Generic class entry for glass/epoxy laminates and tubes. Strengths are room-temperature filament-wound tube values (conservative for flat fin stock); use --resin for the temperature limit."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -24,3 +24,26 @@ unit = "J/(kg*K)"
 value = 1110.0
 source = "et-cp"
 note = "Epoxy resin, cured, as a proxy for the laminate."
+
+[sources.norplex-fw251]
+title = "Norplex-Micarta, Technical Data Bulletin FW251 (filament-wound glass/epoxy tube)"
+url = "https://www.norplex-micarta.com/wp-content/uploads/2020/11/TDB_FW251.pdf"
+accessed = "2026-12-13"
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 2.0133e+08
+source = "norplex-fw251"
+note = "Axial, 29,200 psi, ASTM D695, condition A. Room temperature only here: hot strength depends on the resin."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 1.4410e+08
+source = "norplex-fw251"
+note = "20,900 psi, ASTM D790, condition A. Flat G10 sheet is much stronger (60,000 psi), so this is conservative for fins."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 4.1369e+09
+source = "norplex-fw251"
+note = "Axial compressive modulus, 0.6 Msi, ASTM D695. Conservative for buckling."

@@ -1,7 +1,7 @@
 id = "generic-hardwood"
 name = "Hardwood and plywood, e.g. birch (generic)"
 category = "wood"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry for hardwoods and plywood, e.g. birch. Strength values are plywood panel lower bounds, the weaker of the two."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -24,3 +24,22 @@ unit = "J/(kg*K)"
 value = 2000.0
 source = "et-c"
 note = "Oak, 2.0 kJ/(kg·K)."
+
+[sources.et-timber]
+title = "Engineering ToolBox, Wood, Panel and Structural Timber Products - Mechanical Properties"
+url = "https://www.engineeringtoolbox.com/timber-mechanical-properties-d_1789.html"
+accessed = "2026-12-13"
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 3.4e+07
+basis = "minimum"
+source = "et-timber"
+note = "Plywood fibre stress at elastic limit (the table's modulus of rupture), low end of 34–43 MPa. Solid birch is far stronger (85–114 MPa at 12 % moisture)."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 7.0e+09
+basis = "minimum"
+source = "et-timber"
+note = "Plywood modulus of elasticity, low end of 7–8.6 GPa."
