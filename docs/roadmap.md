@@ -32,7 +32,8 @@ Durations assume about two developers working half-time.
 - [x] Per-part safety report (text and JSON) and a self-contained 3D heat and margin viewer (`nr check --html`)
 - [x] Strength and stiffness data for paper tubes, plywood, balsa and fibreglass tubes (conservative lower bounds, sourced)
 - [ ] Strength data for polystyrene and other plastic nose cones, phenolic tubes and cardboard fins
-- [ ] Strength curves at temperature (today strength is only known near room temperature, so hot parts show NO DATA for stress)
+- [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
+- [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
 - [ ] Shock-layer edge conditions for surface heating above Mach 1
 - [ ] Deployment, landing and launch-rail loads
 - [ ] Compare verdicts with 3 flown rockets (gate to Phase 2)

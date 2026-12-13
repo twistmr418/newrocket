@@ -30,7 +30,7 @@ another). Useful options:
 | Option | Meaning |
 | --- | --- |
 | `--assign "Fin set=g10-fr4"` | use a library material for one part (repeatable) |
-| `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg |
+| `--adhesive west-105-205`, `--resin west-105-205` | check fin bonds and composite laminates against this epoxy's Tg; the resin's Tg also sets how much strength and stiffness hot composite parts keep |
 | `--gust 9` | design crosswind gust for bending loads, m/s |
 | `--fs 1.5` | factor of safety on stresses |
 | `--transition-re 5e5` | laminar flow until this Reynolds number (default: turbulent everywhere) |

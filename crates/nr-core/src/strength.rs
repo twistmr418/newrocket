@@ -19,6 +19,9 @@ pub struct StrengthOptions {
     pub flutter_ratio: f64,
     /// Poisson's ratio when the material has none recorded.
     pub default_poisson: f64,
+    /// Glass transition of the laminating resin, K, with a label naming it,
+    /// for composites that record no Tg of their own.
+    pub resin_tg: Option<(f64, String)>,
 }
 
 impl Default for StrengthOptions {
@@ -27,6 +30,7 @@ impl Default for StrengthOptions {
             factor_of_safety: 1.5,
             flutter_ratio: 1.5,
             default_poisson: 0.3,
+            resin_tg: None,
         }
     }
 }
@@ -94,21 +98,61 @@ fn library_material<'a>(
 }
 
 /// First of several properties the material has at temperature `t`.
-fn property(m: &Material, names: &[&str], t: f64) -> Result<(f64, String), String> {
+/// Glass transition of the resin that governs a composite's hot strength:
+/// the material's own (wet first), else the resin named for the run.
+fn composite_tg(m: &Material, opts: &StrengthOptions) -> Option<(f64, String)> {
+    if m.category != "composite" {
+        return None;
+    }
+    m.limit("glass_transition_wet")
+        .or_else(|| m.limit("glass_transition"))
+        .map(|tg| (tg, format!("its own Tg {:.0} °C", tg - 273.15)))
+        .or_else(|| opts.resin_tg.clone())
+}
+
+/// First of several properties the material has at temperature `t`.
+///
+/// Values are never extrapolated. The one exception is a composite above its
+/// recorded range with a known resin Tg: its room-temperature value is
+/// scaled by Chamis's published hygrothermal fit, which is conservative for
+/// fibre-dominated properties and reaches zero at Tg.
+fn property(
+    m: &Material,
+    names: &[&str],
+    t: f64,
+    tg: Option<&(f64, String)>,
+) -> Result<(f64, String), String> {
     let mut last = format!("no {} recorded for {}", names.join(" or "), m.name);
     for n in names {
+        let label = n.replace('_', " ");
         match m.property_at(n, t) {
-            Ok(v) => return Ok((v, n.replace('_', " "))),
+            Ok(v) => return Ok((v, label)),
             Err(e) if m.properties.contains_key(*n) => {
-                // Project rule: never use a value outside its temperature
-                // range. Say what the room-temperature value is, so the user
-                // knows what data would settle it.
-                last = match m.property_at(n, ROOM) {
+                let room = m.property_at(n, ROOM);
+                if let (Ok(v0), Some((tg, src))) = (&room, tg) {
+                    if t > ROOM {
+                        let f = safety::chamis_retention(*tg, t, *tg, ROOM);
+                        return Ok((
+                            v0 * f,
+                            format!(
+                                "{label} {:.0} % of its room value at {:.0} °C (Chamis resin-softening fit, NASA TM-83320, using {src})",
+                                100.0 * f,
+                                t - 273.15
+                            ),
+                        ));
+                    }
+                }
+                // Say what the room-temperature value is, so the user knows
+                // what data would settle it.
+                last = match room {
                     Ok(v) => format!(
-                        "{e}; the room-temperature {} is {:.3e}, with no value recorded at {:.0} °C",
-                        n.replace('_', " "),
-                        v,
-                        t - 273.15
+                        "{e}; the room-temperature {label} is {v:.3e}, with no value recorded at {:.0} °C{}",
+                        t - 273.15,
+                        if m.category == "composite" {
+                            " (give the resin with --resin to estimate it)"
+                        } else {
+                            ""
+                        }
                     ),
                     Err(_) => e.to_string(),
                 };
@@ -211,7 +255,11 @@ pub fn analyse(
         let mut stress_profile: Vec<[f64; 2]> = Vec::new();
         let mut utilisation_profile: Vec<[f64; 2]> = Vec::new();
         let mut utilisation: Option<f64> = None;
-        let mut note_util = |u: f64| utilisation = Some(utilisation.map_or(u, |x: f64| x.max(u)));
+        let mut note_util = |u: f64| {
+            // Capped so a zero allowable (resin above Tg) stays a finite number.
+            let u = if u.is_finite() { u.min(99.99) } else { 99.99 };
+            utilisation = Some(utilisation.map_or(u, |x: f64| x.max(u)));
+        };
 
         if !sections.is_empty() {
             // Worst combined compressive stress over stations and time.
@@ -250,7 +298,12 @@ pub fn analyse(
                 );
                 match mat {
                     Some(m) => {
-                        match property(m, &["compressive_strength", "yield_strength"], temp) {
+                        match property(
+                            m,
+                            &["compressive_strength", "yield_strength"],
+                            temp,
+                            composite_tg(m, opts).as_ref(),
+                        ) {
                             Ok((allow, label)) => {
                                 note_util(worst.0 * fs / allow);
                                 allow_min = Some(allow_min.map_or(allow, |a| a.min(allow)));
@@ -269,9 +322,14 @@ pub fn analyse(
                                 Some(worst.1),
                             )),
                         }
-                        match property(m, &["youngs_modulus", "flexural_modulus"], temp) {
+                        match property(
+                            m,
+                            &["youngs_modulus", "flexural_modulus"],
+                            temp,
+                            composite_tg(m, opts).as_ref(),
+                        ) {
                             Ok((e_mod, label)) => {
-                                let nu = property(m, &["poisson_ratio"], temp)
+                                let nu = property(m, &["poisson_ratio"], temp, None)
                                     .map_or(opts.default_poisson, |p| p.0);
                                 let cr = tube.buckling_stress(e_mod, nu);
                                 note_util(worst.0 * fs / cr);
@@ -302,7 +360,16 @@ pub fn analyse(
             if let Some(a) = allow_min {
                 utilisation_profile = stress_profile
                     .iter()
-                    .map(|p| [p[0], p[1] * fs / a])
+                    .map(|p| {
+                        [
+                            p[0],
+                            if a > 0.0 {
+                                (p[1] * fs / a).min(99.99)
+                            } else {
+                                99.99
+                            },
+                        ]
+                    })
                     .collect();
             }
         }
@@ -338,6 +405,7 @@ pub fn analyse(
                         m,
                         &["flexural_strength", "tensile_strength", "yield_strength"],
                         temp,
+                        composite_tg(m, opts).as_ref(),
                     )
                 }) {
                     Some(Ok((allow, label))) => {
@@ -364,16 +432,26 @@ pub fn analyse(
                 }
             }
             // Flutter.
-            let g = mat
-                .and_then(|m| m.property_at("shear_modulus", temp).ok())
-                .map(|g| (g, "library"))
-                .or_else(|| {
-                    c.material
-                        .as_ref()
-                        .map(|m| m.shear_modulus)
-                        .filter(|g| *g > 0.0)
-                        .map(|g| (g, "design file"))
-                });
+            let in_library = mat.and_then(|m| m.property_at("shear_modulus", temp).ok());
+            let mut g = in_library.map(|g| (g, "library".to_string())).or_else(|| {
+                c.material
+                    .as_ref()
+                    .map(|m| m.shear_modulus)
+                    .filter(|g| *g > 0.0)
+                    .map(|g| (g, "design file".to_string()))
+            });
+            // A room-temperature shear modulus of a composite softens with its
+            // resin; shear is the most matrix-dominated stiffness of all.
+            if let (None, Some(m), Some((gv, src))) = (in_library, mat, g.as_mut()) {
+                if let Some((tg, tg_src)) = composite_tg(m, opts).filter(|_| temp > ROOM) {
+                    let f = safety::chamis_retention(tg, temp, tg, ROOM);
+                    *gv *= f;
+                    *src = format!(
+                        "{src}, × {f:.2} for resin softening at {:.0} °C (Chamis fit, {tg_src})",
+                        temp - 273.15
+                    );
+                }
+            }
             let planform = FinPlanform {
                 root_chord: root,
                 tip_chord: shape.equivalent_tip_chord(),
@@ -396,7 +474,11 @@ pub fn analyse(
                         })
                         .min_by(|a, b| a.0.total_cmp(&b.0));
                     if let Some((_, vf, v, time)) = worst {
-                        note_util(v * opts.flutter_ratio / vf);
+                        note_util(if vf > 0.0 {
+                            v * opts.flutter_ratio / vf
+                        } else {
+                            f64::MAX
+                        });
                         let status: Status =
                             safety::flutter_verdict(vf, v, opts.flutter_ratio).into();
                         checks.push(Check {
