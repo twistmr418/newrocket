@@ -463,3 +463,69 @@ fn wound_tubes_match_lamination_theory() {
         }
     }
 }
+
+/// Square cantilever plate: the first two modes are bending
+/// (ω a² √(ρt/D) = 3.4917) and torsion (8.5246), Leissa NASA SP-160
+/// table 4.53. The modal flutter check must pick them out as such.
+#[test]
+fn fin_modes_are_bending_then_torsion() {
+    if skip() {
+        return;
+    }
+    let (a, t): (f64, f64) = (0.08, 0.002);
+    let fin = nr_core::flutter::Fin {
+        root_chord: a,
+        tip_chord: a,
+        sweep: 0.0,
+        span: a,
+        thickness: t,
+        youngs_modulus: E,
+        poisson: NU,
+        density: RHO,
+    };
+    let m = fin.modes().unwrap();
+    let d = E * t.powi(3) / (12.0 * (1.0 - NU * NU));
+    let unit = 1.0 / (2.0 * PI * a * a) * (d / (RHO * t)).sqrt();
+    assert!((m.bending_hz / (3.4917 * unit) - 1.0).abs() < 0.02, "{m:?}");
+    assert!((m.torsion_hz / (8.5246 * unit) - 1.0).abs() < 0.03, "{m:?}");
+    // A rectangular plate twists about its mid-chord.
+    assert!(m.a.abs() < 0.05, "{m:?}");
+}
+
+/// A G10 hobby fin at sea level: the modal flutter speed and the NACA TN
+/// 4197 formula rest on different assumptions but should land within
+/// the formula's own 10–20 % scatter (268 vs 277 m/s when written).
+#[test]
+fn modal_flutter_vs_tn4197() {
+    if skip() {
+        return;
+    }
+    let (e, nu, rho) = (18.6e9, 0.12, 1850.0);
+    let g = e / (2.0 * (1.0 + nu));
+    let fin = nr_core::flutter::Fin {
+        root_chord: 0.15,
+        tip_chord: 0.06,
+        sweep: 0.08,
+        span: 0.08,
+        thickness: 0.0016,
+        youngs_modulus: e,
+        poisson: nu,
+        density: rho,
+    };
+    let air = nr_core::atmosphere::standard(0.0, 0.0).unwrap();
+    let m = fin.modes().unwrap();
+    let (v, regime) = m.speed(air.density, air.speed_of_sound, 6.0).unwrap();
+    let tn = nr_core::structures::flutter_speed(
+        &nr_core::structures::FinPlanform {
+            root_chord: 0.15,
+            tip_chord: 0.06,
+            semi_span: 0.08,
+            thickness: 0.0016,
+        },
+        g,
+        air.pressure,
+        air.speed_of_sound,
+    );
+    eprintln!("modes {m:?}\nmodal {v:.0} m/s ({regime:?}), TN 4197 {tn:.0} m/s");
+    assert!(v / tn > 0.75 && v / tn < 1.33, "{v} vs {tn}");
+}

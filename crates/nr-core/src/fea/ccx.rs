@@ -112,6 +112,9 @@ pub struct Results {
     pub stress: Vec<(usize, usize, [f64; 6])>,
     /// Buckling factors or natural frequencies (Hz).
     pub eigenvalues: Vec<f64>,
+    /// Shape of every mode, for modal and buckling analyses (the first is
+    /// also in `displacement`).
+    pub modes: Vec<Vec<[f64; 3]>>,
 }
 
 impl Results {
@@ -419,14 +422,14 @@ pub fn parse_dat(dat: &str, n_nodes: usize, analysis: &Analysis) -> Result<Resul
     };
     let mut block = "";
     let mut eig_table = false;
-    let mut first_disp_block = true;
-    let mut in_disp = false;
+    let modal = !matches!(analysis, Analysis::Static);
     for line in dat.lines() {
         let t = line.trim();
         if t.starts_with("displacements") {
-            // Modal and buckling decks print one block per mode: keep the first.
-            in_disp = first_disp_block;
-            first_disp_block = false;
+            // Modal and buckling decks print one block per mode.
+            if modal {
+                r.modes.push(vec![[0.0; 3]; n_nodes]);
+            }
             block = "u";
             continue;
         }
@@ -464,10 +467,14 @@ pub fn parse_dat(dat: &str, n_nodes: usize, analysis: &Analysis) -> Result<Resul
             }
         }
         match block {
-            "u" if in_disp && f.len() == 4 && nums.len() == 4 => {
+            "u" if f.len() == 4 && nums.len() == 4 => {
                 let i = nums[0] as usize;
                 if (1..=n_nodes).contains(&i) {
-                    r.displacement[i - 1] = [nums[1], nums[2], nums[3]];
+                    let u = [nums[1], nums[2], nums[3]];
+                    match r.modes.last_mut() {
+                        Some(m) => m[i - 1] = u,
+                        None => r.displacement[i - 1] = u,
+                    }
                 }
             }
             "s" if f.len() >= 8 && nums.len() >= 8 => {
@@ -479,6 +486,9 @@ pub fn parse_dat(dat: &str, n_nodes: usize, analysis: &Analysis) -> Result<Resul
             }
             _ => {}
         }
+    }
+    if let Some(m) = r.modes.first() {
+        r.displacement = m.clone();
     }
     if matches!(analysis, Analysis::Static) && r.stress.is_empty() {
         return Err("CalculiX wrote no stresses".into());
