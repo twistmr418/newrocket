@@ -77,7 +77,7 @@ fn row(out: &mut String, label: &str, unit: &str, s: Option<Stats>) {
 }
 
 pub fn run(a: Args) -> Result<(), String> {
-    let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let mut design = nr_core::designfile::read_path(Path::new(&a.file))?;
     for n in nr_core::motordb::fill_missing(&mut design, &a.motors) {
         eprintln!("note: {n}");
     }

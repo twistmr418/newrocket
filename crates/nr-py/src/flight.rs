@@ -54,7 +54,7 @@ pub struct Flight {
 #[pyfunction]
 #[pyo3(signature = (path, motors=None))]
 fn load(path: &str, motors: Option<Vec<String>>) -> PyResult<Design> {
-    let mut inner = nr_core::ork::read_file(std::path::Path::new(path)).map_err(err)?;
+    let mut inner = nr_core::designfile::read_path(std::path::Path::new(path)).map_err(err)?;
     let extra: Vec<std::path::PathBuf> = motors
         .unwrap_or_default()
         .into_iter()

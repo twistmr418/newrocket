@@ -34,7 +34,9 @@ pub(crate) struct Materials {
 /// The open design, with undo and redo.
 struct Session {
     path: PathBuf,
-    file: OrkFile,
+    /// The `.ork` being edited; `None` for a newrocket design file, which
+    /// is checked here and edited in a text editor.
+    file: Option<OrkFile>,
     design: Design,
     undo: Vec<OrkFile>,
     redo: Vec<OrkFile>,
@@ -91,6 +93,8 @@ struct Workspace {
     dirty: bool,
     can_undo: bool,
     can_redo: bool,
+    /// Parts can be edited here (an `.ork`), not only checked.
+    editable: bool,
 }
 
 #[derive(Serialize)]
@@ -152,7 +156,11 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     .resolve_part(&c.name, material.as_deref())
                     .map(str::to_string),
                 material,
-                properties: s.file.properties(&c.id).unwrap_or_default(),
+                properties: s
+                    .file
+                    .as_ref()
+                    .and_then(|f| f.properties(&c.id).ok())
+                    .unwrap_or_default(),
                 mass: c.mass,
             }
         })
@@ -187,6 +195,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
         warnings: design.warnings.clone(),
         dirty: s.dirty,
         can_undo: !s.undo.is_empty(),
+        editable: s.file.is_some(),
         can_redo: !s.redo.is_empty(),
     }
 }
@@ -208,16 +217,25 @@ fn with_session<T>(
     f(s, &m)
 }
 
+const NOT_EDITABLE: &str =
+    "This is a newrocket design file: edit it in a text editor, or open the .ork to edit it here.";
+
+fn cur_mut(s: &mut Session) -> Result<&mut OrkFile, String> {
+    s.file.as_mut().ok_or_else(|| NOT_EDITABLE.to_string())
+}
+
 /// Apply an edit with undo: keep the old file, re-read the design.
 fn edit(
     state: &St,
     f: impl FnOnce(&mut OrkFile, &Materials) -> Result<(), String>,
 ) -> Result<Workspace, String> {
     with_session(state, |s, m| {
-        let mut next = s.file.clone();
+        let cur = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        let mut next = cur.clone();
         f(&mut next, m)?;
         let design = load(&next)?;
-        s.undo.push(std::mem::replace(&mut s.file, next));
+        let old = std::mem::replace(cur_mut(s)?, next);
+        s.undo.push(old);
         s.redo.clear();
         s.design = design;
         s.dirty = true;
@@ -227,8 +245,15 @@ fn edit(
 
 #[tauri::command]
 fn open_design(path: String, state: St) -> Result<Workspace, String> {
-    let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
-    let design = load(&file)?;
+    let (file, design) = if nr_core::designfile::is_design_file(Path::new(&path)) {
+        let mut d = nr_core::designfile::read_path(Path::new(&path))?;
+        nr_core::motordb::fill_missing(&mut d, &[]);
+        (None, d)
+    } else {
+        let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
+        let design = load(&file)?;
+        (Some(file), design)
+    };
     let s = Session {
         path: PathBuf::from(&path),
         file,
@@ -273,7 +298,8 @@ fn undo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let prev = s.undo.pop().ok_or("nothing to undo")?;
         s.design = load(&prev)?;
-        s.redo.push(std::mem::replace(&mut s.file, prev));
+        let old = std::mem::replace(cur_mut(s)?, prev);
+        s.redo.push(old);
         s.dirty = true;
         Ok(workspace(s, m))
     })
@@ -284,7 +310,8 @@ fn redo(state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let next = s.redo.pop().ok_or("nothing to redo")?;
         s.design = load(&next)?;
-        s.undo.push(std::mem::replace(&mut s.file, next));
+        let old = std::mem::replace(cur_mut(s)?, next);
+        s.undo.push(old);
         s.dirty = true;
         Ok(workspace(s, m))
     })
@@ -295,7 +322,25 @@ fn redo(state: St) -> Result<Workspace, String> {
 fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let to = path.map(PathBuf::from).unwrap_or_else(|| s.path.clone());
-        std::fs::write(&to, s.file.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
+        if nr_core::designfile::is_design_file(&to) {
+            // Exporting as a design file keeps the .ork open for editing.
+            let mut d = s.design.clone();
+            for sim in &mut d.simulations {
+                sim.branches.clear();
+            }
+            let text = nr_core::designfile::to_toml(&d)?;
+            std::fs::write(&to, text).map_err(|e| format!("{}: {e}", to.display()))?;
+            if s.file.is_none() {
+                s.path = to;
+                s.dirty = false;
+            }
+            return Ok(workspace(s, m));
+        }
+        let file = s
+            .file
+            .as_ref()
+            .ok_or("newrocket can't write a .ork from a design file yet; save it as a .nr.toml")?;
+        std::fs::write(&to, file.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
         s.path = to;
         s.dirty = false;
         Ok(workspace(s, m))
@@ -524,7 +569,7 @@ mod tests {
         Session {
             design: load(&file).unwrap(),
             path,
-            file,
+            file: Some(file),
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
@@ -609,9 +654,11 @@ mod tests {
             .clone();
         let al = m.lib.get("al-6061-t6").unwrap();
         s.file
+            .as_mut()
+            .unwrap()
             .set_material(&fins, &format!("{} [{}]", al.name, al.id), Some(2700.0))
             .unwrap();
-        let mut d = nr_core::ork::read_bytes(&s.file.to_bytes()).unwrap();
+        let mut d = nr_core::ork::read_bytes(&s.file.as_ref().unwrap().to_bytes()).unwrap();
         let out = check::run(
             &mut d,
             &m.lib,

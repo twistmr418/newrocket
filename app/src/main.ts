@@ -138,6 +138,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
   for (const id of ["save", "saveAs", "run"]) $<HTMLButtonElement>(id).disabled = false;
+  $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("undo").disabled = !ws.can_undo;
   $<HTMLButtonElement>("redo").disabled = !ws.can_redo;
   renderFlights(ws, fresh);
@@ -156,7 +157,11 @@ async function openPath(path: string) {
 }
 
 async function openDialog() {
-  const path = await open({ multiple: false, directory: false, filters: [{ name: "OpenRocket design", extensions: ["ork"] }] });
+  const path = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Rocket design", extensions: ["ork", "toml"] }, { name: "OpenRocket design", extensions: ["ork"] }, { name: "newrocket design", extensions: ["toml"] }],
+  });
   if (typeof path === "string") await openPath(path);
 }
 
@@ -172,15 +177,22 @@ async function saveDesign(as: boolean) {
   if (!state.ws) return;
   let path: string | null = null;
   if (as) {
-    path = await save({ defaultPath: state.ws.path, filters: [{ name: "OpenRocket design", extensions: ["ork"] }] });
+    const base = state.ws.path.replace(/(\.nr)?\.(ork|toml)$/i, "");
+    const filters = [
+      { name: "OpenRocket design", extensions: ["ork"] },
+      { name: "newrocket design (text, for version control)", extensions: ["toml"] },
+    ];
+    path = await save({ defaultPath: state.ws.editable ? `${base}.ork` : `${base}.nr.toml`, filters: state.ws.editable ? filters : [filters[1]] });
     if (!path) return;
+    if (/\.toml$/i.test(path) && !/\.nr\.toml$/i.test(path)) path = path.replace(/\.toml$/i, ".nr.toml");
   }
   const ws = await call<Workspace>("save_design", { path });
   if (ws) {
+    const text = path && /\.toml$/i.test(path);
     state.ws = ws;
-    $("dirty").hidden = true;
+    $("dirty").hidden = !ws.dirty;
     $("fileName").textContent = ws.file_name;
-    toast(`Saved ${ws.file_name}. It opens in OpenRocket as before.`);
+    toast(text ? `Wrote ${path!.split(/[\\/]/).pop()}: the design as text, one block per part. Flights are flown again when it is checked.` : `Saved ${ws.file_name}. It opens in OpenRocket as before.`);
   }
 }
 
@@ -426,7 +438,7 @@ function partPanel(p: PartInfo): string {
         <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit === "mm" ? "<span>mm</span>" : ""}</div>`;
     })
     .join("");
-  let out = `<input class="title-input" id="pname" value="${esc(p.name)}" aria-label="Part name">
+  let out = `<input class="title-input" id="pname" value="${esc(p.name)}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
     <p class="sub">${esc(KIND[p.kind] ?? p.kind)}${p.mass > 0 ? `, ${fmt.kg(p.mass)}` : ""}${r ? `. <span style="color:${STATUS[r.status]}">${STATUS_LABEL[r.status]}</span>` : ""}</p>`;
   if (mats) {
     const lib = state.library.find((m) => m.id === p.library_id);
@@ -434,6 +446,7 @@ function partPanel(p: PartInfo): string {
       <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}. <button class="link" id="pmatInfo">See its data</button>` : "Not in the materials library, so its strength can't be checked. Pick a library material, or <button class=\"link\" id=\"pmatAdd\">add yours</button>."}</p></div>`;
   }
   if (fields) out += `<h3>Dimensions</h3><div class="fields">${fields}</div>`;
+  if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   if (r) {
     const peak = r.peak_temperature != null ? `Peak skin ${fmt.c(r.peak_temperature)}. ` : "";
     const util = r.utilisation != null ? `Uses ${Math.min(999, r.utilisation * 100).toFixed(0)} % of its strength, with the factor of safety.` : "";
@@ -455,7 +468,7 @@ function materialSelect(p: PartInfo): string {
     .map(([g, ms]) => `<optgroup label="${esc(g[0].toUpperCase() + g.slice(1))}">${ms.map((m) => `<option value="${m.id}" ${m.id === p.library_id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</optgroup>`)
     .join("");
   const current = p.library_id ? "" : `<option value="" selected>${esc(p.material ?? "No material")} (from the file)</option>`;
-  return `<select id="pmat" aria-label="Material">${current}${opts}</select>`;
+  return `<select id="pmat" aria-label="Material" ${state.ws?.editable ? "" : "disabled"}>${current}${opts}</select>`;
 }
 
 function wirePartPanel(p: PartInfo) {

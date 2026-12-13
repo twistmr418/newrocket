@@ -175,6 +175,14 @@ it, or import one someone sent you.
 
 ![Materials library](docs/images/app-materials.png)
 
+**Design files.** Besides `.ork`, newrocket reads and writes its own
+`.nr.toml`: the design as plain text, one block per part, parents named by
+id, so it sits well in Git and a change shows as a small diff. Flight data
+is not stored; checks fly the design again. `nr convert rocket.ork
+rocket.nr.toml` writes one, as does **Save as** in the app; every command
+and the app open either. Parts of a `.nr.toml` are edited in a text editor
+(the app checks it but edits `.ork` files only).
+
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
 

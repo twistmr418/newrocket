@@ -4,10 +4,11 @@
 //! Axial position `x` is measured from the nose tip towards the tail, in
 //! metres, as in OpenRocket.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A material as stored in a design file (not yet matched to the library).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DesignMaterial {
     pub name: String,
     /// bulk (kg/m³), surface (kg/m²) or line (kg/m).
@@ -19,7 +20,7 @@ pub struct DesignMaterial {
 }
 
 /// Parachute shroud lines.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShroudLines {
     pub count: u32,
     /// Length of each line, m.
@@ -28,7 +29,8 @@ pub struct ShroudLines {
 }
 
 /// Fin planform shapes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "outline", rename_all = "snake_case")]
 pub enum FinShape {
     Trapezoid {
         root_chord: f64,
@@ -148,7 +150,8 @@ impl FinShape {
 }
 
 /// Part geometry by kind.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Geometry {
     NoseCone {
         shape: String,
@@ -257,7 +260,7 @@ impl Geometry {
 }
 
 /// One part of the rocket.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Component {
     pub id: String,
     pub name: String,
@@ -313,7 +316,7 @@ impl Component {
 }
 
 /// A stage: a named group of parts that can separate.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stage {
     pub id: String,
     pub name: String,
@@ -332,7 +335,7 @@ pub struct Stage {
 
 /// A trigger for an action: `launch`, `ignition`, `burnout`, `ejection`,
 /// `apogee`, `altitude`, `upperignition`, `automatic`, `never`, ...
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventSpec {
     pub event: String,
     /// For `altitude`: the height above launch, m.
@@ -341,7 +344,7 @@ pub struct EventSpec {
 }
 
 /// An event with per-flight-configuration overrides.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConfigEvent {
     pub default: EventSpec,
     pub per_config: BTreeMap<String, EventSpec>,
@@ -357,7 +360,7 @@ impl ConfigEvent {
 }
 
 /// A motor loaded in a mount for one flight configuration.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MountedMotor {
     /// Key into [`Design::motor_data`] when the file carries the curve.
     pub digest: Option<String>,
@@ -372,7 +375,7 @@ pub struct MountedMotor {
 }
 
 /// A part that holds motors (an inner tube or body tube).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotorMount {
     pub component: usize,
     /// How far the motor sticks out of the aft end, m.
@@ -385,7 +388,7 @@ pub struct MotorMount {
 }
 
 /// A flight event from a stored simulation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightEvent {
     pub time: f64,
     pub kind: String,
@@ -394,7 +397,7 @@ pub struct FlightEvent {
 }
 
 /// One flight branch (a stage's own trajectory after separation).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct FlightBranch {
     pub name: String,
     pub events: Vec<FlightEvent>,
@@ -466,7 +469,7 @@ impl FlightBranch {
 }
 
 /// A stored simulation with its flight data.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Simulation {
     pub name: String,
     pub motor_config: Option<String>,
@@ -482,11 +485,13 @@ pub struct Simulation {
     pub extensions: Vec<String>,
     /// Monte Carlo landing-dispersion settings (OpenRocket 26).
     pub dispersion: Option<crate::montecarlo::Settings>,
+    /// Flight data is not written to design files; it is flown again.
+    #[serde(skip)]
     pub branches: Vec<FlightBranch>,
 }
 
 /// A complete design.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Design {
     pub name: String,
     pub designer: Option<String>,
@@ -494,6 +499,7 @@ pub struct Design {
     pub components: Vec<Component>,
     pub simulations: Vec<Simulation>,
     /// Things the reader could not represent exactly.
+    #[serde(skip)]
     pub warnings: Vec<String>,
     pub motor_mounts: Vec<MotorMount>,
     /// Thrust curves carried in the file, by digest.

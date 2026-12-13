@@ -5,7 +5,7 @@
 use std::f64::consts::PI;
 
 /// One motor's thrust curve and mass history.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Motor {
     pub manufacturer: String,
     pub designation: String,
