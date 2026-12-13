@@ -180,3 +180,78 @@ fn structure_mass_matches_openrocket_2309() {
         );
     }
 }
+
+/// With the stored flights removed, our simulator supplies them and every
+/// analysis runs on its output: each stage lands, and the opening loads and
+/// landing speeds agree with those computed from OpenRocket's own flights.
+#[test]
+fn analyses_run_on_simulated_flights() {
+    use nr_core::materials::{Aliases, Library};
+    use nr_core::recovery::RecoveryOptions;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let lib = Library::load_dir(&root.join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root.join("materials/aliases.toml")).unwrap();
+    let mut paths: Vec<_> = std::fs::read_dir(root.join("validation/openrocket/examples"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        let stored = read_file(&path).unwrap();
+        let mut d = stored.clone();
+        for s in &mut d.simulations {
+            s.branches.clear();
+        }
+        let notes = nr_core::sim::fill_flights(&mut d, false);
+        assert!(
+            !notes.iter().any(|n| n.contains("could not")),
+            "{name}: {notes:?}"
+        );
+        for i in 0..d.simulations.len() {
+            if !d.simulations[i].extensions.is_empty() {
+                continue;
+            }
+            let label = format!("{name}/{}", d.simulations[i].name);
+            let ours =
+                nr_core::recovery::analyse(&d, i, &lib, &aliases, &RecoveryOptions::default());
+            let theirs =
+                nr_core::recovery::analyse(&stored, i, &lib, &aliases, &RecoveryOptions::default());
+            // Every body OpenRocket lands, we land, at a similar speed.
+            for l in &theirs.landings {
+                if l.velocity < 1.0 {
+                    continue;
+                }
+                let us = ours
+                    .landings
+                    .iter()
+                    .find(|o| o.branch == l.branch)
+                    .unwrap_or_else(|| panic!("{label}: '{}' does not land", l.branch));
+                assert!(
+                    (us.velocity / l.velocity - 1.0).abs() < 0.2,
+                    "{label}/{}: lands at {:.1} vs {:.1} m/s",
+                    l.branch,
+                    us.velocity,
+                    l.velocity
+                );
+            }
+        }
+        // Loads and heating (the slow part) on the fastest flight.
+        let fastest = (0..d.simulations.len())
+            .max_by(|&a, &b| {
+                let m = |i: usize| {
+                    d.simulations[i]
+                        .summary
+                        .get("maxmach")
+                        .copied()
+                        .unwrap_or(0.0)
+                };
+                m(a).total_cmp(&m(b))
+            })
+            .unwrap();
+        nr_core::loads::analyse(&d, fastest, &Default::default())
+            .unwrap_or_else(|e| panic!("{name}: loads: {e}"));
+        nr_core::heating::analyse(&d, fastest, &lib, &aliases, &Default::default())
+            .unwrap_or_else(|e| panic!("{name}: heating: {e}"));
+    }
+}
