@@ -13,6 +13,7 @@ use nr_core::design::{Design, Geometry};
 use nr_core::heating::{self, HeatingOptions};
 use nr_core::loads::{self, LoadOptions};
 use nr_core::materials::{Aliases, Library};
+use nr_core::rail::{self, RailOptions};
 use nr_core::recovery::{self, RecoveryOptions};
 use nr_core::report::{self, ReportOptions};
 use nr_core::strength::{self, StrengthOptions};
@@ -222,7 +223,10 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             "bulkheads are simply supported plates loaded over a {:.1} mm radius at the centre (eye-bolt washer); Poisson's ratio 0.5 when the library has none (conservative); eye bolts, glue joints and knots not checked",
             rec_defaults.anchor_radius * 1000.0
         ),
-        "launch-rail loads are not yet checked".to_string(),
+        format!(
+            "rail side loads: rail angle's share of the weight at the CG plus the normal force at the CP in a {:.0} m/s crosswind (or the simulation's wind if larger), split between the outermost rail guides; rail-button and screw strength not checked",
+            a.gust
+        ),
     ]);
     let rec_opts = RecoveryOptions {
         opening_shock_factor: a.opening_shock,
@@ -230,6 +234,17 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         ..Default::default()
     };
     let rec = recovery::analyse(&design, sim, &lib, &aliases, &rec_opts);
+    let rail_result = rail::analyse(
+        &design,
+        sim,
+        &RailOptions {
+            gust_speed: a.gust,
+            ..Default::default()
+        },
+    );
+    if let Some(r) = &rail_result {
+        warnings.extend(r.warnings.iter().cloned());
+    }
     warnings.extend(rec.warnings.iter().cloned());
     let mut rep = report::build(
         &design,
@@ -249,11 +264,12 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             rep.add_checks(&design, pc.component, id, std::slice::from_ref(&pc.check));
         }
     }
-    print_report(&rep, &rec);
+    print_report(&rep, &rec, rail_result.as_ref());
     if let Some(path) = &a.json {
         let json = serde_json::json!({
             "report": rep,
             "recovery": rec,
+            "rail": rail_result,
             "heating": heating,
             "load_envelope": strength_result.as_ref().map(|s| &s.envelope),
             "loads_at_max_q": load_result.as_ref().and_then(|l| l.samples.iter().max_by(|a, b| a.q.total_cmp(&b.q))),
@@ -279,7 +295,32 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
     Ok(rep.status)
 }
 
-fn print_report(r: &report::Report, rec: &recovery::RecoveryResult) {
+fn print_report(
+    r: &report::Report,
+    rec: &recovery::RecoveryResult,
+    rail: Option<&rail::RailResult>,
+) {
+    let rail_lines = |out: &mut Vec<String>| {
+        let Some(rl) = rail else { return };
+        out.push(format!(
+            "  leaves the {} rail at {:.2} s and {:.1} m/s; a {:.0} m/s crosswind gives {:.1}° angle of attack there",
+            rl.rail_length
+                .map(|l| format!("{l:.2} m"))
+                .unwrap_or_default(),
+            rl.exit_time,
+            rl.exit_speed,
+            rl.crosswind,
+            rl.exit_aoa
+        ));
+        for s in &rl.supports {
+            out.push(format!(
+                "  {:<24} side load up to {:.0} N (at {:.2} s)",
+                s.name.chars().take(24).collect::<String>(),
+                s.peak_force,
+                s.time
+            ));
+        }
+    };
     println!(
         "{} — {} (max Mach {:.2})\n",
         r.design, r.simulation, r.max_mach
@@ -327,6 +368,14 @@ fn print_report(r: &report::Report, rec: &recovery::RecoveryResult) {
             if c.status != report::Status::Pass {
                 println!("          {}: {} — {}", c.name, c.status.label(), c.detail);
             }
+        }
+    }
+    let mut lines = Vec::new();
+    rail_lines(&mut lines);
+    if !lines.is_empty() {
+        println!("\nlaunch rail:");
+        for l in lines {
+            println!("{l}");
         }
     }
     if !rec.deployments.is_empty() || !rec.landings.is_empty() {
