@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HEAT, STRESS, STATUS, sample } from "./ramps";
 import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
+import { hardware } from "./hardware";
 
 export type ColourMode = "model" | "heat" | "stress" | "verdict";
 
@@ -122,12 +123,15 @@ export class Rocket {
     this.length = geo.length;
     this.radius = geo.max_radius;
     const L = geo.length;
+    const byIdx = new Map(geo.parts.map((q) => [q.index, q] as const));
     for (const p of geo.parts) {
-      const g = this.build(p, L);
+      // Mass-only parts (eye bolts, cords, retainers...) get a model from their name.
+      const hw = p.shape === "other" ? hardware(p, L, this.bayRadius(p, byIdx), p.parent != null ? byIdx.get(p.parent) ?? null : null) : null;
+      const g = hw ? hw.meshes : this.build(p, L);
       if (!g) continue;
-      const internal = !(p.shape === "body" || p.shape === "fins" || p.shape === "tubefins" || p.shape === "lug" || p.shape === "railbutton");
+      const internal = hw ? !hw.external : !(p.shape === "body" || p.shape === "fins" || p.shape === "tubefins" || p.shape === "lug" || p.shape === "railbutton");
       for (const mesh of g) {
-        const look = new THREE.MeshPhysicalMaterial({ ...lookFor(p), side: p.shape === "recovery" ? THREE.DoubleSide : THREE.FrontSide });
+        const look = new THREE.MeshPhysicalMaterial({ ...(hw ? hw.look : lookFor(p)), side: p.shape === "recovery" || hw ? THREE.DoubleSide : THREE.FrontSide });
         const data = dataMaterial();
         mesh.material = look;
         mesh.castShadow = true;
@@ -160,6 +164,21 @@ export class Rocket {
       nozzle = Math.min(nozzle === 0 ? Infinity : nozzle, L - (m.x + m.length));
     }
     this.nozzleY = Number.isFinite(nozzle) ? nozzle : 0;
+  }
+
+  /** Inside radius of the tube a part sits in: its parent's, or the nearest tube's. */
+  private bayRadius(p: GeoPart, byIdx: Map<number, GeoPart>): number {
+    let q = p.parent != null ? byIdx.get(p.parent) : undefined;
+    while (q) {
+      if (q.inner_radius && q.inner_radius > 0) return q.inner_radius;
+      if (q.profile?.length) {
+        // Nose cone or transition: its radius at the part's position, less a wall.
+        const r = Math.max(...q.profile.map(([, rr]) => rr));
+        return r * 0.85;
+      }
+      q = q.parent != null ? byIdx.get(q.parent) : undefined;
+    }
+    return this.radius * 0.85;
   }
 
   private build(p: GeoPart, L: number): THREE.Mesh[] | null {
