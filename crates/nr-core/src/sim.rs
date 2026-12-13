@@ -447,7 +447,7 @@ pub struct MassProps {
 }
 
 impl MassProps {
-    fn point(mass: f64, x: f64, i_long: f64, i_roll: f64) -> MassProps {
+    pub fn point(mass: f64, x: f64, i_long: f64, i_roll: f64) -> MassProps {
         MassProps {
             mass,
             cg: x,
@@ -455,7 +455,7 @@ impl MassProps {
             i_roll,
         }
     }
-    fn combine(parts: &[MassProps]) -> MassProps {
+    pub fn combine(parts: &[MassProps]) -> MassProps {
         let m: f64 = parts.iter().map(|p| p.mass).sum();
         if m <= 0.0 {
             return MassProps::default();

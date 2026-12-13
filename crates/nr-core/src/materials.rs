@@ -342,6 +342,10 @@ pub struct Aliases {
     /// set by the user for one run.
     #[serde(skip)]
     pub parts: Vec<(String, String)>,
+    /// Library ids, for names that carry one in brackets (see
+    /// [`Aliases::know_library`]).
+    #[serde(skip)]
+    pub ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -361,10 +365,28 @@ impl Aliases {
         toml::from_str(&text).map_err(|e| MaterialError::Parse { file, source: e })
     }
 
-    /// Library id for a material name: the first rule whose pattern occurs in
-    /// the lower-cased name as a whole word (not inside a longer word, so
-    /// "pla" does not match "plastic").
+    /// Let material names that end in a library id in brackets, such as
+    /// "Aluminium 6061-T6 [al-6061-t6]" (how the app writes library
+    /// materials into a design), resolve to that id.
+    pub fn know_library(&mut self, lib: &Library) {
+        self.ids = lib.materials.keys().cloned().collect();
+    }
+
+    /// Library id for a material name: a known library id in brackets at the
+    /// end of the name, else the first rule whose pattern occurs in the
+    /// lower-cased name as a whole word (not inside a longer word, so "pla"
+    /// does not match "plastic").
     pub fn resolve(&self, name: &str) -> Option<&str> {
+        let trimmed = name.trim();
+        if let Some(tag) = trimmed
+            .strip_suffix(']')
+            .and_then(|s| s.rsplit_once('['))
+            .map(|(_, id)| id.trim())
+        {
+            if let Some(id) = self.ids.iter().find(|i| i.as_str() == tag) {
+                return Some(id);
+            }
+        }
         let lower = name.to_lowercase();
         self.alias
             .iter()
@@ -398,6 +420,27 @@ mod alias_tests {
     use super::*;
 
     #[test]
+    fn bracketed_library_id_wins_over_rules() {
+        let mut a = Aliases {
+            alias: vec![Alias {
+                pattern: "aluminium".into(),
+                material: "something-else".into(),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            a.resolve("Aluminium 6061-T6 [al-6061-t6]"),
+            Some("something-else")
+        );
+        a.ids = vec!["al-6061-t6".into()];
+        assert_eq!(
+            a.resolve("Aluminium 6061-T6 [al-6061-t6]"),
+            Some("al-6061-t6")
+        );
+        assert_eq!(a.resolve("Aluminium [unknown-id]"), Some("something-else"));
+    }
+
+    #[test]
     fn whole_word_matching() {
         let a = Aliases {
             alias: vec![
@@ -411,6 +454,7 @@ mod alias_tests {
                 },
             ],
             parts: vec![("Fins".into(), "g10-fr4".into())],
+            ids: Vec::new(),
         };
         assert_eq!(a.resolve_part("fins", Some("Plywood")), Some("g10-fr4"));
         assert_eq!(a.resolve_part("Tube", Some("Paper")), Some("generic-paper"));

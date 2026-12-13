@@ -1,0 +1,381 @@
+//! Edit an OpenRocket `.ork` file in place and save it back.
+//!
+//! Edits change only the XML elements they name, byte for byte, so
+//! everything we do not model (appearance, decals, simulation settings,
+//! other zip entries) survives a round trip untouched. The design is then
+//! read again from the edited XML, so positions, masses and everything
+//! derived follow exactly as when the file is opened.
+
+use crate::design::Design;
+use crate::ork::{self, OrkError};
+use std::io::{Read, Write};
+
+/// How the file was stored, so it is saved the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Container {
+    Zip,
+    Gzip,
+    Plain,
+}
+
+/// An open `.ork` file.
+#[derive(Debug, Clone)]
+pub struct OrkFile {
+    container: Container,
+    /// Every zip entry, in order, as (name, bytes); the design XML is
+    /// `entries[xml_entry]` and is replaced on save.
+    entries: Vec<(String, Vec<u8>)>,
+    xml_entry: usize,
+    xml: String,
+}
+
+/// Part properties that can be edited, with OpenRocket's element names.
+/// All lengths in metres; `fincount` a whole number; `cd` dimensionless.
+pub const EDITABLE: &[&str] = &[
+    "length",
+    "thickness",
+    "radius",
+    "outerradius",
+    "innerradius",
+    "aftradius",
+    "foreradius",
+    "rootchord",
+    "tipchord",
+    "height",
+    "sweeplength",
+    "fincount",
+    "diameter",
+    "cd",
+];
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+impl OrkFile {
+    /// Open the bytes of a `.ork` file (zip, gzip or plain XML).
+    pub fn open(bytes: &[u8]) -> Result<OrkFile, OrkError> {
+        if bytes.starts_with(b"PK") {
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+                .map_err(|e| OrkError::Container(e.to_string()))?;
+            let mut entries = Vec::new();
+            for i in 0..zip.len() {
+                let mut f = zip
+                    .by_index(i)
+                    .map_err(|e| OrkError::Container(e.to_string()))?;
+                let mut data = Vec::new();
+                f.read_to_end(&mut data)
+                    .map_err(|e| OrkError::Container(e.to_string()))?;
+                entries.push((f.name().to_string(), data));
+            }
+            let xml_entry = entries
+                .iter()
+                .position(|(n, _)| n == "rocket.ork")
+                .or_else(|| {
+                    entries
+                        .iter()
+                        .position(|(n, _)| n.ends_with(".ork") || n.ends_with(".xml"))
+                })
+                .ok_or_else(|| OrkError::Container("no rocket.ork entry in archive".into()))?;
+            let xml = String::from_utf8(entries[xml_entry].1.clone())
+                .map_err(|e| OrkError::Container(e.to_string()))?;
+            Ok(OrkFile {
+                container: Container::Zip,
+                entries,
+                xml_entry,
+                xml,
+            })
+        } else if bytes.starts_with(&[0x1f, 0x8b]) {
+            let mut xml = String::new();
+            flate2::read::GzDecoder::new(bytes)
+                .read_to_string(&mut xml)
+                .map_err(|e| OrkError::Container(e.to_string()))?;
+            Ok(OrkFile {
+                container: Container::Gzip,
+                entries: Vec::new(),
+                xml_entry: 0,
+                xml,
+            })
+        } else {
+            let xml = String::from_utf8(bytes.to_vec())
+                .map_err(|e| OrkError::Container(e.to_string()))?;
+            Ok(OrkFile {
+                container: Container::Plain,
+                entries: Vec::new(),
+                xml_entry: 0,
+                xml,
+            })
+        }
+    }
+
+    pub fn open_path(path: &std::path::Path) -> Result<OrkFile, OrkError> {
+        let bytes = std::fs::read(path).map_err(|e| OrkError::Io(path.display().to_string(), e))?;
+        OrkFile::open(&bytes)
+    }
+
+    /// The design XML as it stands.
+    pub fn xml(&self) -> &str {
+        &self.xml
+    }
+
+    /// The design as it stands (with any thrust curves stored in the file).
+    pub fn design(&self) -> Result<Design, OrkError> {
+        ork::read_bytes(&self.to_bytes())
+    }
+
+    /// The file as it stands, stored the way it was opened.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        match self.container {
+            Container::Plain => self.xml.as_bytes().to_vec(),
+            Container::Gzip => {
+                let mut e =
+                    flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+                e.write_all(self.xml.as_bytes()).expect("write to memory");
+                e.finish().expect("write to memory")
+            }
+            Container::Zip => {
+                let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+                let opts = zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated);
+                for (i, (name, data)) in self.entries.iter().enumerate() {
+                    w.start_file(name.as_str(), opts).expect("write to memory");
+                    let data = if i == self.xml_entry {
+                        self.xml.as_bytes()
+                    } else {
+                        data.as_slice()
+                    };
+                    w.write_all(data).expect("write to memory");
+                }
+                w.finish().expect("write to memory").into_inner()
+            }
+        }
+    }
+
+    /// Byte range of the element of the part with OpenRocket id `part_id`.
+    fn part(
+        &self,
+        doc: &roxmltree::Document,
+        part_id: &str,
+    ) -> Result<std::ops::Range<usize>, String> {
+        doc.descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.parent().is_some_and(|p| p.has_tag_name("subcomponents"))
+                    && n.children()
+                        .any(|c| c.has_tag_name("id") && c.text().map(str::trim) == Some(part_id))
+            })
+            .map(|n| n.range())
+            .ok_or_else(|| format!("no part with id {part_id} in the file"))
+    }
+
+    /// Replace (or add) the child element `name` of the part's element with
+    /// `inner` (already escaped) and `attrs` (already escaped, may be empty).
+    fn put(&mut self, part_id: &str, name: &str, attrs: &str, inner: &str) -> Result<(), String> {
+        let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let range = self.part(&doc, part_id)?;
+        let node = doc
+            .descendants()
+            .find(|n| n.range() == range)
+            .expect("found above");
+        let new = format!("<{name}{attrs}>{inner}</{name}>");
+        let (start, end) = match node.children().find(|c| c.has_tag_name(name)) {
+            Some(c) => (c.range().start, c.range().end),
+            None => {
+                // After the <name> element (or the <id>), where OpenRocket
+                // writes properties; the order does not matter to it.
+                let after = node
+                    .children()
+                    .find(|c| c.has_tag_name("name"))
+                    .or_else(|| node.children().find(|c| c.has_tag_name("id")))
+                    .ok_or("part without a name or id")?;
+                (after.range().end, after.range().end)
+            }
+        };
+        drop(doc);
+        self.xml.replace_range(start..end, &new);
+        Ok(())
+    }
+
+    /// The editable properties (see [`EDITABLE`]) a part has, as written in
+    /// the file (lengths in metres; radii may read `auto` or `auto 0.025`).
+    pub fn properties(&self, part_id: &str) -> Result<Vec<(String, String)>, String> {
+        let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let range = self.part(&doc, part_id)?;
+        let node = doc
+            .descendants()
+            .find(|n| n.range() == range)
+            .expect("found above");
+        Ok(node
+            .children()
+            .filter(|c| c.is_element() && EDITABLE.contains(&c.tag_name().name()))
+            .map(|c| {
+                (
+                    c.tag_name().name().to_string(),
+                    c.text().unwrap_or("").trim().to_string(),
+                )
+            })
+            .collect())
+    }
+
+    /// Set an editable property (see [`EDITABLE`]) of a part. Radii also take
+    /// `auto` (match the neighbouring part, as OpenRocket does).
+    pub fn set(&mut self, part_id: &str, property: &str, value: &str) -> Result<(), String> {
+        if !EDITABLE.contains(&property) {
+            return Err(format!("'{property}' cannot be edited"));
+        }
+        let v = value.trim();
+        let ok = if property.ends_with("radius") && v == "auto" {
+            true
+        } else if property == "fincount" {
+            v.parse::<u32>().is_ok_and(|n| (1..=64).contains(&n))
+        } else {
+            v.parse::<f64>().is_ok_and(|x| x.is_finite() && x >= 0.0)
+                && !(property == "length" && v.parse::<f64>() == Ok(0.0))
+        };
+        if !ok {
+            return Err(format!("{property}: '{value}' is not a valid value"));
+        }
+        self.put(part_id, property, "", &escape(v))
+    }
+
+    /// Rename a part.
+    pub fn rename(&mut self, part_id: &str, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a part needs a name".into());
+        }
+        self.put(part_id, "name", "", &escape(name))
+    }
+
+    /// Give a part a material by name and density (kg/m³ for bulk, kg/m²
+    /// for surface, kg/m for line materials), keeping its material type.
+    pub fn set_material(&mut self, part_id: &str, name: &str, density: f64) -> Result<(), String> {
+        if !(density.is_finite() && density > 0.0) {
+            return Err(format!("material density {density} is not valid"));
+        }
+        let kind = {
+            let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+            let range = self.part(&doc, part_id)?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found above");
+            node.children()
+                .find(|c| c.has_tag_name("material"))
+                .and_then(|m| m.attribute("type"))
+                .unwrap_or("bulk")
+                .to_string()
+        };
+        self.put(
+            part_id,
+            "material",
+            &format!(" type=\"{}\" density=\"{density}\"", escape(&kind)),
+            &escape(name),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn example() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/openrocket/examples/Dual parachute deployment.ork")
+    }
+
+    #[test]
+    fn unedited_file_reads_the_same() {
+        let f = OrkFile::open_path(&example()).unwrap();
+        let a = ork::read_file(&example()).unwrap();
+        let b = f.design().unwrap();
+        assert_eq!(a.components.len(), b.components.len());
+        for (x, y) in a.components.iter().zip(&b.components) {
+            assert_eq!(x.name, y.name);
+            assert_eq!(x.x, y.x);
+            assert_eq!(x.mass, y.mass);
+        }
+        assert_eq!(a.simulations.len(), b.simulations.len());
+        // Other zip entries are carried over.
+        let again = OrkFile::open(&f.to_bytes()).unwrap();
+        assert_eq!(again.entries.len(), f.entries.len());
+        assert_eq!(again.xml, f.xml);
+    }
+
+    #[test]
+    fn edits_change_only_what_they_name() {
+        let mut f = OrkFile::open_path(&example()).unwrap();
+        let before = f.design().unwrap();
+        let tube = before
+            .components
+            .iter()
+            .position(|c| c.kind == "bodytube")
+            .unwrap();
+        let id = before.components[tube].id.clone();
+        let old_len = before.components[tube].length;
+        let xml_before = f.xml.clone();
+        f.set(&id, "length", &(old_len + 0.1).to_string()).unwrap();
+        let after = f.design().unwrap();
+        assert!((after.components[tube].length - old_len - 0.1).abs() < 1e-12);
+        // It gets heavier and the rocket longer: parts behind it move back.
+        assert!(after.components[tube].mass > before.components[tube].mass);
+        assert!((after.length() - before.length() - 0.1).abs() < 1e-9);
+        // The XML differs only inside that element.
+        let diff_start = xml_before
+            .bytes()
+            .zip(f.xml.bytes())
+            .position(|(a, b)| a != b)
+            .unwrap();
+        let open = xml_before[..diff_start].rfind('<').unwrap();
+        assert!(xml_before[open..].starts_with("<length>"));
+        let rest = &xml_before[diff_start..];
+        assert!(f.xml.ends_with(&rest[rest.find("</length>").unwrap()..]));
+        // Bad values are refused and leave the file alone.
+        let xml = f.xml.clone();
+        assert!(f.set(&id, "length", "-1").is_err());
+        assert!(f.set(&id, "density", "1").is_err());
+        assert!(f.set("nope", "length", "1").is_err());
+        assert_eq!(f.xml, xml);
+    }
+
+    #[test]
+    fn fin_and_material_edits_round_trip() {
+        let mut f = OrkFile::open_path(&example()).unwrap();
+        let d = f.design().unwrap();
+        let fins = d
+            .components
+            .iter()
+            .position(|c| c.kind == "trapezoidfinset")
+            .unwrap();
+        let id = d.components[fins].id.clone();
+        f.set(&id, "fincount", "4").unwrap();
+        f.set(&id, "height", "0.1").unwrap();
+        f.set_material(&id, "Aluminium 6061-T6", 2700.0).unwrap();
+        f.rename(&id, "Fins <new>").unwrap();
+        let props = f.properties(&id).unwrap();
+        assert!(
+            props.contains(&("fincount".to_string(), "4".to_string())),
+            "{props:?}"
+        );
+        assert!(props.iter().any(|(k, _)| k == "rootchord"));
+        let saved = f.to_bytes();
+        let d2 = ork::read_bytes(&saved).unwrap();
+        let c = &d2.components[fins];
+        assert_eq!(c.name, "Fins <new>");
+        assert_eq!(c.material.as_ref().unwrap().name, "Aluminium 6061-T6");
+        assert_eq!(c.material.as_ref().unwrap().density, 2700.0);
+        match &c.geometry {
+            crate::design::Geometry::FinSet { count, shape, .. } => {
+                assert_eq!(*count, 4);
+                assert!((shape.height() - 0.1).abs() < 1e-12);
+            }
+            g => panic!("{g:?}"),
+        }
+        // Heavier fins: denser material, bigger and one more.
+        assert!(c.mass > 2.0 * d.components[fins].mass);
+    }
+}
