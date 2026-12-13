@@ -1,0 +1,20 @@
+id = "thin-skin-analytic"
+model = "aerothermal.thin_skin"
+description = "1.5 mm aluminium skin, h = 120 W/m²K, Tr = 520 K, no radiation, 20 s. Exact exponential solution."
+reference = "Analytic: T = Tr + (T0 - Tr) exp(-h t / (rho c d)); validation/hand_calcs/hand_calcs.py"
+reference_kind = "analytic"
+
+[inputs]
+density_kg_m3 = 2700.0
+specific_heat_J_kgK = 897.0
+thickness_m = 0.0015
+emissivity = 0.0
+h_W_m2K = 120.0
+recovery_temperature_K = 520.0
+ambient_K = 290.0
+initial_K = 290.0
+dt_s = 0.05
+duration_s = 20.0
+
+[expected]
+wall_temperature_K = { value = 401.20005, abs_tol = 1e-4 }

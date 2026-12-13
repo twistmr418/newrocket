@@ -1,0 +1,14 @@
+[package]
+name = "nr-py"
+description = "Python bindings for the physics core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "newrocket"
+crate-type = ["cdylib"]
+
+[dependencies]
+nr-core = { path = "../nr-core" }
+pyo3 = { version = "0.22", features = ["extension-module", "abi3-py39"] }

@@ -1,0 +1,14 @@
+id = "recovery-temperature-m2-turbulent"
+model = "aerothermal.recovery_temperature"
+description = "Mach 2 at sea-level ISA, turbulent recovery factor Pr^(1/3) with Pr = 0.71."
+reference = "validation/hand_calcs/hand_calcs.py (independent implementation)"
+reference_kind = "hand-calculation"
+
+[inputs]
+temperature_K = 288.15
+mach = 2.0
+turbulent = 1.0
+
+[expected]
+recovery_temperature_K = { value = 493.7997, abs_tol = 0.01 }
+stagnation_temperature_K = { value = 518.67, abs_tol = 0.01 }

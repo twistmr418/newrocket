@@ -1,0 +1,18 @@
+id = "flutter-g10-3mm"
+model = "structures.flutter_speed"
+description = "Trapezoidal fin, 150/75 mm chords, 100 mm span, 3 mm thick, G = 3 GPa, at about 3 km ISA."
+reference = "Peak of Flight 291 formula, validation/hand_calcs/hand_calcs.py (independent implementation)"
+reference_kind = "hand-calculation"
+
+[inputs]
+root_chord_m = 0.15
+tip_chord_m = 0.075
+semi_span_m = 0.10
+thickness_m = 0.003
+shear_modulus_Pa = 3.0e9
+pressure_Pa = 70108.5
+speed_of_sound_m_s = 328.58
+
+[expected]
+aspect_ratio = { value = 0.888889, rel_tol = 1e-5 }
+flutter_speed_m_s = { value = 389.3671, rel_tol = 1e-5 }

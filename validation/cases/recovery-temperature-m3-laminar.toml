@@ -1,0 +1,13 @@
+id = "recovery-temperature-m3-laminar"
+model = "aerothermal.recovery_temperature"
+description = "Mach 3 at 216.65 K, laminar recovery factor sqrt(Pr) with Pr = 0.71."
+reference = "validation/hand_calcs/hand_calcs.py (independent implementation)"
+reference_kind = "hand-calculation"
+
+[inputs]
+temperature_K = 216.65
+mach = 3.0
+turbulent = 0.0
+
+[expected]
+recovery_temperature_K = { value = 545.2446, abs_tol = 0.01 }

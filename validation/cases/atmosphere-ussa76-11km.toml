@@ -1,0 +1,13 @@
+id = "atmosphere-ussa76-11km"
+model = "atmosphere.standard"
+description = "US Standard Atmosphere 1976 at 11000 m geometric altitude."
+reference = "U.S. Standard Atmosphere, 1976 (NOAA/NASA/USAF), Table I, geometric altitude"
+reference_kind = "published"
+
+[inputs]
+altitude_m = 11000.0
+
+[expected]
+temperature_K = { value = 216.774, rel_tol = 1e-4 }
+pressure_Pa = { value = 22699.9, rel_tol = 1e-3 }
+density_kg_m3 = { value = 0.36480, rel_tol = 1e-3 }

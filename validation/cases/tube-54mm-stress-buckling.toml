@@ -1,0 +1,19 @@
+id = "tube-54mm-stress-buckling"
+model = "structures.tube"
+description = "54 mm OD, 1.5 mm wall tube under 2000 N compression and 150 N·m bending; SP-8007 buckling with E = 20 GPa, nu = 0.3."
+reference = "Beam theory and NASA SP-8007 knockdown, validation/hand_calcs/hand_calcs.py"
+reference_kind = "hand-calculation"
+
+[inputs]
+outer_diameter_m = 0.054
+wall_m = 0.0015
+axial_compression_N = 2000.0
+bending_moment_Nm = 150.0
+youngs_modulus_Pa = 20.0e9
+poisson_ratio = 0.3
+
+[expected]
+area_m2 = { value = 2.4740042e-4, rel_tol = 1e-6 }
+second_moment_m4 = { value = 8.5306758e-8, rel_tol = 1e-6 }
+peak_compressive_stress_Pa = { value = 5.5559784e7, rel_tol = 1e-6 }
+buckling_stress_Pa = { value = 5.4830607e8, rel_tol = 1e-6 }

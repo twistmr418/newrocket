@@ -1,0 +1,66 @@
+id = "west-105-205"
+name = "WEST SYSTEM 105/205 epoxy (fast)"
+category = "resin"
+description = "Room-temperature-cure laminating and fillet epoxy, 205 fast hardener. Typical values, cure schedule not stated by the data sheet."
+
+[sources.west-tds]
+title = "WEST SYSTEM 105 Resin with 205/206/207 hardeners, combined technical data"
+url = "https://www.westsystem.com/app/uploads/2022/09/105_205-207-Combined.pdf"
+accessed = "2026-12-12"
+
+[properties.density]
+unit = "kg/m^3"
+value = 1180.0
+source = "west-tds"
+note = "Specific gravity 1.18."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 5.4469e+07
+source = "west-tds"
+note = "7,900 psi, ASTM D638."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 2.8131e+09
+source = "west-tds"
+note = "Tensile modulus 4.08e+05 psi, ASTM D638. Unit not printed on the data sheet; psi assumed."
+
+[properties.elongation]
+unit = "1"
+value = 0.034
+source = "west-tds"
+note = "ASTM D638."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 9.7216e+07
+source = "west-tds"
+note = "14,100 psi, ASTM D790."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 3.1785e+09
+source = "west-tds"
+note = "4.61e+05 psi, ASTM D790. Unit not printed on the data sheet; psi assumed."
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 7.8600e+07
+source = "west-tds"
+note = "Compression yield 11,400 psi, ASTM D695."
+
+[limits.heat_deflection]
+value = 320.93
+source = "west-tds"
+note = "118 °F, ASTM D648."
+
+[limits.glass_transition_onset]
+value = 327.04
+source = "west-tds"
+note = "129 °F, onset by DSC."
+
+[limits.glass_transition]
+value = 334.26
+source = "west-tds"
+note = "142 °F, ultimate Tg. Dry value; wet Tg will be lower."

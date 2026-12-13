@@ -1,0 +1,67 @@
+id = "al-6061-t6"
+name = "Aluminium 6061-T6"
+category = "metal"
+description = "General-purpose structural aluminium for motor mounts, fin cans, couplers and tips. Room-temperature typical values; elevated-temperature curves still needed."
+
+[sources.wikipedia-6061]
+title = "6061 aluminium alloy (Wikipedia), properties box and text"
+url = "https://en.wikipedia.org/wiki/6061_aluminium_alloy"
+accessed = "2026-12-13"
+
+[properties.density]
+unit = "kg/m^3"
+value = 2700.0
+source = "wikipedia-6061"
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 6.8000e+10
+source = "wikipedia-6061"
+note = "68 GPa in the properties box; the article text gives 69 GPa."
+
+[properties.poisson_ratio]
+unit = "1"
+value = 0.33
+source = "wikipedia-6061"
+
+[properties.shear_modulus]
+unit = "Pa"
+value = 2.5564e+10
+basis = "derived"
+source = "wikipedia-6061"
+note = "Derived as E / (2 (1 + ν)); not stated by the source."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 2.9e8
+basis = "minimum"
+source = "wikipedia-6061"
+note = "Minimum ultimate tensile strength 290 MPa (typical 310 MPa)."
+
+[properties.yield_strength]
+unit = "Pa"
+value = 2.4e8
+basis = "minimum"
+source = "wikipedia-6061"
+note = "Minimum yield 240 MPa (typical 270 MPa)."
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 152.0
+source = "wikipedia-6061"
+note = "About 152 W/(m·K) at 25 °C."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 897.0
+source = "wikipedia-6061"
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 2.32e-5
+source = "wikipedia-6061"
+
+[limits.melting]
+value = 858.15
+source = "wikipedia-6061"
+note = "585 °C as given by the source (solidus region)."

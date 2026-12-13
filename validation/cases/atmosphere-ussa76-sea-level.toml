@@ -1,0 +1,13 @@
+id = "atmosphere-ussa76-sea-level"
+model = "atmosphere.standard"
+description = "US Standard Atmosphere 1976 at 0 m geometric altitude."
+reference = "U.S. Standard Atmosphere, 1976 (NOAA/NASA/USAF), Table I, geometric altitude"
+reference_kind = "published"
+
+[inputs]
+altitude_m = 0.0
+
+[expected]
+temperature_K = { value = 288.15, rel_tol = 1e-4 }
+pressure_Pa = { value = 101325, rel_tol = 1e-3 }
+density_kg_m3 = { value = 1.2250, rel_tol = 1e-3 }

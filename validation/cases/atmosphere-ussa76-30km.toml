@@ -1,0 +1,13 @@
+id = "atmosphere-ussa76-30km"
+model = "atmosphere.standard"
+description = "US Standard Atmosphere 1976 at 30000 m geometric altitude."
+reference = "U.S. Standard Atmosphere, 1976 (NOAA/NASA/USAF), Table I, geometric altitude"
+reference_kind = "published"
+
+[inputs]
+altitude_m = 30000.0
+
+[expected]
+temperature_K = { value = 226.509, rel_tol = 1e-4 }
+pressure_Pa = { value = 1197.0, rel_tol = 1e-3 }
+density_kg_m3 = { value = 0.018410, rel_tol = 1e-3 }

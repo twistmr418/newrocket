@@ -1,0 +1,13 @@
+id = "margin-of-safety-basic"
+model = "safety.margin_of_safety"
+description = "262 MPa allowable, 120 MPa applied, FS 1.5."
+reference = "MS = allowable / (FS * applied) - 1"
+reference_kind = "hand-calculation"
+
+[inputs]
+allowable = 262.0e6
+applied = 120.0e6
+factor_of_safety = 1.5
+
+[expected]
+margin = { value = 0.455556, abs_tol = 1e-6 }
