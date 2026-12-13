@@ -152,9 +152,24 @@ async function openPath(path: string) {
   const ws = await call<Workspace>("open_design", { path });
   if (ws) {
     setWorkspace(ws, true);
-    if (ws.warnings.length) toast(`Opened with a warning: ${ws.warnings[0]}`);
+    const motor = ws.warnings.find((w) => w.includes("thrust curve"));
+    if (motor) toast(`${motor}. Add the motor's .eng or .rse file under Settings, Add motor thrust curves, to fly it here.`, "error", 12000);
+    else if (ws.warnings.length) toast(`Opened with a warning: ${ws.warnings[0]}`);
   }
 }
+
+async function addMotors() {
+  const picked = await open({ multiple: true, directory: false, filters: [{ name: "Thrust curve", extensions: ["eng", "rse", "db"] }] });
+  const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+  if (!paths.length) return;
+  const ws = await call<Workspace>("add_motor_files", { paths });
+  if (!ws) return;
+  if (state.check) state.stale = true;
+  setWorkspace(ws, false);
+  const still = ws.warnings.find((w) => w.includes("thrust curve"));
+  toast(still ? `Added. Still missing: ${still}` : `Added ${paths.length} thrust curve${paths.length === 1 ? "" : "s"}.`, still ? "error" : "info");
+}
+$("addMotors").addEventListener("click", addMotors);
 
 async function openDialog() {
   const path = await open({
