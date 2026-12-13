@@ -143,7 +143,16 @@ and `rod_direction` (degrees), `wind_speed` (m/s), `wind_direction`
 
 ### Desktop app
 
-![The app after a check on the Mach 1.13 example](docs/images/app-check.png)
+![Heat view after a check on the Mach 1.13 example](docs/images/app-check.png)
+
+Open a `.ork`, change parts, dimensions and materials (saved back into the
+`.ork`, everything else in the file untouched), run the check, and look at
+the rocket in 3D: the model on its pad, a cut-away of what is inside, and
+heat, stress and verdict maps. **Flight** replays the simulation in 3D with
+a tracking camera on the range (or a chase camera), the plume, the smoke
+trail, the canopies opening, and the skin heating up as it flies.
+
+![Flight replay under the main parachute](docs/images/app-flight.png)
 
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
@@ -157,6 +166,10 @@ npx tauri build                    # installer for this platform in target/relea
 
 `nr-app rocket.ork` opens a design straight away. The app bundles the
 materials library; `NR_MATERIALS` points it at another one.
+
+`app/scripts/preview.cjs` runs the front end in Chromium with a mocked
+backend, for screenshots and UI checks without building the app (see the
+comment at its top).
 
 ## Rules of the project
 

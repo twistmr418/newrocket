@@ -4,5 +4,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true },
-  build: { target: "es2022", outDir: "dist" },
+  // A desktop app loads its bundle from disk, so one 650 kB chunk (mostly
+  // three.js) is fine.
+  build: { target: "es2022", outDir: "dist", chunkSizeWarningLimit: 1200 },
 });

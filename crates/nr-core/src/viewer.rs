@@ -99,6 +99,7 @@ pub fn data(
             .map(|k| json!({"name": k.name, "status": k.status, "detail": k.detail}))
             .collect();
         let mut v = json!({
+            "component": pr.component,
             "name": pr.name,
             "status": pr.status,
             "material": pr.library_id.clone().or(pr.material.clone()),
@@ -208,5 +209,261 @@ pub fn data(
         "peak_range": [peak_lo.min(t_hi), t_hi.max(peak_lo.min(t_hi) + 1.0)],
         "flight_end": t_end,
         "parts": parts,
+    })
+}
+
+/// Profile of a nose, transition or body tube as (x from the tip, radius)
+/// points, or `None` for other parts.
+fn body_profile(c: &crate::design::Component, n: usize) -> Option<Vec<[f64; 2]>> {
+    match &c.geometry {
+        Geometry::NoseCone {
+            shape,
+            shape_parameter,
+            aft_radius,
+            flipped,
+            ..
+        } => Some(
+            (0..=n)
+                .map(|i| {
+                    // Cluster points toward the tip where the profile curves most.
+                    let f = (i as f64 / n as f64).powi(2);
+                    let x = if *flipped { 1.0 - f } else { f } * c.length;
+                    let r = shapes::radius(
+                        shape,
+                        f * c.length,
+                        *aft_radius,
+                        c.length,
+                        *shape_parameter,
+                    );
+                    [c.x + x, r]
+                })
+                .collect::<Vec<_>>(),
+        )
+        .map(|mut p| {
+            p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            p
+        }),
+        Geometry::Transition {
+            shape,
+            fore_radius,
+            aft_radius,
+            ..
+        } => Some(
+            (0..=n)
+                .map(|i| {
+                    let x = c.length * i as f64 / n as f64;
+                    [
+                        c.x + x,
+                        shapes::transition_radius(
+                            shape,
+                            x,
+                            *fore_radius,
+                            *aft_radius,
+                            c.length,
+                            1.0,
+                        ),
+                    ]
+                })
+                .collect(),
+        ),
+        Geometry::Tube { outer_radius, .. } if c.kind == "bodytube" => {
+            Some(vec![[c.x, *outer_radius], [c.x + c.length, *outer_radius]])
+        }
+        _ => None,
+    }
+}
+
+/// Every part's shape for the app's 3D scene, indexed like
+/// `design.components`: outer bodies as profiles of revolution, fin sets as
+/// outlines, and the parts inside (tubes, rings, recovery, motors) as
+/// simple solids so a cut-away can show them. Lengths in metres, x from
+/// the nose tip.
+pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) -> Value {
+    let mut parts = Vec::new();
+    for (i, c) in design.components.iter().enumerate() {
+        let material = c.material.as_ref().map(|m| m.name.clone());
+        let library_id = aliases.and_then(|a| a.resolve_part(&c.name, material.as_deref()));
+        let mut v = json!({
+            "index": i,
+            "id": c.id,
+            "name": c.name,
+            "kind": c.kind,
+            "parent": c.parent,
+            "stage": c.stage,
+            "x": c.x,
+            "length": c.length,
+            "mass": c.mass,
+            "material": material,
+            "library_id": library_id,
+        });
+        if let Some(p) = body_profile(c, 48) {
+            v["shape"] = json!("body");
+            v["profile"] = json!(p);
+            if let Geometry::NoseCone { thickness, .. }
+            | Geometry::Transition { thickness, .. }
+            | Geometry::Tube { thickness, .. } = &c.geometry
+            {
+                v["thickness"] = json!(thickness);
+            }
+        } else {
+            match &c.geometry {
+                Geometry::FinSet {
+                    count,
+                    shape,
+                    thickness,
+                    cant,
+                    roll,
+                    cross_section,
+                    ..
+                } => {
+                    let root_radius = c
+                        .parent
+                        .and_then(|p| match design.components[p].geometry {
+                            Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| design.max_radius());
+                    v["shape"] = json!("fins");
+                    v["count"] = json!(count);
+                    v["outline"] = json!(fin_outline(shape));
+                    v["thickness"] = json!(thickness);
+                    v["cant"] = json!(cant);
+                    v["roll"] = json!(roll);
+                    v["cross_section"] = json!(cross_section);
+                    v["root_radius"] = json!(root_radius);
+                }
+                Geometry::TubeFinSet {
+                    count,
+                    outer_radius,
+                    thickness,
+                } => {
+                    v["shape"] = json!("tubefins");
+                    v["count"] = json!(count);
+                    v["outer_radius"] = json!(outer_radius);
+                    v["thickness"] = json!(thickness);
+                }
+                Geometry::Tube {
+                    outer_radius,
+                    thickness,
+                } => {
+                    v["shape"] = json!(if c.kind == "launchlug" { "lug" } else { "tube" });
+                    v["outer_radius"] = json!(outer_radius);
+                    v["inner_radius"] = json!((outer_radius - thickness).max(0.0));
+                }
+                Geometry::Ring {
+                    outer_radius,
+                    inner_radius,
+                } => {
+                    v["shape"] = json!("ring");
+                    v["outer_radius"] = json!(outer_radius);
+                    v["inner_radius"] = json!(inner_radius);
+                }
+                Geometry::Recovery { area, .. } => {
+                    v["shape"] = json!("recovery");
+                    v["canopy_radius"] = json!((area / std::f64::consts::PI).sqrt());
+                }
+                Geometry::RailButton {
+                    outer_diameter,
+                    height,
+                    ..
+                } => {
+                    v["shape"] = json!("railbutton");
+                    v["outer_radius"] = json!(0.5 * outer_diameter);
+                    v["height"] = json!(height);
+                }
+                _ => {
+                    v["shape"] = json!("other");
+                }
+            }
+        }
+        parts.push(v);
+    }
+    // Motors of the default configuration, inside their mounts.
+    let mut motors = Vec::new();
+    let config = design.default_config.as_deref();
+    for m in &design.motor_mounts {
+        let Some(mm) = config.and_then(|c| m.motors.get(c)) else {
+            continue;
+        };
+        let c = &design.components[m.component];
+        let length = design.motor_for(mm).map_or(mm.length, |k| k.length);
+        motors.push(json!({
+            "mount": m.component,
+            "name": format!("{} {}", mm.manufacturer, mm.designation),
+            "x": c.x + c.length + m.overhang - length,
+            "length": length,
+            "radius": 0.5 * mm.diameter,
+            "count": m.count,
+        }));
+    }
+    json!({
+        "name": design.name,
+        "designer": design.designer,
+        "length": design.length(),
+        "max_radius": design.max_radius(),
+        "parts": parts,
+        "motors": motors,
+    })
+}
+
+/// A stored flight for the 3D replay: every branch (the rocket, then each
+/// dropped stage) with time, position, orientation and the readouts the
+/// app shows, thinned to at most `max_points` samples per branch, and the
+/// flight events.
+pub fn flight(design: &Design, sim: usize, max_points: usize) -> Value {
+    let Some(s) = design.simulations.get(sim) else {
+        return Value::Null;
+    };
+    let keys = [
+        ("time", "time"),
+        ("altitude", "altitude"),
+        ("east", "position_x"),
+        ("north", "position_y"),
+        ("zenith", "orientation_theta"),
+        ("azimuth", "orientation_phi"),
+        ("speed", "velocity_total"),
+        ("mach", "mach_number"),
+        ("thrust", "thrust_force"),
+        ("acceleration", "acceleration_total"),
+        ("aoa", "aoa"),
+    ];
+    let branches: Vec<Value> = s
+        .branches
+        .iter()
+        .filter(|b| !b.is_empty())
+        .map(|b| {
+            let n = b.len();
+            let step = n.div_ceil(max_points.max(2)).max(1);
+            let mut idx: Vec<usize> = (0..n).step_by(step).collect();
+            if idx.last() != Some(&(n - 1)) {
+                idx.push(n - 1);
+            }
+            let mut cols = serde_json::Map::new();
+            for (name, key) in keys {
+                if let Some(c) = b.column(key) {
+                    cols.insert(
+                        name.to_string(),
+                        json!(idx.iter().map(|&i| c[i]).collect::<Vec<_>>()),
+                    );
+                }
+            }
+            let events: Vec<Value> = b
+                .events
+                .iter()
+                .map(|e| {
+                    let part = e
+                        .source
+                        .as_ref()
+                        .and_then(|id| design.components.iter().position(|c| &c.id == id));
+                    json!({"time": e.time, "kind": e.kind, "part": part})
+                })
+                .collect();
+            json!({"name": b.name, "columns": cols, "events": events})
+        })
+        .collect();
+    json!({
+        "name": s.name,
+        "summary": s.summary,
+        "branches": branches,
     })
 }

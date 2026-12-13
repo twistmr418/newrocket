@@ -1,0 +1,62 @@
+import * as THREE from "three";
+
+/** A colour ramp: stops from 0 to 1, sampled linearly in sRGB. */
+export type Ramp = [number, string][];
+
+/**
+ * Heat: the "ironbow" look of a thermal camera, dark violet through red
+ * and orange to near white. Perceptually ordered (inferno stops), so a
+ * hotter part always reads brighter.
+ */
+export const HEAT: Ramp = [
+  [0.0, "#1b0c41"],
+  [0.2, "#4a0c6b"],
+  [0.4, "#a52c60"],
+  [0.6, "#ed6925"],
+  [0.8, "#fbb61a"],
+  [1.0, "#fcffa4"],
+];
+
+/** Stress: share of the allowable stress ÷ FS, chalk to kapton to red. */
+export const STRESS: Ramp = [
+  [0.0, "#dfe6f2"],
+  [0.5, "#9fb4d6"],
+  [0.75, "#e3a83c"],
+  [1.0, "#dc3c3d"],
+];
+
+export const STATUS: Record<string, string> = {
+  pass: "#2fbf4f",
+  marginal: "#fbb315",
+  fail: "#dc3c3d",
+  no_data: "#6b7084",
+  nodata: "#6b7084",
+};
+
+const cache = new Map<string, THREE.Color>();
+function col(hex: string): THREE.Color {
+  let c = cache.get(hex);
+  if (!c) {
+    c = new THREE.Color(hex);
+    cache.set(hex, c);
+  }
+  return c;
+}
+
+/** Colour at `t` (clamped to 0..1) into `out`. */
+export function sample(ramp: Ramp, t: number, out = new THREE.Color()): THREE.Color {
+  const v = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
+  for (let i = 1; i < ramp.length; i++) {
+    const [t1, c1] = ramp[i];
+    if (v <= t1) {
+      const [t0, c0] = ramp[i - 1];
+      return out.copy(col(c0)).lerp(col(c1), (v - t0) / (t1 - t0 || 1));
+    }
+  }
+  return out.copy(col(ramp[ramp.length - 1][1]));
+}
+
+/** CSS linear-gradient for a legend. */
+export function css(ramp: Ramp): string {
+  return `linear-gradient(90deg, ${ramp.map(([t, c]) => `${c} ${t * 100}%`).join(", ")})`;
+}

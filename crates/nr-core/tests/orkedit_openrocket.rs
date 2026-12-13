@@ -16,7 +16,7 @@ fn edit(f: &mut OrkFile) {
     let tube = d.components.iter().find(|c| c.kind == "bodytube").unwrap();
     f.set(&fins.id, "fincount", "4").unwrap();
     f.set(&fins.id, "height", "0.1").unwrap();
-    f.set_material(&fins.id, "Aluminium 6061-T6", 2700.0)
+    f.set_material(&fins.id, "Aluminium 6061-T6", Some(2700.0))
         .unwrap();
     f.set(&tube.id, "length", &(tube.length + 0.1).to_string())
         .unwrap();

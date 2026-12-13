@@ -1,0 +1,548 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { Rocket } from "./rocket";
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Dusk sky: indigo overhead, warm glow on the horizon, toward the sun. */
+function skyDome(): THREE.Mesh {
+  const g = new THREE.SphereGeometry(4000, 48, 24);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      top: { value: new THREE.Color("#0d1230") },
+      mid: { value: new THREE.Color("#4a3a6a") },
+      horizon: { value: new THREE.Color("#e0895a") },
+      sunDir: { value: new THREE.Vector3(-0.6, 0.12, -0.8).normalize() },
+    },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
+      void main(){
+        float h = clamp(vDir.y, -0.2, 1.0);
+        vec3 c = mix(horizon, mid, smoothstep(0.0, 0.3, h));
+        c = mix(c, top, smoothstep(0.25, 1.0, h));
+        // First stars, only high up where the sky is darkest.
+        vec3 sd = normalize(vDir) * 900.0; vec3 cell = floor(sd);
+        float st = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float star = step(0.9985, st) * smoothstep(0.35, 0.8, h) * (0.4 + 0.6 * fract(st * 97.0));
+        c += vec3(star * 0.8);
+        float sun = max(dot(normalize(vDir), sunDir), 0.0);
+        c += vec3(1.0, 0.62, 0.35) * pow(sun, 24.0) * 0.55 + vec3(1.0, 0.8, 0.6) * pow(sun, 900.0) * 2.0;
+        if (vDir.y < 0.0) c = mix(c, horizon * 0.35, smoothstep(0.0, -0.2, vDir.y));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  return new THREE.Mesh(g, m);
+}
+
+/** Far ridges around the playa: two layers of hills that fade into the haze. */
+function ridges(): THREE.Group {
+  const g = new THREE.Group();
+  const layers: [number, number, string, number][] = [
+    [3200, 75, "#4a3a5c", 11],
+    [1900, 32, "#3d2f4a", 29],
+  ];
+  for (const [R, H, colour, seed] of layers) {
+    const n = 512;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const h = (t: number) => {
+      // Sum of a few sines: low, irregular ranges with gaps.
+      let v = 0;
+      for (let k = 1; k <= 7; k++) v += Math.sin(t * (k * k + 4) + seed * k * 1.7) / (k + 1);
+      return Math.max(0, H * (0.35 + 0.4 * v));
+    };
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * Math.PI * 2;
+      const x = Math.cos(t) * R;
+      const z = Math.sin(t) * R;
+      pos.push(x, -5, z, x, h(t), z);
+      if (i < n) idx.push(2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, fog: true }));
+    g.add(m);
+  }
+  return g;
+}
+
+/** Playa: fine procedural grain that fades into haze at the horizon. */
+function ground(): THREE.Mesh {
+  const g = new THREE.PlaneGeometry(8000, 8000, 1, 1);
+  g.rotateX(-Math.PI / 2);
+  const m = new THREE.MeshStandardMaterial({ color: "#b49e80", roughness: 1, metalness: 0 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vW;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed,1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vW;
+        float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+        float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float grain = n2(vW.xz*14.0)*0.3 + n2(vW.xz*2.2)*0.35 + n2(vW.xz*0.3)*0.2 + n2(vW.xz*0.02)*0.15;
+        diffuseColor.rgb *= 0.7 + 0.45*grain;
+        // Dried-mud cracks: thin dark seams of a cell pattern near the pad.
+        vec2 q = vW.xz*1.6; vec2 qi = floor(q); vec2 qf = fract(q); float d1 = 8.0, d2 = 8.0;
+        for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) { vec2 o = vec2(float(i),float(j));
+          vec2 pnt = o + vec2(h21(qi+o), h21(qi+o+17.0)) - qf; float dd = dot(pnt,pnt);
+          if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd; }
+        float crack = 1.0 - smoothstep(0.0, 0.03, sqrt(d2) - sqrt(d1));
+        diffuseColor.rgb *= 1.0 - crack*0.3*smoothstep(25.0, 3.0, length(vW.xz));
+        // Range markings: rings every 100 m around the pad.
+        float r = length(vW.xz);
+        float ring = smoothstep(0.35, 0.0, abs(mod(r + 50.0, 100.0) - 50.0)) * step(20.0, r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93,0.87,0.74), ring*0.35);`,
+      );
+  };
+  const mesh = new THREE.Mesh(g, m);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Launch rail and pad: a black rail on a steel stand. */
+/** A steel rod between two points. */
+function strut(from: THREE.Vector3, to: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
+  const len = from.distanceTo(to);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+  m.position.copy(from).add(to).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+  m.castShadow = true;
+  return m;
+}
+
+/**
+ * The pad: a tripod stand, a 1010 rail with its slot, a brace, and a blast
+ * deflector under the nozzle. Sized to the rocket. The rail sits at x = 0.
+ */
+function launcher(height: number, L: number): THREE.Group {
+  const k = Math.min(1.4, Math.max(0.45, L / 1.5));
+  const g = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: "#7c818c", metalness: 0.85, roughness: 0.38 });
+  const anodised = new THREE.MeshStandardMaterial({ color: "#6d727c", metalness: 0.8, roughness: 0.55 });
+  const soot = new THREE.MeshStandardMaterial({ color: "#3a3532", metalness: 0.5, roughness: 0.75 });
+
+  // 1010 rail: a square bar with a dark slot facing the rocket.
+  const w = 0.0254;
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(w, height, w), anodised);
+  rail.position.set(-w / 2, height / 2 + 0.06 * k, 0);
+  rail.castShadow = true;
+  g.add(rail);
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.002, height, 0.0065), new THREE.MeshBasicMaterial({ color: "#07080b" }));
+  slot.position.set(0.0005, rail.position.y, 0);
+  g.add(slot);
+
+  // Stand: a hub at the rail foot and three splayed legs to the ground.
+  const hubY = 0.06 * k;
+  const hub = new THREE.Mesh(new THREE.BoxGeometry(0.07 * k, 0.05 * k, 0.07 * k), steel);
+  hub.position.set(-w / 2, hubY, 0);
+  hub.castShadow = true;
+  g.add(hub);
+  const foot = 0.55 * k;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    const end = new THREE.Vector3(Math.cos(a) * foot - w / 2, 0.0, Math.sin(a) * foot);
+    g.add(strut(new THREE.Vector3(-w / 2, hubY + 0.03 * k, 0), end, 0.008 * k + 0.003, steel));
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * k, 0.03 * k, 0.008, 16), steel);
+    pad.position.copy(end).setY(0.004);
+    pad.receiveShadow = true;
+    g.add(pad);
+  }
+  // Brace from the back leg up the rail.
+  g.add(strut(new THREE.Vector3(-foot * 0.55, 0.01, 0), new THREE.Vector3(-w, height * 0.38, 0), 0.006 * k + 0.002, steel));
+
+  // Blast deflector under the nozzle, sooted in the middle.
+  const defl = new THREE.Mesh(new THREE.BoxGeometry(0.16 * k, 0.005, 0.16 * k), steel);
+  defl.position.set(0.05, 0.035 * k, 0);
+  defl.rotation.z = -0.35;
+  defl.castShadow = true;
+  defl.receiveShadow = true;
+  g.add(defl);
+  const burn = new THREE.Mesh(new THREE.CircleGeometry(0.07 * k, 24), soot);
+  burn.rotation.x = -Math.PI / 2;
+  burn.position.set(0, 0.0035, 0);
+  defl.add(burn);
+  return g;
+}
+
+export interface Pick {
+  index: number;
+  point: THREE.Vector3;
+}
+
+/** The 3D world: sky, ground, launcher, the rocket and the camera. */
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private outline: OutlinePass;
+  private sun: THREE.DirectionalLight;
+  private rail: THREE.Group | null = null;
+  /** The rocket stands on the pad inside this; flight moves this. */
+  readonly carrier = new THREE.Group();
+  rocket: Rocket | null = null;
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
+  private flyTo: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; start: number; dur: number } | null = null;
+  private trails = new THREE.Group();
+  onFrame: ((now: number) => void) | null = null;
+  /** Follow the carrier with the camera (flight replay). */
+  follow = false;
+  /**
+   * Replay camera. "range": a tracking camera on a tripod out on the playa
+   * that pans and zooms to keep the rocket in frame, like launch footage.
+   * "chase": rides along with the rocket; drag to orbit around it.
+   */
+  camMode: "range" | "chase" = "range";
+  private rangeCam = new THREE.Vector3();
+
+  constructor(readonly host: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.localClippingEnabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    host.append(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 10000);
+    this.camera.position.set(3, 1.6, 4);
+
+    const sky = skyDome();
+    this.scene.add(sky);
+    // Warm haze, the colour of the horizon, so the playa melts into the sky.
+    this.scene.fog = new THREE.FogExp2("#a8705e", 0.00055);
+
+    // Reflections from the same dusk sky.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(skyDome());
+    this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+    this.scene.environmentIntensity = 0.9;
+
+    this.scene.add(new THREE.HemisphereLight("#8d98d8", "#6b5a45", 0.55));
+    this.sun = new THREE.DirectionalLight("#ffc79a", 2.6);
+    this.sun.position.set(-6, 3, -8);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.02;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+    const rim = new THREE.DirectionalLight("#9fb4ff", 0.8);
+    rim.position.set(5, 4, 6);
+    this.scene.add(rim);
+
+    this.scene.add(ground());
+    this.scene.add(ridges());
+    this.scene.add(this.carrier);
+    this.scene.add(this.trails);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.minDistance = 0.05;
+    this.controls.maxDistance = 3000;
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // Kapton-gold outline around the selected part, seen through others.
+    this.outline = new OutlinePass(new THREE.Vector2(256, 256), this.scene, this.camera);
+    this.outline.visibleEdgeColor.set("#e3a83c");
+    this.outline.hiddenEdgeColor.set("#8a6424");
+    this.outline.edgeStrength = 4;
+    this.outline.edgeThickness = 1;
+    this.composer.addPass(this.outline);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 0.82);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    new ResizeObserver(() => this.resize()).observe(host);
+    this.resize();
+    this.renderer.setAnimationLoop((t) => this.tick(t));
+  }
+
+  private resize() {
+    const w = this.host.clientWidth || 1;
+    const h = this.host.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    for (const c of this.trails.children) ((c as Line2).material as LineMaterial).resolution.set(w, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Glow strength: strong for heat, a touch otherwise. */
+  setBloom(strength: number) {
+    this.bloom.strength = strength;
+  }
+
+  /** Put a rocket on the pad. `sweep` flies the camera in from a wide shot. */
+  setRocket(r: Rocket, sweep: boolean) {
+    if (this.rocket) {
+      this.carrier.remove(this.rocket.group);
+      this.rocket.dispose();
+    }
+    this.rocket = r;
+    const L = r.length;
+    // Standing on the rail, base a little above the pad.
+    r.group.position.set(0, 0.12, 0);
+    this.carrier.position.set(0, 0, 0);
+    this.carrier.quaternion.identity();
+    this.carrier.add(r.group);
+    if (this.rail) this.scene.remove(this.rail);
+    this.rail = launcher(Math.max(0.8, L * 1.05), L);
+    this.rail.position.set(-(r.radius + 0.012), 0, 0);
+    this.scene.add(this.rail);
+
+    // Shadows sized to the rocket.
+    const s = Math.max(1.5, L);
+    const cam = this.sun.shadow.camera;
+    cam.left = -s;
+    cam.right = s;
+    cam.top = s * 1.6;
+    cam.bottom = -s * 0.4;
+    cam.near = 0.1;
+    cam.far = 40;
+    cam.updateProjectionMatrix();
+    this.sun.position.set(-6, 3.2, -8).normalize().multiplyScalar(12);
+    this.sun.target.position.set(0, L / 2, 0);
+
+    const { pos: hero, target } = this.heroView();
+    if (sweep && !reduceMotion) {
+      // One orchestrated move: from a wide shot of the range in to the rocket.
+      this.camera.position.copy(hero.clone().sub(target).multiplyScalar(4.5).add(target));
+      this.controls.target.copy(target).setY(L * 0.3);
+      this.animateCamera(hero, target, 2600);
+    } else if (sweep) {
+      this.camera.position.copy(hero);
+      this.controls.target.copy(target);
+    }
+    this.controls.minDistance = Math.max(0.05, L * 0.08);
+  }
+
+  /**
+   * The resting shot: the whole rocket upright in the clear space between
+   * the panels, seen three-quarters on with the low sun raking across it.
+   */
+  heroView(): { pos: THREE.Vector3; target: THREE.Vector3 } {
+    const L = this.rocket?.length ?? 1;
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
+    // Fit the rocket (and the pad) into about 70 % of the view height.
+    const dist = (L * 1.12) / 0.74 / (2 * Math.tan(fov / 2));
+    const target = new THREE.Vector3(0, 0.12 + L * 0.47, 0);
+    const az = THREE.MathUtils.degToRad(this.heroAzimuth);
+    const pos = new THREE.Vector3(Math.sin(az), 0.12, Math.cos(az)).normalize().multiplyScalar(dist).add(target);
+    return { pos, target };
+  }
+
+  heroAzimuth = 150;
+
+  /** Smoothly move the camera (one deliberate motion, ease in-out). */
+  animateCamera(to: THREE.Vector3, target: THREE.Vector3, ms = 900) {
+    if (reduceMotion) {
+      this.camera.position.copy(to);
+      this.controls.target.copy(target);
+      return;
+    }
+    this.flyTo = {
+      from: this.camera.position.clone(),
+      to: to.clone(),
+      tFrom: this.controls.target.clone(),
+      tTo: target.clone(),
+      start: performance.now(),
+      dur: ms,
+    };
+  }
+
+  /** Frame a part (or the whole rocket) from the current side. */
+  frame(index: number | null) {
+    if (!this.rocket) return;
+    const box = new THREE.Box3();
+    let any = false;
+    this.rocket.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && (index == null || o.userData.index === index) && o.visible) {
+        box.expandByObject(o);
+        any = true;
+      }
+    });
+    if (!any) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const dist = Math.max(size * 2.8, this.rocket.radius * 12);
+    this.animateCamera(c.clone().add(dir.multiplyScalar(dist)), c, 800);
+  }
+
+  pick(clientX: number, clientY: number): Pick | null {
+    if (!this.rocket) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = this.raycaster.intersectObjects(this.rocket.meshList(), false)[0];
+    return hit ? { index: hit.object.userData.index as number, point: hit.point } : null;
+  }
+
+  /**
+   * Flight paths, one line per branch, in metres (x east, y up, z south),
+   * and the exhaust smoke along the powered part of the main branch.
+   */
+  setTrails(paths: THREE.Vector3[][], colours: string[], smokeUntil = 0) {
+    for (const c of [...this.trails.children]) {
+      this.trails.remove(c);
+      (c as Line2).geometry.dispose();
+      ((c as Line2).material as LineMaterial).dispose();
+    }
+    const add = (p: THREE.Vector3[], colour: string, width: number, opacity: number) => {
+      if (p.length < 2) return;
+      const g = new LineGeometry();
+      g.setPositions(p.flatMap((v) => [v.x, v.y, v.z]));
+      const m = new LineMaterial({ color: colour, linewidth: width, transparent: opacity < 1, opacity, worldUnits: false });
+      m.resolution.set(this.host.clientWidth, this.host.clientHeight);
+      const line = new Line2(g, m);
+      line.frustumCulled = false;
+      line.userData.count = p.length;
+      line.userData.points = p;
+      line.userData.main = colour === colours[0] || width > 5;
+      this.trails.add(line);
+    };
+    paths.forEach((p, i) => add(p, colours[i] ?? "#e3a83c", i === 0 ? 2.2 : 1.6, i === 0 ? 1 : 0.6));
+    if (paths[0] && smokeUntil > 1) add(paths[0].slice(0, smokeUntil), "#f4ece2", 7, 0.55);
+  }
+
+  /**
+   * Show the trails up to the flight so far: the first `n` points of each,
+   * with the main branch (and its smoke) drawn on to `head`, the rocket.
+   */
+  revealTrails(counts: number[], head?: THREE.Vector3) {
+    this.trails.children.forEach((c, i) => {
+      const line = c as Line2;
+      const total = line.userData.count as number;
+      // The smoke line, after the branches, follows the main branch.
+      const n = Math.min(total, counts[i] ?? counts[0] ?? 0);
+      const attr = line.geometry.getAttribute("instanceStart") as THREE.InterleavedBufferAttribute;
+      const buf = attr.data as THREE.InstancedInterleavedBuffer;
+      const pts = line.userData.points as THREE.Vector3[];
+      // Put back the segment that was stretched to the rocket last frame.
+      const prev = line.userData.stretched as number | undefined;
+      if (prev != null && prev < total - 1) {
+        buf.array[prev * 6 + 3] = pts[prev + 1].x;
+        buf.array[prev * 6 + 4] = pts[prev + 1].y;
+        buf.array[prev * 6 + 5] = pts[prev + 1].z;
+        line.userData.stretched = undefined;
+      }
+      if (head && line.userData.main && n >= 1 && n < total) {
+        const k = n - 1;
+        buf.array[k * 6 + 3] = head.x;
+        buf.array[k * 6 + 4] = head.y;
+        buf.array[k * 6 + 5] = head.z;
+        line.userData.stretched = k;
+        line.geometry.instanceCount = n;
+      } else {
+        line.geometry.instanceCount = Math.max(0, n - 1);
+      }
+      buf.needsUpdate = true;
+    });
+  }
+
+  /** Start following the rocket for a replay that peaks at `apogee` metres. */
+  startFollow(apogee: number) {
+    this.follow = true;
+    const az = THREE.MathUtils.degToRad(this.heroAzimuth);
+    const d = THREE.MathUtils.clamp(apogee * 0.45, 40, 1500);
+    this.rangeCam.set(Math.sin(az) * d, 1.6, Math.cos(az) * d);
+    this.applyCamMode();
+  }
+
+  stopFollow() {
+    this.follow = false;
+    this.controls.enabled = true;
+    this.camera.fov = 35;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setCamMode(mode: "range" | "chase") {
+    this.camMode = mode;
+    if (this.follow) this.applyCamMode();
+  }
+
+  private applyCamMode() {
+    this.flyTo = null;
+    this.controls.enabled = this.camMode === "chase";
+    if (this.camMode === "chase" && this.rocket) {
+      this.camera.fov = 35;
+      this.camera.updateProjectionMatrix();
+      const L = this.rocket.length;
+      const at = this.rocket.group.localToWorld(new THREE.Vector3(0, L / 2, 0));
+      this.controls.target.copy(at);
+      this.camera.position.copy(at).add(new THREE.Vector3(L * 1.6, L * 0.4, L * 2.2));
+    }
+  }
+
+  showRail(on: boolean) {
+    if (this.rail) this.rail.visible = on;
+  }
+
+  private tick(now: number) {
+    if (this.flyTo) {
+      const k = Math.min(1, (now - this.flyTo.start) / this.flyTo.dur);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      this.camera.position.lerpVectors(this.flyTo.from, this.flyTo.to, e);
+      this.controls.target.lerpVectors(this.flyTo.tFrom, this.flyTo.tTo, e);
+      if (k >= 1) this.flyTo = null;
+    }
+    this.onFrame?.(now);
+    if (this.follow && this.rocket) {
+      const L = this.rocket.length;
+      const at = new THREE.Vector3(0, L / 2, 0);
+      this.rocket.group.localToWorld(at);
+      if (this.camMode === "chase") {
+        // Keep the rocket centred; the user still orbits around it.
+        const delta = at.clone().sub(this.controls.target);
+        this.controls.target.add(delta);
+        this.camera.position.add(delta);
+      } else {
+        // Tracking camera: pan to the rocket and zoom so it fills about a
+        // tenth of the frame, never wider than a normal lens.
+        this.camera.position.copy(this.rangeCam);
+        this.controls.target.copy(at);
+        this.camera.lookAt(at);
+        const d = this.rangeCam.distanceTo(at);
+        const fov = THREE.MathUtils.radToDeg(2 * Math.atan((Math.max(L * 7, 3) / 2) / d));
+        this.camera.fov = THREE.MathUtils.clamp(fov, 0.2, 40);
+        this.camera.updateProjectionMatrix();
+      }
+      this.sun.target.position.copy(at);
+      this.sun.position.copy(at).add(new THREE.Vector3(-6, 3.2, -8).normalize().multiplyScalar(12));
+    }
+    if (this.controls.enabled) this.controls.update();
+    this.rocket?.updateCut(this.camera);
+    this.outline.selectedObjects = this.follow ? [] : (this.rocket?.outlined() ?? []);
+    this.composer.render();
+  }
+}

@@ -1,229 +1,712 @@
+import "@fontsource/barlow/400.css";
+import "@fontsource/barlow/500.css";
+import "@fontsource/barlow/600.css";
+import "@fontsource/barlow-condensed/500.css";
+import "@fontsource/barlow-condensed/600.css";
+import "./style.css";
+import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { Stage } from "./stage";
+import { Rocket, type ColourMode } from "./rocket";
+import { Replay, type Telemetry } from "./flight";
+import { HEAT, STRESS, STATUS, css } from "./ramps";
+import type { CheckReply, Flight, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
 
-interface PartInfo {
-  index: number;
-  name: string;
-  kind: string;
-  depth: number;
-  stage: number;
-  material: string | null;
-  library_id: string | null;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+type Mode = "model" | "xray" | "heat" | "stress" | "verdict" | "flight";
+
+const state = {
+  ws: null as Workspace | null,
+  library: [] as MaterialInfo[],
+  selected: null as number | null,
+  check: null as CheckReply | null,
+  /** The design changed after the check ran. */
+  stale: false,
+  mode: "model" as Mode,
+  flight: null as Flight | null,
+  replay: null as Replay | null,
+  playing: false,
+  clock: 0,
+  rate: 3,
+  lastFrame: 0,
+};
+
+const stage = new Stage($("stage"));
+stage.setBloom(0.25);
+// For scripts/preview.cjs, which inspects the scene in UI checks.
+(window as unknown as { __stage: Stage }).__stage = stage;
+
+// ---------- helpers ----------
+
+let toastTimer = 0;
+function toast(text: string, kind: "info" | "error" = "info", ms = 4200) {
+  const t = $("toast");
+  t.textContent = text;
+  t.className = `toast ${kind === "error" ? "error" : ""}`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (t.hidden = true), ms);
 }
 
-interface SimulationInfo {
-  index: number;
-  name: string;
-  max_mach: number | null;
-  apogee: number | null;
-  has_data: boolean;
-}
+// Surface unexpected errors instead of failing silently.
+window.addEventListener("error", (e) => toast(`Something went wrong: ${e.message}`, "error", 12000));
+window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${String(e.reason)}`, "error", 12000));
 
-interface DesignInfo {
-  path: string;
-  name: string;
-  designer: string | null;
-  length: number;
-  max_diameter: number;
-  parts: PartInfo[];
-  simulations: SimulationInfo[];
-  warnings: string[];
-}
+const fmt = {
+  mm: (m: number) => `${(m * 1000).toFixed(m < 0.1 ? 1 : 0)}`,
+  kg: (k: number) => (k < 1 ? `${(k * 1000).toFixed(0)} g` : `${k.toFixed(2)} kg`),
+  c: (k: number) => `${(k - 273.15).toFixed(0)} °C`,
+};
 
-interface MaterialInfo {
-  id: string;
-  name: string;
-  category: string;
-  description: string | null;
-}
+const STATUS_LABEL: Record<string, string> = { pass: "Pass", marginal: "Marginal", fail: "Fail", no_data: "No data" };
 
-interface CheckReply {
-  viewer: string;
-  report: { status: string; design: string; simulation: string; max_mach: number };
-  notes: string[];
-}
+/** OpenRocket property names in the words a builder uses. */
+const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" }> = {
+  length: { label: "Length", unit: "mm" },
+  thickness: { label: "Wall thickness", unit: "mm" },
+  radius: { label: "Outer radius", unit: "mm" },
+  outerradius: { label: "Outer radius", unit: "mm" },
+  innerradius: { label: "Inner radius", unit: "mm" },
+  foreradius: { label: "Fore radius", unit: "mm" },
+  aftradius: { label: "Aft radius", unit: "mm" },
+  rootchord: { label: "Root chord", unit: "mm" },
+  tipchord: { label: "Tip chord", unit: "mm" },
+  height: { label: "Span", unit: "mm" },
+  sweeplength: { label: "Sweep", unit: "mm" },
+  fincount: { label: "Number of fins", unit: "count" },
+  diameter: { label: "Diameter", unit: "mm" },
+  cd: { label: "Drag coefficient", unit: "" },
+};
 
-/** Mirrors nr_core::check::CheckOptions (missing fields take their defaults). */
-interface CheckOptions {
-  sim: number | null;
-  fea: boolean;
-  conduction: boolean;
-  fs: number;
-  assign: [string, string][];
-}
+const KIND: Record<string, string> = {
+  nosecone: "Nose cone", bodytube: "Body tube", transition: "Transition", innertube: "Inner tube",
+  tubecoupler: "Coupler", centeringring: "Centering ring", bulkhead: "Bulkhead", engineblock: "Engine block",
+  trapezoidfinset: "Fins", ellipticalfinset: "Fins", freeformfinset: "Fins", tubefinset: "Tube fins",
+  launchlug: "Launch lug", railbutton: "Rail button", parachute: "Parachute", streamer: "Streamer",
+  shockcord: "Shock cord", masscomponent: "Mass", stage: "Stage", podset: "Pods", parallelstage: "Booster",
+};
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const openBtn = $<HTMLButtonElement>("open");
-const runBtn = $<HTMLButtonElement>("run");
-const simSel = $<HTMLSelectElement>("sim");
-const fea = $<HTMLInputElement>("fea");
-const conduction = $<HTMLInputElement>("conduction");
-const fs = $<HTMLInputElement>("fs");
-const fileLabel = $<HTMLSpanElement>("file");
-const partsPane = $<HTMLElement>("parts");
-const viewer = $<HTMLIFrameElement>("viewer");
-const empty = $<HTMLDivElement>("empty");
-const status = $<HTMLElement>("status");
+const EXTERNAL = new Set(["nosecone", "bodytube", "transition", "trapezoidfinset", "ellipticalfinset", "freeformfinset", "tubefinset", "launchlug", "railbutton"]);
+const MATERIAL_KINDS = new Set(["nosecone", "bodytube", "transition", "trapezoidfinset", "ellipticalfinset", "freeformfinset", "tubecoupler", "innertube", "centeringring", "bulkhead", "engineblock", "tubefinset", "launchlug"]);
 
-let design: DesignInfo | null = null;
-let library: MaterialInfo[] = [];
-/** Part name → library id chosen by the user. */
-const assigned = new Map<string, string>();
+// ---------- design loading and editing ----------
 
-function say(text: string, kind: "info" | "busy" | "error" = "info") {
-  status.textContent = text;
-  status.className = kind === "info" ? "" : kind;
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
-function renderSimulations(d: DesignInfo) {
-  simSel.innerHTML = "";
-  const auto = document.createElement("option");
-  auto.value = "";
-  auto.textContent = "Fastest stored flight";
-  simSel.append(auto);
-  for (const s of d.simulations) {
-    const o = document.createElement("option");
-    o.value = String(s.index);
-    const facts = [
-      s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null,
-      s.apogee != null ? `${Math.round(s.apogee)} m` : null,
-      s.has_data ? null : "we fly it",
-    ].filter(Boolean);
-    o.textContent = `${s.name}${facts.length ? ` (${facts.join(", ")})` : ""}`;
-    simSel.append(o);
-  }
-  simSel.disabled = false;
-}
-
-function materialSelect(p: PartInfo): HTMLSelectElement {
-  const sel = document.createElement("select");
-  sel.setAttribute("aria-label", `Material for ${p.name}`);
-  const keep = document.createElement("option");
-  keep.value = "";
-  keep.textContent = p.library_id
-    ? `From design: ${p.material ?? "?"} → ${p.library_id}`
-    : `From design: ${p.material ?? "none"} (not in library)`;
-  sel.append(keep);
-  const groups = new Map<string, HTMLOptGroupElement>();
-  for (const m of library) {
-    let g = groups.get(m.category);
-    if (!g) {
-      g = document.createElement("optgroup");
-      g.label = m.category;
-      groups.set(m.category, g);
-      sel.append(g);
-    }
-    const o = document.createElement("option");
-    o.value = m.id;
-    o.textContent = m.name;
-    if (m.description) o.title = m.description;
-    g.append(o);
-  }
-  sel.value = assigned.get(p.name) ?? "";
-  sel.addEventListener("change", () => {
-    // Parts with the same name share an assignment, as in `nr check --assign`.
-    if (sel.value) assigned.set(p.name, sel.value);
-    else assigned.delete(p.name);
-    for (const other of partsPane.querySelectorAll<HTMLSelectElement>("select[data-part]")) {
-      if (other !== sel && other.dataset.part === p.name) other.value = sel.value;
-    }
-  });
-  sel.dataset.part = p.name;
-  return sel;
-}
-
-/** Parts that carry a material worth checking (not motors, mass items…). */
-const CHECKED = /nose|tube|transition|fin|bulkhead|ring|coupler|parachute|streamer|shockcord|railbutton|launchlug/i;
-
-function renderParts(d: DesignInfo) {
-  partsPane.innerHTML = `<h2>Parts and materials</h2>
-    <p class="sub">${esc(d.name)}${d.designer ? ` by ${esc(d.designer)}` : ""}: ${(d.length * 1000).toFixed(0)} mm long, ⌀${(d.max_diameter * 1000).toFixed(1)} mm.
-    Pick a library material for a part to check it with that material.</p>`;
-  for (const p of d.parts) {
-    const row = document.createElement("div");
-    row.className = "part";
-    row.style.paddingLeft = `${p.depth * 12}px`;
-    row.innerHTML = `<div class="name">${esc(p.name)}</div><div class="kind">${esc(p.kind)}</div>`;
-    if (CHECKED.test(p.kind)) row.append(materialSelect(p));
-    partsPane.append(row);
-  }
-}
-
-async function openDesign() {
-  const path = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: "OpenRocket design", extensions: ["ork"] }],
-  });
-  if (typeof path === "string") await loadDesign(path);
-}
-
-async function loadDesign(path: string) {
-  say(`Opening ${path}`, "busy");
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   try {
-    design = await invoke<DesignInfo>("open_design", { path });
-    assigned.clear();
-    fileLabel.textContent = path.split(/[\\/]/).pop() ?? path;
-    fileLabel.title = path;
-    renderSimulations(design);
-    renderParts(design);
-    runBtn.disabled = false;
-    say(
-      design.warnings.length
-        ? `Opened with ${design.warnings.length} warning(s): ${design.warnings[0]}`
-        : `Opened ${design.name}: ${design.parts.length} parts, ${design.simulations.length} flights.`,
-    );
+    return await invoke<T>(cmd, args);
   } catch (e) {
-    say(String(e), "error");
+    toast(String(e), "error", 7000);
+    return null;
   }
 }
+
+function setWorkspace(ws: Workspace, fresh: boolean) {
+  const first = state.ws == null;
+  state.ws = ws;
+  if (fresh) {
+    state.check = null;
+    state.stale = false;
+    state.selected = null;
+    state.flight = null;
+    $("verdict").hidden = true;
+    for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) {
+      b.disabled = ["heat", "stress", "verdict"].includes(b.dataset.mode ?? "");
+    }
+  } else {
+    // An edit changes the flight: fly it again when asked.
+    state.flight = null;
+  }
+  if (state.replay) {
+    state.replay.reset();
+    state.replay = null;
+    stage.stopFollow();
+    state.playing = false;
+  }
+  stage.setRocket(new Rocket(ws.geometry), fresh || first);
+  $("welcome").hidden = true;
+  for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
+  $("fileName").textContent = ws.file_name;
+  $("fileName").title = ws.path;
+  $("dirty").hidden = !ws.dirty;
+  for (const id of ["save", "saveAs", "run"]) $<HTMLButtonElement>(id).disabled = false;
+  $<HTMLButtonElement>("undo").disabled = !ws.can_undo;
+  $<HTMLButtonElement>("redo").disabled = !ws.can_redo;
+  renderFlights(ws, fresh);
+  renderTree();
+  renderInspector();
+  stage.rocket?.select(state.selected);
+  applyMode(fresh || state.mode === "flight" ? "model" : state.mode);
+}
+
+async function openPath(path: string) {
+  const ws = await call<Workspace>("open_design", { path });
+  if (ws) {
+    setWorkspace(ws, true);
+    if (ws.warnings.length) toast(`Opened with a warning: ${ws.warnings[0]}`);
+  }
+}
+
+async function openDialog() {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "OpenRocket design", extensions: ["ork"] }] });
+  if (typeof path === "string") await openPath(path);
+}
+
+async function applyEdit(cmd: string, args: Record<string, unknown>) {
+  if (!state.ws) return;
+  const ws = await call<Workspace>(cmd, args);
+  if (!ws) return;
+  if (state.check) state.stale = true;
+  setWorkspace(ws, false);
+}
+
+async function saveDesign(as: boolean) {
+  if (!state.ws) return;
+  let path: string | null = null;
+  if (as) {
+    path = await save({ defaultPath: state.ws.path, filters: [{ name: "OpenRocket design", extensions: ["ork"] }] });
+    if (!path) return;
+  }
+  const ws = await call<Workspace>("save_design", { path });
+  if (ws) {
+    state.ws = ws;
+    $("dirty").hidden = true;
+    $("fileName").textContent = ws.file_name;
+    toast(`Saved ${ws.file_name}. It opens in OpenRocket as before.`);
+  }
+}
+
+// ---------- check ----------
 
 async function runCheck() {
-  if (!design) return;
-  const options: CheckOptions = {
-    sim: simSel.value === "" ? null : Number(simSel.value),
-    fea: fea.checked,
-    conduction: conduction.checked,
-    fs: Number(fs.value) || 1.5,
-    assign: [...assigned.entries()],
+  if (!state.ws) return;
+  const run = $<HTMLButtonElement>("run");
+  if (run.disabled) return;
+  run.classList.add("busy");
+  run.disabled = true;
+  const sim = $<HTMLSelectElement>("sim").value;
+  const options = {
+    sim: sim === "" ? null : Number(sim),
+    fea: $<HTMLInputElement>("fea").checked,
+    conduction: $<HTMLInputElement>("conduction").checked,
+    fs: Number($<HTMLInputElement>("fs").value) || 1.5,
   };
-  runBtn.disabled = true;
-  openBtn.disabled = true;
-  const slow = options.fea || options.conduction ? " (FE models and conduction take up to a minute)" : "";
-  say(`Checking ${design.name}${slow}`, "busy");
   const started = performance.now();
-  try {
-    const r = await invoke<CheckReply>("run_check", { path: design.path, options });
-    viewer.srcdoc = r.viewer;
-    viewer.hidden = false;
-    empty.hidden = true;
-    const secs = ((performance.now() - started) / 1000).toFixed(1);
-    say(`${r.report.simulation}: overall ${r.report.status.toUpperCase()} (checked in ${secs} s). Engineering estimate, not a certification.`);
-  } catch (e) {
-    say(String(e), "error");
-  } finally {
-    runBtn.disabled = false;
-    openBtn.disabled = false;
+  if (options.fea || options.conduction) toast("Running the finite-element and conduction models. This takes up to a minute.", "info", 60000);
+  const r = await call<CheckReply>("run_check", { options });
+  run.classList.remove("busy");
+  run.disabled = false;
+  if (!r) return;
+  state.check = r;
+  state.stale = false;
+  state.flight = r.flight;
+  const secs = ((performance.now() - started) / 1000).toFixed(1);
+  toast(`Checked along ${r.report.simulation} in ${secs} s. An engineering estimate, not a certification.`);
+  const v = $("verdict");
+  v.hidden = false;
+  v.textContent = STATUS_LABEL[r.report.status];
+  v.style.setProperty("--c", STATUS[r.report.status]);
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.disabled = false;
+  if (state.mode === "flight") {
+    state.replay?.reset();
+    state.replay = null;
+    stage.stopFollow();
+  }
+  state.clock = 0;
+  renderTree();
+  renderInspector();
+  applyMode("heat");
+}
+
+// ---------- panels ----------
+
+function renderFlights(ws: Workspace, fresh: boolean) {
+  const sel = $<HTMLSelectElement>("sim");
+  const keep = sel.value;
+  sel.innerHTML = "";
+  sel.append(new Option("Fastest flight", ""));
+  for (const s of ws.simulations) {
+    const facts = [s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null, s.apogee != null ? `${Math.round(s.apogee)} m` : null].filter(Boolean);
+    sel.append(new Option(`${s.name}${facts.length ? `, ${facts.join(", ")}` : ""}`, String(s.index)));
+  }
+  sel.disabled = false;
+  if (!fresh) sel.value = keep;
+}
+
+function partResult(index: number) {
+  return state.check?.scene.parts.find((p) => p.component === index) ?? null;
+}
+
+function renderTree() {
+  const ws = state.ws;
+  if (!ws) return;
+  const list = $("partList");
+  list.innerHTML = "";
+  $("partCount").textContent = `${ws.parts.length}`;
+  for (const p of ws.parts) {
+    const li = document.createElement("li");
+    li.setAttribute("role", "treeitem");
+    const b = document.createElement("button");
+    b.className = `part-row${EXTERNAL.has(p.kind) ? "" : " inside"}`;
+    b.style.paddingLeft = `${8 + p.depth * 14}px`;
+    b.setAttribute("aria-selected", String(p.index === state.selected));
+    const r = partResult(p.index);
+    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(p.name)}</span><span class="kd">${esc(KIND[p.kind] ?? p.kind)}</span>`;
+    b.addEventListener("click", () => select(p.index === state.selected ? null : p.index, true));
+    li.append(b);
+    list.append(li);
   }
 }
 
-openBtn.addEventListener("click", openDesign);
-runBtn.addEventListener("click", runCheck);
+function silhouette(ws: Workspace): string {
+  // Side view of the airframe with CG and CP marks.
+  const W = 300;
+  const H = 54;
+  const L = ws.length || 1;
+  const R = ws.geometry.max_radius || 1;
+  const sx = (x: number) => 6 + (x / L) * (W - 12);
+  const sy = (r: number) => (r / R) * (H / 2 - 12);
+  const pts: [number, number][] = [];
+  for (const p of ws.geometry.parts) {
+    if (p.shape === "body" && p.profile) for (const q of p.profile) pts.push(q);
+  }
+  pts.sort((a, b) => a[0] - b[0]);
+  const top = pts.map(([x, r], i) => `${i ? "L" : "M"}${sx(x).toFixed(1)},${(H / 2 - sy(r)).toFixed(1)}`).join("");
+  const bottom = pts.map(([x, r], i) => `${i ? "L" : "M"}${sx(x).toFixed(1)},${(H / 2 + sy(r)).toFixed(1)}`).join("");
+  const cg = sx(ws.stability.cg);
+  const cp = sx(ws.stability.cp);
+  return `<svg class="silhouette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Side view with the centre of gravity and the centre of pressure">
+    <path d="${top}" fill="none" stroke="#a3abc6" stroke-width="1.2"/>
+    <path d="${bottom}" fill="none" stroke="#a3abc6" stroke-width="1.2"/>
+    <line x1="${cg}" x2="${cp}" y1="${H / 2}" y2="${H / 2}" stroke="#e3a83c" stroke-width="2"/>
+    <circle cx="${cg}" cy="${H / 2}" r="5" fill="#eef1f6"/><circle cx="${cg}" cy="${H / 2}" r="2.2" fill="#121833"/>
+    <circle cx="${cp}" cy="${H / 2}" r="5" fill="none" stroke="#e3a83c" stroke-width="2"/>
+    <text x="${cg}" y="9" fill="#eef1f6" font-size="10" text-anchor="middle">CG</text>
+    <text x="${cp}" y="9" fill="#e3a83c" font-size="10" text-anchor="middle">CP</text>
+  </svg>`;
+}
 
-async function start() {
-  try {
-    library = await invoke<MaterialInfo[]>("library");
-    say(`Ready. ${library.length} library materials loaded.`);
-  } catch (e) {
-    say(`Materials library: ${e}`, "error");
+function renderInspector() {
+  const ws = state.ws;
+  if (!ws) return;
+  const part = ws.parts.find((p) => p.index === state.selected) ?? null;
+  $("inspector").innerHTML = part ? partPanel(part) : designPanel(ws);
+  if (part) wirePartPanel(part);
+}
+
+function designPanel(ws: Workspace): string {
+  const s = ws.stability;
+  const words = s.margin_calibers < 1 ? "Under one caliber: likely unstable." : s.margin_calibers > 4 ? "Very stable; may turn into the wind." : "Stable.";
+  let out = `<h2>${esc(ws.name)}</h2>
+    <p class="sub">${ws.designer ? `By ${esc(ws.designer)}. ` : ""}${fmt.mm(ws.length)} mm long, ${fmt.mm(ws.max_diameter)} mm across.</p>
+    <h3>Stability on the pad</h3>
+    <div class="hero-margin"><b>${s.margin_calibers.toFixed(2)}</b><span>calibers. ${words}</span></div>
+    ${silhouette(ws)}
+    <div class="readouts">
+      <div class="readout"><b>${fmt.kg(s.mass)}</b><span>Lift-off mass</span></div>
+      <div class="readout"><b>${fmt.kg(s.structure_mass)}</b><span>Without motors</span></div>
+      <div class="readout"><b>${fmt.mm(s.cg)}<small>mm</small></b><span>CG from the tip</span></div>
+      <div class="readout"><b>${fmt.mm(s.cp)}<small>mm</small></b><span>CP from the tip</span></div>
+    </div>
+    <p class="sub small">${s.motors.length ? `Motor: ${esc(s.motors.join(", "))}.` : "No motor in the default configuration."} CP at Mach 0.3.</p>`;
+  const c = state.check;
+  if (c) {
+    const counts: Record<string, number> = {};
+    for (const p of c.scene.parts) counts[p.status] = (counts[p.status] ?? 0) + 1;
+    out += `<h3>Check along ${esc(c.scene.simulation)}</h3>
+      <ul class="checks">${(["fail", "marginal", "no_data", "pass"] as const)
+        .filter((k) => counts[k])
+        .map((k) => `<li style="--c:${STATUS[k]}"><div class="h"><span>${counts[k]} ${counts[k] === 1 ? "part" : "parts"}</span><em>${STATUS_LABEL[k]}</em></div></li>`)
+        .join("")}</ul>
+      ${state.stale ? `<p class="note">You changed the design after this check. Run it again to update the results.</p>` : ""}
+      <p class="sub small">Pick a part to see its checks.</p>
+      <details class="assume"><summary>Assumptions (${c.scene.assumptions.length})</summary><ul>${c.scene.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></details>`;
+  } else {
+    out += `<p class="note">Run the check to see every part's heating, stress and flutter margin.</p>`;
+  }
+  return out;
+}
+
+function propValue(raw: string, unit: string): { value: string; auto: boolean } {
+  const auto = raw.startsWith("auto");
+  const rest = auto ? raw.replace("auto", "").trim() : raw;
+  const num = Number(rest);
+  if (rest === "" || !Number.isFinite(num)) return { value: "", auto };
+  if (unit === "mm") return { value: (num * 1000).toFixed(num < 0.01 ? 2 : 1), auto };
+  return { value: String(num), auto };
+}
+
+function partPanel(p: PartInfo): string {
+  const r = partResult(p.index);
+  const mats = MATERIAL_KINDS.has(p.kind) ? materialSelect(p) : null;
+  const fields = p.properties
+    .filter(([k]) => PROPS[k])
+    .map(([k, raw]) => {
+      const meta = k === "thickness" && /finset$/.test(p.kind) ? { ...PROPS[k], label: "Thickness" } : PROPS[k];
+      const v = propValue(raw, meta.unit);
+      const step = meta.unit === "count" ? "1" : meta.unit === "mm" ? "0.1" : "0.01";
+      return `<label for="f-${k}">${meta.label}</label>
+        <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit === "mm" ? "<span>mm</span>" : ""}</div>`;
+    })
+    .join("");
+  let out = `<input class="title-input" id="pname" value="${esc(p.name)}" aria-label="Part name">
+    <p class="sub">${esc(KIND[p.kind] ?? p.kind)}${p.mass > 0 ? `, ${fmt.kg(p.mass)}` : ""}${r ? `. <span style="color:${STATUS[r.status]}">${STATUS_LABEL[r.status]}</span>` : ""}</p>`;
+  if (mats) {
+    const lib = state.library.find((m) => m.id === p.library_id);
+    out += `<h3>Material</h3><div class="material">${mats}
+      <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}.` : "Not in the materials library, so its strength can't be checked. Pick a library material."}</p></div>`;
+  }
+  if (fields) out += `<h3>Dimensions</h3><div class="fields">${fields}</div>`;
+  if (r) {
+    const peak = r.peak_temperature != null ? `Peak skin ${fmt.c(r.peak_temperature)}. ` : "";
+    const util = r.utilisation != null ? `Uses ${Math.min(999, r.utilisation * 100).toFixed(0)} % of its strength, with the factor of safety.` : "";
+    out += `<h3>Checks</h3><p class="sub small">${peak}${util}</p>
+      <ul class="checks">${r.checks
+        .map((c) => `<li style="--c:${STATUS[c.status]}"><div class="h"><span>${esc(c.name[0].toUpperCase() + c.name.slice(1))}</span><em>${STATUS_LABEL[c.status]}</em></div><p>${esc(c.detail)}</p></li>`)
+        .join("")}</ul>`;
+    if (state.stale) out += `<p class="note">Changed since the check. Run it again to update.</p>`;
+  }
+  return out;
+}
+
+function materialSelect(p: PartInfo): string {
+  const groups = new Map<string, MaterialInfo[]>();
+  for (const m of state.library) {
+    groups.set(m.category, [...(groups.get(m.category) ?? []), m]);
+  }
+  const opts = [...groups.entries()]
+    .map(([g, ms]) => `<optgroup label="${esc(g[0].toUpperCase() + g.slice(1))}">${ms.map((m) => `<option value="${m.id}" ${m.id === p.library_id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</optgroup>`)
+    .join("");
+  const current = p.library_id ? "" : `<option value="" selected>${esc(p.material ?? "No material")} (from the file)</option>`;
+  return `<select id="pmat" aria-label="Material">${current}${opts}</select>`;
+}
+
+function wirePartPanel(p: PartInfo) {
+  const name = $<HTMLInputElement>("pname");
+  name.addEventListener("change", () => {
+    const v = name.value.trim();
+    if (v && v !== p.name) applyEdit("rename_part", { id: p.id, name: v });
+  });
+  name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
+  document.getElementById("pmat")?.addEventListener("change", (e) => {
+    const id = (e.target as HTMLSelectElement).value;
+    if (id) applyEdit("set_part_material", { id: p.id, libraryId: id });
+  });
+  for (const input of document.querySelectorAll<HTMLInputElement>("#inspector input[data-prop]")) {
+    input.addEventListener("change", () => {
+      const v = Number(input.value);
+      if (input.value === "" || !Number.isFinite(v)) return;
+      const unit = input.dataset.unit;
+      const value = unit === "mm" ? String(v / 1000) : unit === "count" ? String(Math.round(v)) : String(v);
+      applyEdit("edit_part", { id: p.id, property: input.dataset.prop, value });
+    });
+    input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
+  }
+}
+
+// ---------- selection and hover ----------
+
+function select(index: number | null, frame = false) {
+  state.selected = index;
+  stage.rocket?.select(index);
+  renderTree();
+  renderInspector();
+  if (frame && state.mode !== "flight") stage.frame(index);
+}
+
+const canvas = stage.renderer.domElement;
+const tip = $("tooltip");
+let downAt: [number, number] | null = null;
+canvas.addEventListener("pointerdown", (e) => (downAt = [e.clientX, e.clientY]));
+canvas.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || state.mode === "flight") return;
+  const hit = stage.pick(e.clientX, e.clientY);
+  select(hit ? hit.index : null);
+});
+canvas.addEventListener("pointermove", (e) => {
+  const hit = state.ws && state.mode !== "flight" ? stage.pick(e.clientX, e.clientY) : null;
+  stage.rocket?.hover(hit?.index ?? null);
+  if (!hit || !state.ws) {
+    tip.hidden = true;
+    canvas.style.cursor = "";
     return;
   }
-  const path = await invoke<string | null>("startup_file");
-  if (path) await loadDesign(path);
+  canvas.style.cursor = "pointer";
+  const p = state.ws.parts[hit.index];
+  const r = partResult(hit.index);
+  const facts: string[] = [];
+  if (r?.peak_temperature != null) facts.push(`peak ${fmt.c(r.peak_temperature)}`);
+  if (r?.utilisation != null) facts.push(`${Math.min(999, r.utilisation * 100).toFixed(0)} % of strength`);
+  if (r) facts.push(STATUS_LABEL[r.status].toLowerCase());
+  const lib = state.library.find((m) => m.id === p.library_id);
+  tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(KIND[p.kind] ?? p.kind)}${lib ? `, ${esc(lib.name)}` : ""}${facts.length ? `<br>${facts.join(", ")}` : ""}</span>`;
+  tip.hidden = false;
+  tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - 280)}px`;
+  tip.style.top = `${e.clientY + 14}px`;
+});
+canvas.addEventListener("pointerleave", () => (tip.hidden = true));
+
+// ---------- view modes, legend, timeline ----------
+
+function legend(mode: Mode) {
+  const l = $("legend");
+  const sc: SceneData | null = state.check?.scene ?? null;
+  const show = sc && (["heat", "stress", "verdict"].includes(mode) || (mode === "flight" && sc));
+  if (!show || !sc) {
+    l.hidden = true;
+    return;
+  }
+  l.hidden = false;
+  if (mode === "heat" || mode === "flight") {
+    const live = mode === "flight" || state.clock > 0;
+    const [lo, hi] = live ? sc.temperature_range : sc.peak_range;
+    l.innerHTML = `${live ? "Skin temperature" : "Peak skin temperature"}<div class="ramp" style="background:${css(HEAT)}"></div><div class="ends"><span>${fmt.c(lo)}</span><span>${fmt.c(hi)}</span></div>`;
+  } else if (mode === "stress") {
+    l.innerHTML = `Stress × factor of safety ÷ strength<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>0</span><span>1, at the limit</span></div>`;
+  } else {
+    l.innerHTML = `<div class="row">${(["pass", "marginal", "fail", "no_data"] as const).map((k) => `<span><i style="background:${STATUS[k]}"></i>${STATUS_LABEL[k]}</span>`).join("")}</div>`;
+  }
 }
 
-start();
+function colourFor(mode: Mode): ColourMode {
+  if (mode === "heat" || mode === "stress" || mode === "verdict") return mode;
+  return mode === "flight" && state.check ? "heat" : "model";
+}
+
+function applyMode(mode: Mode) {
+  const prev = state.mode;
+  state.mode = mode;
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
+  if (prev === "flight" && mode !== "flight") stopFlight();
+  if (mode !== "flight" && mode !== "heat") {
+    state.playing = false;
+    state.clock = 0;
+  }
+  if (prev !== mode && (mode === "flight" || prev === "heat")) state.clock = 0;
+  const r = stage.rocket;
+  if (!r) return;
+  const sc = state.check?.scene ?? null;
+  const cm = colourFor(mode);
+  r.setXray(mode === "xray");
+  r.colour(cm, sc, mode === "flight" || state.clock > 0 ? state.clock : null);
+  stage.setBloom(cm === "heat" ? 0.9 : 0.25);
+  $("timeline").hidden = !(mode === "flight" || (mode === "heat" && sc));
+  $("telemetry").hidden = !(mode === "flight" || (mode === "heat" && sc));
+  $("dock").classList.toggle("compact", $("timeline").hidden);
+  document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
+  $<HTMLInputElement>("scrub").value = "0";
+  legend(mode);
+  updatePlayIcon();
+  renderTelemetry(null);
+  if (mode === "flight" && prev !== "flight") startFlight();
+}
+
+async function startFlight() {
+  if (!state.ws || !stage.rocket) return;
+  if (!state.flight) {
+    const sim = $<HTMLSelectElement>("sim").value;
+    const index = sim === "" ? fastestSim() : Number(sim);
+    if (index == null) {
+      toast("This design has no flight to replay. Add a motor in OpenRocket first.", "error");
+      return;
+    }
+    toast("Flying the design…", "info", 2500);
+    state.flight = await call<Flight>("flight", { sim: index });
+    if (!state.flight || !state.flight.branches.length) {
+      toast("This simulation has no flight data, and the design has no motor to fly it with.", "error");
+      state.flight = null;
+      return;
+    }
+  }
+  if (state.mode !== "flight" || !stage.rocket) return;
+  const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
+  state.replay = new Replay(state.flight, stage, recovery);
+  state.clock = 0;
+  stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
+  state.playing = !reduceMotion;
+  renderTelemetry(state.replay.seek(0));
+  updatePlayIcon();
+}
+
+function stopFlight() {
+  state.replay?.reset();
+  state.replay = null;
+  stage.stopFollow();
+  state.playing = false;
+  if (state.ws) {
+    stage.setRocket(new Rocket(state.ws.geometry), false);
+    stage.rocket?.select(state.selected);
+  }
+  stage.frame(null);
+}
+
+function fastestSim(): number | null {
+  const sims = state.ws?.simulations ?? [];
+  if (!sims.length) return null;
+  return sims.reduce((a, b) => ((b.max_mach ?? 0) > (a.max_mach ?? 0) ? b : a)).index;
+}
+
+function duration(): number {
+  if (state.mode === "flight") return state.replay?.duration ?? 0;
+  return state.check?.scene.flight_end ?? 0;
+}
+
+function renderTelemetry(t: Telemetry | null) {
+  const el = $("telemetry");
+  if (state.mode === "flight" && t) {
+    el.innerHTML = `
+      <div class="readout phase"><b>${esc(t.phase)}</b><span>T+${t.time.toFixed(1)} s</span></div>
+      <div class="readout"><b>${t.altitude.toFixed(0)}<small>m</small></b><span>Altitude</span></div>
+      <div class="readout"><b>${t.speed.toFixed(0)}<small>m/s</small></b><span>Speed</span></div>
+      <div class="readout"><b>${t.mach.toFixed(2)}</b><span>Mach</span></div>
+      ${state.check ? `<div class="readout"><b>${hottest(t.time)}</b><span>Hottest skin</span></div>` : ""}`;
+  } else if (state.mode === "heat" && state.check) {
+    const shown = state.clock > 0 ? state.clock : null;
+    el.innerHTML = `
+      <div class="readout"><b>${shown == null ? "Peak" : `T+${shown.toFixed(1)}<small>s</small>`}</b><span>${shown == null ? "Hottest moment of each part" : "Flight time"}</span></div>
+      <div class="readout"><b>${hottest(shown)}</b><span>Hottest skin</span></div>`;
+  } else {
+    el.innerHTML = "";
+  }
+}
+
+function hottest(t: number | null): string {
+  const sc = state.check?.scene;
+  if (!sc) return "–";
+  let best = -Infinity;
+  for (const p of sc.parts)
+    for (const s of p.stations) {
+      let v = s.peak;
+      if (t != null && s.history.length) {
+        const h = s.history;
+        const i = h.findIndex((x) => x[0] >= t);
+        v = i < 0 ? h[h.length - 1][1] : i === 0 ? h[0][1] : h[i - 1][1] + ((h[i][1] - h[i - 1][1]) * (t - h[i - 1][0])) / (h[i][0] - h[i - 1][0] || 1);
+      }
+      if (v > best) best = v;
+    }
+  return Number.isFinite(best) ? `${(best - 273.15).toFixed(0)}<small>°C</small>` : "–";
+}
+
+function updatePlayIcon() {
+  $("playIcon").setAttribute("d", state.playing ? "M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" : "M7 4.5v15l12-7.5z");
+  $("play").setAttribute("aria-label", state.playing ? "Pause" : "Play");
+}
+
+function seek(t: number) {
+  state.clock = t;
+  const d = duration();
+  $<HTMLInputElement>("scrub").value = String(d > 0 ? Math.round((t / d) * 1000) : 0);
+  const r = stage.rocket;
+  const sc = state.check?.scene ?? null;
+  if (state.mode === "flight" && state.replay) {
+    const tel = state.replay.seek(t);
+    if (sc && r) r.colour("heat", sc, t);
+    renderTelemetry(tel);
+  } else if (state.mode === "heat" && sc && r) {
+    r.colour("heat", sc, t);
+    renderTelemetry(null);
+    legend("heat");
+  }
+}
+
+stage.onFrame = (now) => {
+  const dt = state.lastFrame ? Math.min(0.1, (now - state.lastFrame) / 1000) : 0;
+  state.lastFrame = now;
+  if (!state.playing) return;
+  const d = duration();
+  if (d <= 0) return;
+  let t = state.clock + dt * state.rate;
+  if (t >= d) {
+    t = d;
+    state.playing = false;
+    updatePlayIcon();
+  }
+  seek(t);
+};
+
+$("play").addEventListener("click", () => {
+  if (duration() <= 0) return;
+  if (!state.playing && state.clock >= duration() - 1e-6) seek(0);
+  state.playing = !state.playing;
+  updatePlayIcon();
+});
+$("scrub").addEventListener("input", (e) => {
+  state.playing = false;
+  updatePlayIcon();
+  seek((Number((e.target as HTMLInputElement).value) / 1000) * duration());
+});
+$("rate").addEventListener("change", (e) => (state.rate = Number((e.target as HTMLSelectElement).value)));
+for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) {
+  b.addEventListener("click", () => {
+    if (b.disabled || b.dataset.mode === state.mode) return;
+    applyMode(b.dataset.mode as Mode);
+  });
+}
+function setCam(cam: "range" | "chase") {
+  stage.setCamMode(cam);
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) b.setAttribute("aria-checked", String(b.dataset.cam === cam));
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
+  b.addEventListener("click", () => setCam(b.dataset.cam as "range" | "chase"));
+}
+$("sim").addEventListener("change", () => {
+  state.flight = null;
+  if (state.mode === "flight") {
+    applyMode("model");
+    applyMode("flight");
+  }
+});
+
+// ---------- commands and keys ----------
+
+$("open").addEventListener("click", openDialog);
+$("welcomeOpen").addEventListener("click", openDialog);
+$("save").addEventListener("click", () => saveDesign(false));
+$("saveAs").addEventListener("click", () => saveDesign(true));
+$("undo").addEventListener("click", () => applyEdit("undo", {}));
+$("redo").addEventListener("click", () => applyEdit("redo", {}));
+$("run").addEventListener("click", runCheck);
+document.addEventListener("click", (e) => {
+  const d = $<HTMLDetailsElement>("options");
+  if (d.open && !d.contains(e.target as Node)) d.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  const typing = (e.target as HTMLElement).matches("input, select, textarea");
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (mod && k === "o") {
+    e.preventDefault();
+    openDialog();
+  } else if (mod && k === "s") {
+    e.preventDefault();
+    saveDesign(e.shiftKey);
+  } else if (mod && k === "z" && !typing) {
+    e.preventDefault();
+    applyEdit(e.shiftKey ? "redo" : "undo", {});
+  } else if (mod && e.key === "Enter") {
+    e.preventDefault();
+    runCheck();
+  } else if (typing) {
+    return;
+  } else if (e.key === "Escape") {
+    select(null);
+  } else if (k === "f") {
+    stage.frame(state.selected);
+  } else if (k === "c" && state.mode === "flight") {
+    setCam(stage.camMode === "range" ? "chase" : "range");
+  } else if (e.key === " " && (state.mode === "flight" || state.mode === "heat")) {
+    e.preventDefault();
+    $("play").click();
+  }
+});
+
+// ---------- start ----------
+
+(async () => {
+  state.library = (await call<MaterialInfo[]>("library")) ?? [];
+  const path = await call<string | null>("startup_file");
+  if (path) await openPath(path);
+})();
