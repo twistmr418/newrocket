@@ -86,6 +86,23 @@ impl Mesh {
         })
     }
 
+    /// A shell of revolution round the x axis, radius `r(x)` for x from
+    /// `x0` to `x1`. Normals point outwards. Sets: `v0` (x = x0), `v1`
+    /// (x = x1).
+    pub fn revolution(
+        r: impl Fn(f64) -> f64,
+        x0: f64,
+        x1: f64,
+        n_circ: usize,
+        n_axial: usize,
+    ) -> Mesh {
+        Mesh::grid(n_circ, n_axial, true, |u, v| {
+            let x = x0 + (x1 - x0) * v;
+            let (a, r) = (TAU * u, r(x));
+            [x, -r * a.sin(), r * a.cos()]
+        })
+    }
+
     /// A trapezoid fin in the x–y plane: root along x from 0 to
     /// `root_chord` at y = 0, tip at y = `span` from `sweep` to
     /// `sweep + tip_chord`. Sets: `v0` (root), `v1` (tip), `u0` (leading

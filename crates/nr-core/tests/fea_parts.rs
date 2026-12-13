@@ -61,3 +61,53 @@ fn fea_part_checks_match_closed_form() {
     }
     assert!(tubes >= 6 && fins == 2, "{tubes} tubes, {fins} fin sets");
 }
+
+/// A thin plastic nose carrying its load as surface pressure. The closed
+/// form takes only the axial (meridional) stress; real pressure also
+/// squeezes the cone round its circumference, with a hoop stress about
+/// twice as large, so the FE von Mises stress is up to √3 times higher.
+#[test]
+fn fea_nose_follows_closed_form() {
+    if !ccx::available() {
+        assert!(
+            std::env::var("NR_REQUIRE_CCX").is_err(),
+            "CalculiX required"
+        );
+        return;
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let d = read_file(&root.join("validation/openrocket/examples/Clustered motors.ork")).unwrap();
+    let lib = Library::load_dir(&root.join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root.join("materials/aliases.toml")).unwrap();
+    let si = d
+        .simulations
+        .iter()
+        .position(|s| s.branches.first().is_some_and(|b| !b.is_empty()))
+        .unwrap();
+    let l = loads::analyse(&d, si, &LoadOptions::default()).unwrap();
+    let opts = StrengthOptions {
+        fea: true,
+        ..Default::default()
+    };
+    let st = strength::analyse(&d, &l, None, &lib, &aliases, &opts);
+    let nose = st
+        .parts
+        .iter()
+        .find(|p| d.components[p.component].kind == "nosecone")
+        .unwrap();
+    let get = |n: &str| nose.checks.iter().find(|c| c.name == n).unwrap();
+    let num = |s: &str| -> f64 {
+        let i = s.find(" MPa").unwrap();
+        s[..i].rsplit(' ').next().unwrap().parse().unwrap()
+    };
+    let (fe, closed) = (
+        num(&get("FE nose stress").detail),
+        nose.peak_stress.unwrap() / 1e6,
+    );
+    assert!(
+        fe > 0.9 * closed && fe < 2.2 * closed,
+        "FE {fe} vs closed form {closed}"
+    );
+    assert!(get("FE nose buckling").detail.contains("buckling factor"));
+    assert!(!nose.fe_map.is_empty());
+}

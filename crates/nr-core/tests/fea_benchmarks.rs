@@ -531,3 +531,43 @@ fn modal_flutter_vs_tn4197() {
     eprintln!("modes {m:?}\nmodal {v:.0} m/s ({regime:?}), TN 4197 {tn:.0} m/s");
     assert!(v / tn > 0.75 && v / tn < 1.33, "{v} vs {tn}");
 }
+
+/// Cone under uniform external pressure: membrane hoop stress
+/// p r / (t cos α) and meridional stress half that, so von Mises
+/// = 0.866 p r / (t cos α) (Timoshenko, Theory of Plates and Shells, §105).
+#[test]
+fn cone_under_external_pressure() {
+    if skip() {
+        return;
+    }
+    let (r0, r1, l, t, p): (f64, f64, f64, f64, f64) = (0.01, 0.05, 0.2, 0.001, 1.0e5);
+    let cos_a = l / (l * l + (r1 - r0).powi(2)).sqrt();
+    let mesh = Mesh::revolution(|x| r0 + (r1 - r0) * x / l, 0.0, l, 48, 40);
+    let n_el = mesh.elements.len();
+    let res = model(
+        mesh.clone(),
+        t,
+        vec![
+            // Free front edge, aft edge pinned; mid-length is far enough
+            // from both for the membrane state.
+            fix("v1", 1, 3),
+            Load::ElementPressures(vec![p; n_el]),
+        ],
+        Analysis::Static,
+    )
+    .solve()
+    .unwrap();
+    // Elements near mid-length.
+    let mut checked = 0;
+    for (e, _, s) in &res.stress {
+        let c = mesh.nodes[mesh.elements[*e][0]];
+        if (c[0] - 0.5 * l).abs() < 0.02 * l {
+            let r = c[1].hypot(c[2]);
+            let want = 0.866 * p * r / (t * cos_a);
+            let vm = ccx::von_mises(s);
+            assert!((vm / want - 1.0).abs() < 0.08, "{vm} vs {want} at r {r}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}

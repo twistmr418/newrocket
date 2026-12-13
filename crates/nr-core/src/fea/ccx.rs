@@ -80,6 +80,8 @@ pub enum Load {
     /// normal (onto the face the normal points out of), as in Abaqus. On a
     /// tube from [`Mesh::tube`] internal pressure is negative.
     Pressure(f64),
+    /// Pressure on each element (same sign convention), Pa.
+    ElementPressures(Vec<f64>),
     /// Uniform temperature of all nodes, K (with the initial temperature
     /// in [`Model::initial_temperature`], this gives thermal strain).
     Temperature(f64),
@@ -299,6 +301,12 @@ impl Model {
                 Load::Pressure(p) => {
                     // CalculiX's S8R pressure acts along the normal.
                     let _ = writeln!(s, "*DLOAD\nEALL,P,{:.10e}", -p);
+                }
+                Load::ElementPressures(p) => {
+                    s.push_str("*DLOAD\n");
+                    for (e, p) in p.iter().enumerate() {
+                        let _ = writeln!(s, "{},P,{:.10e}", e + 1, -p);
+                    }
                 }
                 Load::Temperature(t) => {
                     let _ = writeln!(s, "*TEMPERATURE\nNALL,{t}");

@@ -14,7 +14,11 @@ use std::f64::consts::PI;
 use super::{no_data, verdict_check};
 
 fn mpa(p: f64) -> String {
-    format!("{:.1} MPa", p / 1e6)
+    if p.abs() < 1e6 {
+        format!("{:.3} MPa", p / 1e6)
+    } else {
+        format!("{:.1} MPa", p / 1e6)
+    }
 }
 
 fn missing_solver(name: &str) -> Option<Check> {
@@ -72,35 +76,119 @@ pub(super) fn tube(
     allow: Option<f64>,
     fs: f64,
 ) -> (Vec<Check>, Vec<[f64; 3]>) {
-    if let Some(c) = missing_solver("FE tube") {
+    let r = 0.5 * (tube.outer_diameter - tube.wall);
+    let t = tube.wall.min(r);
+    revolved(
+        "tube",
+        &|_| r,
+        0.0,
+        length,
+        Loading::FrontEnd,
+        t,
+        n,
+        m,
+        time,
+        e,
+        nu,
+        allow,
+        fs,
+    )
+}
+
+/// How a shell of revolution is loaded (its aft end is always clamped).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Loading {
+    /// The worst axial load and moment arrive at the front ring as end
+    /// stresses (tubes, transitions).
+    FrontEnd,
+    /// They are the resultants of pressure over the surface (noses): a
+    /// uniform pressure gives the axial load and a pressure varying as
+    /// cos θ the bending moment at the aft end.
+    Surface,
+}
+
+/// A shell of revolution, radius `r(x)` for x from `x0` to `length`
+/// (part coordinates from its front), clamped at the aft end. Checks are
+/// named "FE {kind} stress" and "FE {kind} buckling".
+#[allow(clippy::too_many_arguments)]
+pub(super) fn revolved(
+    kind: &str,
+    radius: &dyn Fn(f64) -> f64,
+    x0: f64,
+    length: f64,
+    loading: Loading,
+    t: f64,
+    n: f64,
+    m: f64,
+    time: f64,
+    e: f64,
+    nu: f64,
+    allow: Option<f64>,
+    fs: f64,
+) -> (Vec<Check>, Vec<[f64; 3]>) {
+    let (stress_name, buckle_name) = (format!("FE {kind} stress"), format!("FE {kind} buckling"));
+    if let Some(c) = missing_solver(&stress_name) {
         return (vec![c], Vec::new());
     }
-    let r = 0.5 * (tube.outer_diameter - tube.wall);
-    let t = tube.wall;
-    if r <= 0.0 || t <= 0.0 || length <= 0.0 {
+    let r_max = (0..=20)
+        .map(|i| radius(x0 + (length - x0) * i as f64 / 20.0))
+        .fold(0.0, f64::max);
+    if r_max <= 0.0 || t <= 0.0 || length <= x0 {
         return (Vec::new(), Vec::new());
     }
     let n_circ = 32;
-    let ds = 2.0 * PI * r / n_circ as f64;
-    let n_ax = ((length / ds).ceil() as usize).clamp(4, 60);
-    let mesh = Mesh::tube(r, length, n_circ, n_ax);
-    let (area, second) = (2.0 * PI * r * t, PI * r.powi(3) * t);
+    let ds = 2.0 * PI * r_max / n_circ as f64;
+    let n_ax = (((length - x0) / ds).ceil() as usize).clamp(4, 60);
+    let mesh = Mesh::revolution(radius, x0, length, n_circ, n_ax);
     let mut loads = vec![Load::Fix {
         set: "v1".into(),
         first: 1,
         last: 3,
     }];
-    // Front ring (x = 0): corners and mid-sides alternate, carrying 1/3
-    // and 2/3 of an element's edge (consistent loads for quadratic edges).
-    for (k, &node) in mesh.set("v0").iter().enumerate() {
-        let z = mesh.nodes[node][2];
-        let sigma = n / area + m.abs() * z / second;
-        let w = if k % 2 == 0 { ds / 3.0 } else { 2.0 * ds / 3.0 };
-        loads.push(Load::Force {
-            node,
-            dof: 1,
-            value: sigma * t * w,
-        });
+    match loading {
+        Loading::FrontEnd => {
+            let r = radius(x0);
+            let ds = 2.0 * PI * r / n_circ as f64;
+            let (area, second) = (2.0 * PI * r * t, PI * r.powi(3) * t);
+            // Corners and mid-sides alternate round the ring, carrying 1/3
+            // and 2/3 of an element's edge (consistent loads for quadratic
+            // edges).
+            for (k, &node) in mesh.set("v0").iter().enumerate() {
+                let z = mesh.nodes[node][2];
+                let sigma = n / area + m.abs() * z / second;
+                let w = if k % 2 == 0 { ds / 3.0 } else { 2.0 * ds / 3.0 };
+                loads.push(Load::Force {
+                    node,
+                    dof: 1,
+                    value: sigma * t * w,
+                });
+            }
+        }
+        Loading::Surface => {
+            // Unit-pressure resultants from the elements themselves: axial
+            // force of p = 1, and aft-end moment of p = cos θ (θ from +z).
+            let (mut fx, mut my) = (0.0, 0.0);
+            let mut cos = Vec::with_capacity(mesh.elements.len());
+            for e in 0..mesh.elements.len() {
+                let (a, nrm) = (mesh.element_area(e), mesh.element_normal(e));
+                let mut c = [0.0; 3];
+                for k in &mesh.elements[e][..4] {
+                    for (ci, v) in c.iter_mut().zip(mesh.nodes[*k]) {
+                        *ci += v / 4.0;
+                    }
+                }
+                let ct = c[2] / c[1].hypot(c[2]).max(1e-12);
+                cos.push(ct);
+                // Pressure pushes against the outward normal.
+                fx += -nrm[0] * a;
+                my += ct * -nrm[2] * a * (length - c[0]);
+            }
+            let p_axial = if fx.abs() > 0.0 { n / fx } else { 0.0 };
+            let p_bend = if my.abs() > 0.0 { m.abs() / my } else { 0.0 };
+            loads.push(Load::ElementPressures(
+                cos.iter().map(|c| p_axial + p_bend * c).collect(),
+            ));
+        }
     }
     let mut out = Vec::new();
     let mut map = Vec::new();
@@ -117,8 +205,9 @@ pub(super) fn tube(
         Ok(res) => {
             map = element_map(&mesh, &res, |p| [p[0], p[1].atan2(p[2]), 0.0]);
             // Skip the clamped ring's local stresses (within one radius, or
-            // half the length of a short tube).
-            let keep = length - r.min(0.5 * length);
+            // half the length of a short part).
+            let r_aft = radius(length);
+            let keep = length - r_aft.min(0.5 * (length - x0));
             let peak = res
                 .stress
                 .iter()
@@ -126,13 +215,14 @@ pub(super) fn tube(
                 .map(|(_, _, s)| ccx::von_mises(s))
                 .fold(0.0, f64::max);
             let what = format!(
-                "FE von Mises stress {} ({n:.0} N, {:.1} N·m; {n_circ}×{n_ax} shell elements, clamped end excluded)",
+                "FE von Mises stress {} ({n:.0} N, {:.1} N·m{}; {n_circ}×{n_ax} shell elements, clamped end excluded)",
                 mpa(peak),
-                m.abs()
+                m.abs(),
+                if loading == Loading::Surface { " as surface pressure" } else { "" }
             );
             out.push(match allow {
                 Some(a) => verdict_check(
-                    "FE tube stress",
+                    &stress_name,
                     a,
                     peak,
                     fs,
@@ -140,31 +230,31 @@ pub(super) fn tube(
                     time,
                 ),
                 None => no_data(
-                    "FE tube stress",
+                    &stress_name,
                     format!("{what}; no allowable stress"),
                     Some(time),
                 ),
             });
         }
-        Err(err) => out.push(no_data("FE tube stress", err, Some(time))),
+        Err(err) => out.push(no_data(&stress_name, err, Some(time))),
     }
     let buckle = shell(mesh, e, nu, 1000.0, t, loads, Analysis::Buckle(1));
     match buckle.solve() {
         Ok(res) => {
             let lambda = res.eigenvalues.first().copied().unwrap_or(0.0).abs();
-            let gamma = sp8007_knockdown(r, t);
+            let gamma = sp8007_knockdown(r_max, t);
             let status: Status = safety::load_verdict(lambda * gamma, 1.0, fs).into();
             out.push(Check {
-                name: "FE tube buckling".into(),
+                name: buckle_name,
                 status,
                 detail: format!(
-                    "linear buckling factor {lambda:.1} on the worst load, × SP-8007 knockdown {gamma:.2} = {:.1} (needs {fs}); covers shell and whole-tube (Euler) buckling",
+                    "linear buckling factor {lambda:.1} on the worst load, × SP-8007 knockdown {gamma:.2} (at the largest radius) = {:.1} (needs {fs}); covers shell and whole-part buckling",
                     lambda * gamma
                 ),
                 time: Some(time),
             });
         }
-        Err(err) => out.push(no_data("FE tube buckling", err, Some(time))),
+        Err(err) => out.push(no_data(&buckle_name, err, Some(time))),
     }
     (out, map)
 }
