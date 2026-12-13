@@ -17,7 +17,7 @@ export const HEAT: Ramp = [
   [1.0, "#fcffa4"],
 ];
 
-/** Stress: share of the allowable stress ÷ FS, chalk to kapton to red. */
+/** Stress: share of the allowable stress ÷ FS, pale blue to amber to red. */
 export const STRESS: Ramp = [
   [0.0, "#dfe6f2"],
   [0.5, "#9fb4d6"],
@@ -26,11 +26,11 @@ export const STRESS: Ramp = [
 ];
 
 export const STATUS: Record<string, string> = {
-  pass: "#2fbf4f",
-  marginal: "#fbb315",
-  fail: "#dc3c3d",
-  no_data: "#6b7084",
-  nodata: "#6b7084",
+  pass: "#1f9d45",
+  marginal: "#d98e04",
+  fail: "#d62f30",
+  no_data: "#8a8f9c",
+  nodata: "#8a8f9c",
 };
 
 const cache = new Map<string, THREE.Color>();

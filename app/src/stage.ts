@@ -15,14 +15,14 @@ import type { Landings } from "./types";
 function label(text: string, pos: THREE.Vector3, faint = false): THREE.Sprite {
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d")!;
-  const font = `${faint ? 500 : 600} 44px "Barlow Condensed", sans-serif`;
+  const font = `${faint ? 500 : 600} 44px "Archivo Narrow", sans-serif`;
   ctx.font = font;
   c.width = Math.ceil(ctx.measureText(text).width) + 24;
   c.height = 60;
   ctx.font = font;
-  ctx.fillStyle = faint ? "rgba(238,241,246,0.7)" : "#eef1f6";
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 6;
+  ctx.fillStyle = faint ? "rgba(22,24,29,0.7)" : "#16181d";
+  ctx.shadowColor = "rgba(250,249,245,0.95)";
+  ctx.shadowBlur = 8;
   ctx.fillText(text, 12, 46);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -36,21 +36,21 @@ function label(text: string, pos: THREE.Vector3, faint = false): THREE.Sprite {
 }
 
 /** Categorical colours for landing bodies, in fixed order. */
-export const BODY_COLOURS = ["#e3a83c", "#7fb4ff", "#e2622c", "#b78cf0", "#5cc8a8"];
+export const BODY_COLOURS = ["#e0480f", "#2f6fd0", "#0f8a74", "#7a3fb0", "#a87200"];
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Dusk sky: indigo overhead, warm glow on the horizon, toward the sun. */
+/** Midday sky: deep blue overhead, pale haze on the horizon, a high sun. */
 function skyDome(): THREE.Mesh {
   const g = new THREE.SphereGeometry(4000, 48, 24);
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color("#0d1230") },
-      mid: { value: new THREE.Color("#4a3a6a") },
-      horizon: { value: new THREE.Color("#e0895a") },
-      sunDir: { value: new THREE.Vector3(-0.6, 0.12, -0.8).normalize() },
+      top: { value: new THREE.Color("#3f7bc4") },
+      mid: { value: new THREE.Color("#8fb6de") },
+      horizon: { value: new THREE.Color("#e8e3d6") },
+      sunDir: { value: new THREE.Vector3(-0.4, 0.75, -0.5).normalize() },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
@@ -59,13 +59,8 @@ function skyDome(): THREE.Mesh {
         float h = clamp(vDir.y, -0.2, 1.0);
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.3, h));
         c = mix(c, top, smoothstep(0.25, 1.0, h));
-        // First stars, only high up where the sky is darkest.
-        vec3 sd = normalize(vDir) * 900.0; vec3 cell = floor(sd);
-        float st = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-        float star = step(0.9985, st) * smoothstep(0.35, 0.8, h) * (0.4 + 0.6 * fract(st * 97.0));
-        c += vec3(star * 0.8);
         float sun = max(dot(normalize(vDir), sunDir), 0.0);
-        c += vec3(1.0, 0.62, 0.35) * pow(sun, 24.0) * 0.55 + vec3(1.0, 0.8, 0.6) * pow(sun, 900.0) * 2.0;
+        c += vec3(1.0, 0.95, 0.85) * pow(sun, 24.0) * 0.33 + vec3(1.0, 0.9, 0.8) * pow(sun, 900.0) * 1.2;
         if (vDir.y < 0.0) c = mix(c, horizon * 0.35, smoothstep(0.0, -0.2, vDir.y));
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -77,8 +72,8 @@ function skyDome(): THREE.Mesh {
 function ridges(): THREE.Group {
   const g = new THREE.Group();
   const layers: [number, number, string, number][] = [
-    [3200, 75, "#4a3a5c", 11],
-    [1900, 32, "#3d2f4a", 29],
+    [3200, 75, "#a9a7b0", 11],
+    [1900, 32, "#9a948f", 29],
   ];
   for (const [R, H, colour, seed] of layers) {
     const n = 512;
@@ -110,7 +105,7 @@ function ridges(): THREE.Group {
 function ground(): THREE.Mesh {
   const g = new THREE.PlaneGeometry(8000, 8000, 1, 1);
   g.rotateX(-Math.PI / 2);
-  const m = new THREE.MeshStandardMaterial({ color: "#b49e80", roughness: 1, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: "#e2d3b4", roughness: 1, metalness: 0 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vW;")
@@ -135,12 +130,12 @@ function ground(): THREE.Mesh {
           vec2 pnt = o + vec2(h21(qi+o), h21(qi+o+17.0)) - qf; float dd = dot(pnt,pnt);
           if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd; }
         float crack = 1.0 - smoothstep(0.0, 0.03, sqrt(d2) - sqrt(d1));
-        diffuseColor.rgb *= 1.0 - crack*0.3*smoothstep(25.0, 3.0, length(vW.xz));
+        diffuseColor.rgb *= 1.0 - crack*0.14*smoothstep(25.0, 3.0, length(vW.xz));
         // Range markings: rings every 100 m around the pad.
         float r = length(vW.xz);
         float dr = abs(mod(r + 50.0, 100.0) - 50.0);
         float ring = (1.0 - smoothstep(0.0, max(fwidth(r) * 1.4, 0.25), dr)) * step(20.0, r);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93,0.87,0.74), ring*0.35);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.36,0.28), ring*0.3);`,
       );
   };
   const mesh = new THREE.Mesh(g, m);
@@ -253,7 +248,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -264,26 +259,26 @@ export class Stage {
 
     const sky = skyDome();
     this.scene.add(sky);
-    // Warm haze, the colour of the horizon, so the playa melts into the sky.
-    this.scene.fog = new THREE.FogExp2("#a8705e", 0.00055);
+    // Pale haze, the colour of the horizon, so the playa melts into the sky.
+    this.scene.fog = new THREE.FogExp2("#d9d6cc", 0.0005);
 
-    // Reflections from the same dusk sky.
+    // Reflections from the same sky.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
     envScene.add(skyDome());
     this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
     this.scene.environmentIntensity = 0.9;
 
-    this.scene.add(new THREE.HemisphereLight("#8d98d8", "#6b5a45", 0.55));
-    this.sun = new THREE.DirectionalLight("#ffc79a", 2.6);
-    this.sun.position.set(-6, 3, -8);
+    this.scene.add(new THREE.HemisphereLight("#cfe0ff", "#b8a585", 1.1));
+    this.sun = new THREE.DirectionalLight("#fff4e2", 3.2);
+    this.sun.position.set(-4, 9, -5);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
-    const rim = new THREE.DirectionalLight("#9fb4ff", 0.8);
+    const rim = new THREE.DirectionalLight("#ffffff", 0.4);
     rim.position.set(5, 4, 6);
     this.scene.add(rim);
 
@@ -302,10 +297,10 @@ export class Stage {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Kapton-gold outline around the selected part, seen through others.
+    // Safety-orange outline around the selected part, seen through others.
     this.outline = new OutlinePass(new THREE.Vector2(256, 256), this.scene, this.camera);
-    this.outline.visibleEdgeColor.set("#e3a83c");
-    this.outline.hiddenEdgeColor.set("#8a6424");
+    this.outline.visibleEdgeColor.set("#f2551d");
+    this.outline.hiddenEdgeColor.set("#a33a12");
     this.outline.edgeStrength = 4;
     this.outline.edgeThickness = 1;
     this.composer.addPass(this.outline);
@@ -470,7 +465,7 @@ export class Stage {
       line.userData.main = colour === colours[0] || width > 5;
       this.trails.add(line);
     };
-    paths.forEach((p, i) => add(p, colours[i] ?? "#e3a83c", i === 0 ? 2.2 : 1.6, i === 0 ? 1 : 0.6));
+    paths.forEach((p, i) => add(p, colours[i] ?? "#e0480f", i === 0 ? 2.2 : 1.6, i === 0 ? 1 : 0.6));
     if (paths[0] && smokeUntil > 1) add(paths[0].slice(0, smokeUntil), "#f4ece2", 7, 0.55);
   }
 
@@ -578,7 +573,7 @@ export class Stage {
     data.bodies.forEach((b, i) => {
       const colour = BODY_COLOURS[i % BODY_COLOURS.length];
       const pts = data.points.filter((p) => p.body === b.body);
-      // Landing markers: small flat discs that glow a little at dusk.
+      // Landing markers: small flat discs on the playa.
       const size = Math.max(0.8, b.r95 / 60);
       const disc = new THREE.CylinderGeometry(size, size, 0.05, 16);
       const mat = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.6, roughness: 0.6, depthTest: false });
@@ -612,7 +607,7 @@ export class Stage {
         const t = (j / 128) * Math.PI * 2;
         ring.push(at(b.mean_east + Math.cos(t) * b.r95, b.mean_north + Math.sin(t) * b.r95, 0.05));
       }
-      line(ring, "#eef1f6", 1.2, 0.55, true);
+      line(ring, "#16181d", 1.2, 0.55, true);
       line([at(0, 0, 0.07), at(b.mean_east, b.mean_north, 0.07)], colour, 1.5, 0.8, true);
       // Mean point: a small upright pin.
       const pin = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.25, size * 0.25, size * 6, 8), new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.8 }));
@@ -627,7 +622,7 @@ export class Stage {
       const t = (j / 48) * Math.PI * 2;
       padRing.push(at(Math.cos(t) * pr, Math.sin(t) * pr, 0.08));
     }
-    line(padRing, "#eef1f6", 2, 0.95);
+    line(padRing, "#16181d", 2, 0.95);
     this.landings.add(label("Pad", at(0, 0, pr * 2.5)));
     const step = extent > 900 ? 500 : extent > 350 ? 200 : 100;
     for (let r = step; r <= extent * 1.1; r += step) {
