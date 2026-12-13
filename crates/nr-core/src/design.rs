@@ -480,6 +480,8 @@ pub struct Simulation {
     /// Simulation extensions (scripts, air-start, roll control) by id.
     /// They change the flight and are not modelled by our simulator.
     pub extensions: Vec<String>,
+    /// Monte Carlo landing-dispersion settings (OpenRocket 26).
+    pub dispersion: Option<crate::montecarlo::Settings>,
     pub branches: Vec<FlightBranch>,
 }
 

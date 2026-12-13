@@ -113,6 +113,54 @@ pub struct SimOptions {
     pub extensions: Vec<String>,
     /// Fin–body lift model: OpenRocket 26's NACA 1307 by default.
     pub interference: Interference,
+    /// Model uncertainties held for the whole flight (Monte Carlo).
+    pub variation: Variation,
+}
+
+/// Uncertainties applied to one flight, as OpenRocket 26's Monte Carlo
+/// listener applies them. Multipliers are 1 and offsets 0 by default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Variation {
+    /// Air density (through pressure, so Reynolds number follows).
+    pub density: f64,
+    /// Mass and inertia, and a shift of the CG aft, m.
+    pub mass: f64,
+    pub cg_shift: f64,
+    /// Axial drag, normal force (with its moments and damping), thrust.
+    pub drag: f64,
+    pub normal_force: f64,
+    pub thrust: f64,
+    /// Extra drag factor once a recovery device is out.
+    pub recovery_drag: f64,
+    /// Added delay of motors lit in flight and of recovery deployment, s.
+    pub ignition_delay: f64,
+    pub deployment_delay: f64,
+}
+
+impl Default for Variation {
+    fn default() -> Self {
+        Variation {
+            density: 1.0,
+            mass: 1.0,
+            cg_shift: 0.0,
+            drag: 1.0,
+            normal_force: 1.0,
+            thrust: 1.0,
+            recovery_drag: 1.0,
+            ignition_delay: 0.0,
+            deployment_delay: 0.0,
+        }
+    }
+}
+
+impl Variation {
+    fn apply(&self, mut mp: MassProps) -> MassProps {
+        mp.mass *= self.mass;
+        mp.i_long *= self.mass;
+        mp.i_roll *= self.mass;
+        mp.cg += self.cg_shift;
+        mp
+    }
 }
 
 impl Default for SimOptions {
@@ -132,6 +180,7 @@ impl Default for SimOptions {
             max_time: 1200.0,
             extensions: Vec::new(),
             interference: Interference::default(),
+            variation: Variation::default(),
         }
     }
 }
@@ -166,6 +215,7 @@ impl SimOptions {
             max_time: c("maxtime").unwrap_or(d.max_time),
             extensions: sim.extensions.clone(),
             interference: d.interference,
+            variation: d.variation,
         }
     }
 }
@@ -196,6 +246,8 @@ pub struct Trajectory {
     /// Ground speed and horizontal distance from the pad, m/s and m.
     pub velocity_total: Vec<f64>,
     pub position_xy: Vec<f64>,
+    /// Last position east and north of the pad, m.
+    pub position_en: [f64; 2],
     /// Events: time and kind (`launch`, `ignition`, `liftoff`, `launchrod`,
     /// `burnout`, `ejectioncharge`, `stageseparation`, `apogee`,
     /// `recoverydevicedeployment`, `tumble`, `groundhit`).
@@ -798,7 +850,7 @@ fn fly<'a>(
                 let e = d.get(config);
                 if e.event == "altitude" && h0 >= e.altitude && h1 <= e.altitude {
                     q.push((
-                        t + e.delay.max(0.001),
+                        t + (e.delay + opts.variation.deployment_delay).max(0.001),
                         "recoverydevicedeployment".into(),
                         Some(i),
                     ));
@@ -860,7 +912,17 @@ fn fly<'a>(
                     _ => false,
                 };
                 if fire {
-                    queue.push((et + m.ignition.delay, "ignition".into(), Some(mi)));
+                    // Varying the pad ignition would only shift the flight.
+                    let extra = if liftoff {
+                        opts.variation.ignition_delay
+                    } else {
+                        0.0
+                    };
+                    queue.push((
+                        (et + m.ignition.delay + extra).max(et),
+                        "ignition".into(),
+                        Some(mi),
+                    ));
                 }
             }
             // Stage separation triggered by this event.
@@ -900,7 +962,7 @@ fn fly<'a>(
                 };
                 if fire {
                     queue.push((
-                        et + e.delay.max(0.001),
+                        et + (e.delay + opts.variation.deployment_delay).max(0.001),
                         "recoverydevicedeployment".into(),
                         Some(i),
                     ));
@@ -1003,7 +1065,7 @@ fn fly<'a>(
         if !deployed.is_empty() || tumbling {
             // Point-mass descent (OpenRocket's landing and tumble steppers).
             let cd = *descent_cd.get_or_insert_with(|| {
-                if tumbling && deployed.is_empty() {
+                (if tumbling && deployed.is_empty() {
                     tumble_cd(design, &active, a_ref)
                 } else {
                     deployed
@@ -1017,14 +1079,15 @@ fn fly<'a>(
                                 _ => 0.0,
                             }
                         })
-                        .sum()
-                }
+                        .sum::<f64>()
+                        * opts.variation.recovery_drag
+                }) * opts.variation.drag
             });
             let air = atmosphere::standard(opts.launch_altitude + st.pos[2].max(0.0), 0.0)
                 .ok_or("left the atmosphere model")?;
             let rel = sub(st.vel, wind);
             let v = norm(rel);
-            let mp = MassProps::combine(&[
+            let mp = opts.variation.apply(MassProps::combine(&[
                 structure_mass(design, &active),
                 MassProps::combine(
                     &motors
@@ -1033,8 +1096,8 @@ fn fly<'a>(
                         .map(|m| m.mass(st.t))
                         .collect::<Vec<_>>(),
                 ),
-            ]);
-            let drag_f = cd * 0.5 * air.density * v * v * a_ref;
+            ]));
+            let drag_f = cd * 0.5 * air.density * opts.variation.density * v * v * a_ref;
             let mut acc = if v > 0.001 {
                 mul(rel, -drag_f / (mp.mass * v))
             } else {
@@ -1084,7 +1147,8 @@ fn fly<'a>(
                     .iter()
                     .filter(|m| active.contains(&m.stage))
                     .map(|m| m.thrust(st.t, st.t + dt))
-                    .sum()
+                    .sum::<f64>()
+                    * opts.variation.thrust
             };
             let deriv = |s: &State, thrust: f64, motors: &[MotorState]| {
                 derivative(
@@ -1174,6 +1238,7 @@ fn fly<'a>(
         traj.pitch_rate.push(last.pitch_rate);
         traj.velocity_total.push(norm(st.vel));
         traj.position_xy.push(st.pos[0].hypot(st.pos[1]));
+        traj.position_en = [st.pos[0], st.pos[1]];
 
         // Flight checks that raise events.
         if !landed {
@@ -1307,21 +1372,25 @@ fn derivative(
         .collect();
     let structure = structure_mass(design, active);
     let motor_mp = MassProps::combine(&live.iter().map(|m| m.mass(s.t)).collect::<Vec<_>>());
-    let mp = MassProps::combine(&[structure, motor_mp]);
+    let mp = opts
+        .variation
+        .apply(MassProps::combine(&[structure, motor_mp]));
 
     // Aerodynamics.
-    let q = 0.5 * air.density * v * v;
+    let var = &opts.variation;
+    let q = 0.5 * air.density * var.density * v * v;
     let lift = normal_force_with(design, mach, aoa, Some(theta), active, opts.interference);
-    let cn = lift.cna * aoa.min(PI / 2.0);
+    let cna = lift.cna * var.normal_force;
+    let cn = cna * aoa.min(PI / 2.0);
     let cp = if lift.cp.is_finite() { lift.cp } else { mp.cg };
     let d = drag(
         design,
         mach,
         v,
-        kinematic_viscosity(air.temperature, air.pressure),
+        kinematic_viscosity(air.temperature, air.pressure * var.density),
         active,
     );
-    let cd_axial = axial_cd(aoa, d.total());
+    let cd_axial = axial_cd(aoa, d.total()) * var.drag;
     let drag_force = cd_axial * q * a_ref;
     let f_n = cn * q * a_ref;
 
@@ -1387,10 +1456,17 @@ fn derivative(
             let pd = (damp * (pitch_rate / v).powi(2)).min(cm.abs());
             cm -= pitch_rate.signum() * pd;
         }
+        // A normal-force variation scales the moment and its damping alike.
+        cm *= var.normal_force;
         let mom_y = cm * q * a_ref * l_ref;
         // Yaw damping acts against the yaw rate.
         let mom_x = if v > 1e-9 {
-            -yaw_rate.signum() * (damp * (yaw_rate / v).powi(2)) * q * a_ref * l_ref
+            -yaw_rate.signum()
+                * (damp * (yaw_rate / v).powi(2))
+                * q
+                * a_ref
+                * l_ref
+                * var.normal_force
         } else {
             0.0
         };
@@ -1419,7 +1495,7 @@ fn derivative(
             mass: mp.mass,
             cg: mp.cg,
             cp,
-            cna: lift.cna,
+            cna,
             cn,
             i_long: mp.i_long,
             motor_mass: motor_mp.mass,

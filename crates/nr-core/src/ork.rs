@@ -886,6 +886,30 @@ impl Builder {
     }
 }
 
+/// `<landingdispersion runs seed><uncertainty parameter distribution spread/>`.
+fn parse_dispersion(n: Node) -> Option<crate::montecarlo::Settings> {
+    use crate::montecarlo::{Distribution, Parameter, Settings};
+    let runs = n.attribute("runs")?.trim().parse().ok()?;
+    let seed: i64 = n.attribute("seed")?.trim().parse().ok()?;
+    let uncertainties = n
+        .children()
+        .filter(|e| e.has_tag_name("uncertainty"))
+        .filter_map(|e| {
+            let p = Parameter::from_xml_name(e.attribute("parameter")?)?;
+            let d = Distribution::from_xml_name(e.attribute("distribution")?)?;
+            let s: f64 = e.attribute("spread")?.trim().parse().ok()?;
+            let ok =
+                s.is_finite() && s >= 0.0 && (d != Distribution::LogNormal || p.is_multiplier());
+            ok.then_some((p, d, s))
+        })
+        .collect();
+    Some(Settings {
+        runs,
+        seed: seed as u64,
+        uncertainties,
+    })
+}
+
 fn parse_simulation(n: Node) -> Simulation {
     let mut sim = Simulation {
         name: text(n, "name").unwrap_or("Simulation").to_string(),
@@ -919,6 +943,7 @@ fn parse_simulation(n: Node) -> Simulation {
         .filter(|e| e.has_tag_name("extension"))
         .filter_map(|e| e.attribute("extensionid").map(str::to_string))
         .collect();
+    sim.dispersion = child(n, "landingdispersion").and_then(parse_dispersion);
     let Some(fd) = child(n, "flightdata") else {
         return sim;
     };
@@ -1028,6 +1053,27 @@ pub fn parse_xml(xml: &str) -> Result<Design, OrkError> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn landing_dispersion_settings() {
+        use crate::montecarlo::{Distribution, Parameter};
+        let xml = r#"<landingdispersion runs="250" seed="42">
+            <uncertainty parameter="wind_speed" distribution="normal" spread="1.5"/>
+            <uncertainty parameter="thrust" distribution="log_normal" spread="0.04"/>
+            <uncertainty parameter="cg_axial" distribution="log_normal" spread="0.01"/>
+            <uncertainty parameter="bogus" distribution="normal" spread="1"/>
+        </landingdispersion>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let s = parse_dispersion(doc.root_element()).unwrap();
+        assert_eq!((s.runs, s.seed), (250, 42));
+        assert_eq!(
+            s.uncertainties,
+            vec![
+                (Parameter::WindSpeed, Distribution::Normal, 1.5),
+                (Parameter::Thrust, Distribution::LogNormal, 0.04),
+            ]
+        );
+    }
     use super::*;
 
     const MINIMAL: &str = r#"<?xml version='1.0' encoding='utf-8'?>

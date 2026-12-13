@@ -8,6 +8,10 @@
 //!                             heat and load every part along a stored flight
 //!                             (flown by our simulator when the file has none,
 //!                             or always with --simulate) and report verdicts
+//! nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=DIST:SPREAD]... [--csv OUT]
+//!                             Monte Carlo flights: spread of apogee, speed and
+//!                             landing points under wind, launcher and model
+//!                             uncertainties
 //! ```
 
 use nr_core::design::{Design, Geometry};
@@ -20,12 +24,14 @@ use nr_core::report::{self, ReportOptions};
 use nr_core::strength::{self, StrengthOptions};
 use std::path::{Path, PathBuf};
 
+mod disperse;
 mod viewer;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
     eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
 }
 
@@ -581,6 +587,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        [cmd, rest @ ..] if cmd == "disperse" => {
+            match disperse::parse(rest).and_then(disperse::run) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         _ => usage(),
     }
 }
