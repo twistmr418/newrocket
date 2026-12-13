@@ -65,9 +65,12 @@ terms do not allow redistribution.
 
 ## Gaps in the seed library
 
-- No elevated-temperature curves yet for any material.
-- G10/FR-4: tensile modulus, shear modulus, conductivity and Tg not stated by the source.
+- Elevated-temperature curves so far: 6061-T6 and 7075-T6 aluminium (NASA Materials Data Handbooks) and the 3M DP420 adhesive; composites use the Chamis fit with the resin Tg.
+- G10/FR-4: no source gives its in-plane shear modulus, and its expansion coefficient only at room temperature.
 - WEST SYSTEM: modulus units not printed for some entries (psi assumed, noted per value).
-- Still needed: carbon/epoxy laminates, ABS, nylon, 7075-T6, more structural adhesives (e.g. JB Weld, Proline 4500), high-Tg epoxies (e.g. Aeropoxy, Cotronics).
+- Still needed: ABS and nylon strength, more structural adhesives (JB Weld and Proline 4500 publish no lap-shear figures we can cite), high-temperature epoxies such as Cotronics (their data sheets do not pair values with labels), and the in-plane shear modulus of G10 (no source found; flutter falls back to the design file's value).
+- Hot strength of 3D-printing plastics (PLA, PETG, ABS) and polycarbonate: published tests give it only as graphs or for the filament, not the printed part, so hot plastic parts still show NO DATA above 40 °C.
+- Hot strength of wood and paper: the USDA Wood Handbook (chapter 5, table 5-13) has it, but the Forest Products Laboratory site was down and its mirrors are blocked here.
+- 7075-T6 specific heat: Wikipedia's 714.8 J/(kg·K) is used because the NASA handbook gives a value (963) only at 100 °C; the lower value makes heating conservative.
 - Lines are rated by the seller (Kevlar, Spectra, nylon, elastic) or by MIL-C-5651; OpenRocket's own stock cord materials ("Elastic cord (round 2mm, 1/16 in)", "Kevlar thread 800") have no rating anyone publishes, so they stay NO DATA until you assign a rated entry.
 - Eye bolts are rated at their working load limit (a fifth of breaking), so their checks are conservative. Adhesive shear strengths are lap shear on aluminium; paper tubes tear before the glue does.

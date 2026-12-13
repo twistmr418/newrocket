@@ -1,0 +1,75 @@
+id = "generic-carbon-epoxy"
+name = "Carbon fibre laminate (generic woven carbon/epoxy)"
+category = "composite"
+description = "Generic class entry for woven (0/90) standard-modulus carbon fibre in epoxy, about 50 % fibre by volume, cured at 120 °C: fin plate, tubes and nose cones. Values are typical room-temperature reference values, not a guarantee, and room-cured hobby layups are weaker. Use --resin for the temperature limit and hot strength."
+
+[sources.perf-composites]
+title = "Performance Composites Ltd, Mechanical properties of carbon fibre composite materials, fibre/epoxy resin (120 °C cure)"
+url = "http://www.performance-composites.com/carbonfibre/mechanicalproperties_2.asp"
+accessed = "2026-12-13"
+
+[sources.bard-2019]
+title = "Bard, Schönl, Demleitner and Altstädt (2019), Influence of Fiber Volume Content on Thermal Conductivity in Transverse and Fiber Direction of Carbon Fiber-Reinforced Epoxy Laminates, Materials 12(7):1084, doi:10.3390/ma12071084"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC6480929/"
+accessed = "2026-12-13"
+
+[properties.density]
+unit = "kg/m^3"
+value = 1600.0
+source = "perf-composites"
+note = "1.60 g/cm³, woven fabric laminate."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 7.0e+10
+source = "perf-composites"
+note = "70 GPa in both the 0° and 90° directions (fabric, Vf 50 %)."
+
+[properties.shear_modulus]
+unit = "Pa"
+value = 5.0e+09
+source = "perf-composites"
+note = "In-plane shear modulus. This is what sets fin flutter speed."
+
+[properties.poisson_ratio]
+unit = "1"
+value = 0.10
+source = "perf-composites"
+note = "Major Poisson's ratio, fabric."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 6.0e+08
+source = "perf-composites"
+note = "600 MPa, 0° and 90°."
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 5.7e+08
+source = "perf-composites"
+note = "570 MPa, 0° and 90°."
+
+[properties.shear_strength]
+unit = "Pa"
+value = 9.0e+07
+source = "perf-composites"
+note = "In-plane shear strength 90 MPa."
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 2.1e-06
+source = "perf-composites"
+note = "In-plane, 0° and 90°."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 1037.0
+source = "bard-2019"
+note = "HTS40 fibre in TGMDA/DETDA epoxy at 50.5 % fibre volume, at 20 °C (table 1)."
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.59
+basis = "derived"
+source = "bard-2019"
+note = "Through the thickness, the direction heat crosses a fin or tube wall: density × specific heat × measured transverse diffusivity (1450 kg/m³ × 1037 J/(kg·K) × 0.394 mm²/s, table 1 at 50.5 % fibre), the paper's own equation 3. Along the fibres it is about five times higher."

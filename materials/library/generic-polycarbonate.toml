@@ -1,7 +1,7 @@
 id = "generic-polycarbonate"
 name = "Polycarbonate (generic)"
 category = "plastic"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry used when a design names a material the library has no specific entry for. Strength, stiffness and expansion are typical values for SABIC Lexan 9034, a standard unfilled polycarbonate sheet; other unfilled grades are within a few percent. Glass-filled grades are much stiffer and need their own entry."
 
 [sources.et-cp]
 title = "Engineering ToolBox, Polymers - Specific Heats"
@@ -13,11 +13,93 @@ title = "Protolabs, Glass transition temperature of polymers"
 url = "https://www.protolabs.com/resources/design-tips/glass-transition-temperature-of-polymers/"
 accessed = "2026-12-13"
 
+[sources.lexan-9034]
+title = "SABIC Lexan 9034 polycarbonate sheet, typical properties (U.S. Plastic Corp. spec sheet)"
+url = "https://www.usplastic.com/catalog/files/specsheets/LExan%209034%20-%20Sabic.pdf"
+accessed = "2026-12-13"
+
+[properties.density]
+unit = "kg/m^3"
+value = 1200.0
+source = "lexan-9034"
+note = "Specific gravity 1.20, ASTM D792."
+
+[properties.yield_strength]
+unit = "Pa"
+value = 6.2053e+07
+source = "lexan-9034"
+note = "Tensile strength at yield 9,000 psi, ASTM D638."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 6.5500e+07
+source = "lexan-9034"
+note = "Tensile strength at break 9,500 psi, ASTM D638."
+
+[properties.elongation]
+unit = "1"
+value = 1.10
+source = "lexan-9034"
+note = "110 %, ASTM D638."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 2.3787e+09
+source = "lexan-9034"
+note = "345,000 psi, ASTM D638."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 9.3079e+07
+source = "lexan-9034"
+note = "13,500 psi, ASTM D790."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 2.3787e+09
+source = "lexan-9034"
+note = "345,000 psi, ASTM D790."
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 8.6184e+07
+source = "lexan-9034"
+note = "12,500 psi, ASTM D695."
+
+[properties.shear_strength]
+unit = "Pa"
+value = 4.1369e+07
+source = "lexan-9034"
+note = "Shear strength at yield 6,000 psi, ASTM D732 (10,000 psi at break)."
+
+[properties.shear_modulus]
+unit = "Pa"
+value = 7.8600e+08
+source = "lexan-9034"
+note = "114,000 psi, ASTM D732."
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 6.75e-05
+source = "lexan-9034"
+note = "3.75e-5 in/in/°F, ASTM D696."
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.195
+source = "lexan-9034"
+note = "1.35 Btu·in/(h·ft²·°F), ASTM C177."
+
 [properties.specific_heat]
 unit = "J/(kg*K)"
 value = 1100.0
 source = "et-cp"
 note = "Polycarbonate."
+
+[limits.heat_deflection]
+value = 405.37
+source = "lexan-9034"
+note = "270 °F at 264 psi, ASTM D648."
 
 [limits.glass_transition]
 value = 418.15

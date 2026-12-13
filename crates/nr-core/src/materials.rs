@@ -585,4 +585,20 @@ mod alias_tests {
         assert_eq!(a.resolve("Plastic"), None);
         assert_eq!(a.resolve("Paper, kraft glassine"), Some("generic-paper"));
     }
+
+    #[test]
+    fn shipped_aliases_pick_the_right_entries() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../materials");
+        let a = Aliases::load(&root.join("aliases.toml")).unwrap();
+        let lib = Library::load_dir(&root.join("library")).unwrap();
+        for (name, id) in [
+            ("Polycarbonate (Lexan)", "generic-polycarbonate"),
+            ("Carbon fiber", "generic-carbon-epoxy"),
+            ("Aluminum 7075-T6", "al-7075-t6"),
+            ("Cardboard", "generic-paper"),
+        ] {
+            assert_eq!(a.resolve(name), Some(id), "{name}");
+            assert!(lib.get(id).is_some(), "{id}");
+        }
+    }
 }

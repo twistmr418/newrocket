@@ -23,6 +23,10 @@ pattern = "6061"
 material = "al-6061-t6"
 
 [[alias]]
+pattern = "7075"
+material = "al-7075-t6"
+
+[[alias]]
 pattern = "phenolic"
 material = "generic-phenolic"
 
@@ -81,6 +85,10 @@ material = "generic-acetal"
 [[alias]]
 pattern = "polycarbonate"
 material = "generic-polycarbonate"
+
+[[alias]]
+pattern = "carbon"
+material = "generic-carbon-epoxy"
 
 [[alias]]
 pattern = "cardboard"
