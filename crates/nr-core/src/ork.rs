@@ -369,7 +369,8 @@ fn estimate_mass(
         let t = num(n, &format!("{prefix}shoulderthickness")).unwrap_or(0.0);
         let mut v = if t > 0.0 { tube(r, t, l) } else { 0.0 };
         if text(n, &format!("{prefix}shouldercapped")) == Some("true") {
-            v += PI * r * r * t;
+            // The cap fills the shoulder's bore (OpenRocket's ringVolume).
+            v += PI * (r - t).max(0.0).powi(2) * t;
         }
         (v, l)
     };
@@ -461,7 +462,14 @@ fn estimate_mass(
             },
         ) => {
             let tab = num(n, "tabheight").unwrap_or(0.0) * num(n, "tablength").unwrap_or(0.0);
-            let fin = (shape.area() + tab) * thickness * rho;
+            // Rounded and airfoil sections hold less than a flat plate
+            // (OpenRocket's relative volumes 0.99 and 0.85; tabs stay flat).
+            let relative = match text(n, "crosssection") {
+                Some("rounded") => 0.99,
+                Some("airfoil") => 0.85,
+                _ => 1.0,
+            };
+            let fin = (shape.area() * relative + tab) * thickness * rho;
             let fillet = fillet_material.as_ref().map_or(0.0, |fm| {
                 2.0 * fillet_radius.powi(2) * (1.0 - PI / 4.0) * shape.root_chord() * fm.density
             });
@@ -556,16 +564,32 @@ impl Builder {
                     x,
                     length: len,
                     separation: config_event(c, "separation", "separationconfiguration"),
+                    mass_override: num(c, "overridemass"),
+                    cg_override: num(c, "overridecg"),
+                    override_children: text(c, "overridesubcomponentsmass") == Some("true"),
+                    parallel_to: None,
                 });
                 let s = self.design.stages.len() - 1;
                 self.add_children(c, None, s, x, len);
                 continue;
             }
-            if kind == "parallelstage" || kind == "podset" {
-                self.design.warnings.push(format!(
-                    "'{name}' ({kind}): side-mounted assemblies are read but not yet analysed as separate bodies"
-                ));
-            }
+            // Side boosters are a stage of their own, strapped to this one.
+            let stage = if kind == "parallelstage" {
+                self.design.stages.push(Stage {
+                    id: id.clone(),
+                    name: name.clone(),
+                    x,
+                    length: len,
+                    separation: config_event(c, "separation", "separationconfiguration"),
+                    mass_override: None,
+                    cg_override: None,
+                    override_children: false,
+                    parallel_to: Some(stage),
+                });
+                self.design.stages.len() - 1
+            } else {
+                stage
+            };
             let geometry = self.geometry(c, &kind, parent, stage);
             let mat = material(child(c, "material"));
             let (mut mass, mut cg) = estimate_mass(c, &kind, &geometry, mat.as_ref(), len);
@@ -827,11 +851,21 @@ impl Builder {
                     material: material(child(c, "linematerial")),
                 }),
             },
-            "streamer" => Geometry::Recovery {
-                cd: num(c, "cd"),
-                area: num(c, "striplength").unwrap_or(0.0) * num(c, "stripwidth").unwrap_or(0.0),
-                lines: None,
-            },
+            "streamer" => {
+                let length = num(c, "striplength").unwrap_or(0.0);
+                // OpenRocket's automatic streamer CD from the strip's surface
+                // density (kg/m²) and length, capped at 0.4.
+                let auto = material(child(c, "material")).and_then(|m| {
+                    (length > 0.0).then(|| {
+                        (0.034 * ((m.density + 0.025) / 0.105) * (length + 1.0) / length).min(0.4)
+                    })
+                });
+                Geometry::Recovery {
+                    cd: num(c, "cd").or(auto),
+                    area: length * num(c, "stripwidth").unwrap_or(0.0),
+                    lines: None,
+                }
+            }
             "shockcord" => Geometry::ShockCord {
                 length: num(c, "cordlength").unwrap_or(0.0),
             },
@@ -880,6 +914,11 @@ fn parse_simulation(n: Node) -> Simulation {
             }
         }
     }
+    sim.extensions = n
+        .children()
+        .filter(|e| e.has_tag_name("extension"))
+        .filter_map(|e| e.attribute("extensionid").map(str::to_string))
+        .collect();
     let Some(fd) = child(n, "flightdata") else {
         return sim;
     };

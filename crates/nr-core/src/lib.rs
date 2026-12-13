@@ -20,6 +20,7 @@ pub mod report;
 pub mod safety;
 pub mod shapes;
 pub mod shock;
+pub mod sim;
 pub mod strength;
 pub mod structures;
 pub mod thermal;

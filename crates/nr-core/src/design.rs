@@ -321,6 +321,13 @@ pub struct Stage {
     pub length: f64,
     /// When this stage drops away from the stage above it.
     pub separation: Option<ConfigEvent>,
+    /// Designer's mass and CG (from the stage's front) for the stage, and
+    /// whether the mass stands for all its parts.
+    pub mass_override: Option<f64>,
+    pub cg_override: Option<f64>,
+    pub override_children: bool,
+    /// For a parallel (side-booster) stage, the stage it is strapped to.
+    pub parallel_to: Option<usize>,
 }
 
 /// A trigger for an action: `launch`, `ignition`, `burnout`, `ejection`,
@@ -470,6 +477,9 @@ pub struct Simulation {
     pub conditions: BTreeMap<String, f64>,
     /// The other launch settings as written (`launchintowind`, models).
     pub condition_text: BTreeMap<String, String>,
+    /// Simulation extensions (scripts, air-start, roll control) by id.
+    /// They change the flight and are not modelled by our simulator.
+    pub extensions: Vec<String>,
     pub branches: Vec<FlightBranch>,
 }
 
@@ -494,6 +504,48 @@ pub struct Design {
 impl Design {
     /// How many copies of a part fly: the product of the instance counts of
     /// the pod sets and side boosters it sits in.
+    /// The serial stage a stage belongs to: itself, or for side boosters
+    /// the serial stage they are strapped to.
+    pub fn serial_root(&self, mut s: usize) -> usize {
+        while let Some(p) = self.stages.get(s).and_then(|st| st.parallel_to) {
+            s = p;
+        }
+        s
+    }
+
+    /// The stage a stage separates from: the one it is strapped to, or the
+    /// serial stage above it. None for the top stage.
+    pub fn stage_above(&self, s: usize) -> Option<usize> {
+        if let Some(p) = self.stages.get(s)?.parallel_to {
+            return Some(p);
+        }
+        (0..s).rev().find(|&i| self.stages[i].parallel_to.is_none())
+    }
+
+    /// Stages that leave with stage `s` when it separates: for a serial
+    /// stage, it and everything below it; for side boosters, the boosters
+    /// and whatever is strapped to them.
+    pub fn stages_dropped_with(&self, s: usize) -> Vec<usize> {
+        (0..self.stages.len())
+            .filter(|&i| {
+                if self.stages[s].parallel_to.is_some() {
+                    let mut j = i;
+                    loop {
+                        if j == s {
+                            return true;
+                        }
+                        match self.stages[j].parallel_to {
+                            Some(p) => j = p,
+                            None => return false,
+                        }
+                    }
+                } else {
+                    self.serial_root(i) >= s
+                }
+            })
+            .collect()
+    }
+
     pub fn copies(&self, mut ci: usize) -> f64 {
         let mut m = 1.0;
         while let Some(p) = self.components[ci].parent {

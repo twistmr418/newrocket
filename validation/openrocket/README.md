@@ -7,6 +7,7 @@
 | `flights/dual-parachute-*.csv` | The first stored flight of "Dual parachute deployment", exported by OpenRocket's CSV exporter in SI and imperial units |
 | `DumpPositionsTest.java` | The JUnit test that produced the two items above |
 | `or2309/*.ork` | The same examples re-simulated with the OpenRocket 23.09 release, for checking our aerodynamics against the classic Barrowman method (newer OpenRocket uses a different fin–body interference model). Examples that 23.09 could not run are missing |
+| `DumpMass.java`, `structure_mass_2309.csv` | Structure mass, CG and inertias OpenRocket 23.09 computes for each `or2309` design (all stages, no motors). The files round stored masses to the gram, too coarse for small rockets |
 | `DumpMotors.java` | Writes every motor a design uses, as OpenRocket loaded it from its built-in database, to `<digest>.rse`. The `or2309` files carry these curves in their `thrustcurves/` folder, since OpenRocket 23.09's motor data differs slightly from what newer versions embed |
 | `RunSims.java` | Headless runner that re-simulates every simulation in a `.ork` with a released OpenRocket jar and saves the flight data |
 
@@ -37,7 +38,10 @@ javac -cp OpenRocket-23.09.jar RunSims.java
 java -Djava.awt.headless=true -cp OpenRocket-23.09.jar:. RunSims in.ork out.ork
 javac -cp OpenRocket-23.09.jar DumpMotors.java
 java -Djava.awt.headless=true -cp OpenRocket-23.09.jar:. DumpMotors out.ork motors/
+javac -cp OpenRocket-23.09.jar DumpMass.java
 # then add motors/*.rse to out.ork's zip under thrustcurves/
+(echo design,mass_kg,cg_m,longitudinal_inertia_kgm2,rotational_inertia_kgm2
+ java -Djava.awt.headless=true -cp OpenRocket-23.09.jar:. DumpMass or2309/*.ork | grep '^[A-Za-z0-9].*,') > structure_mass_2309.csv
 ```
 
 OpenRocket 23.09 files store C_N but not C_Nα, so the reader derives C_Nα
