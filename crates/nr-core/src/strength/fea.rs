@@ -71,14 +71,14 @@ pub(super) fn tube(
     nu: f64,
     allow: Option<f64>,
     fs: f64,
-) -> Vec<Check> {
+) -> (Vec<Check>, Vec<[f64; 3]>) {
     if let Some(c) = missing_solver("FE tube") {
-        return vec![c];
+        return (vec![c], Vec::new());
     }
     let r = 0.5 * (tube.outer_diameter - tube.wall);
     let t = tube.wall;
     if r <= 0.0 || t <= 0.0 || length <= 0.0 {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let n_circ = 32;
     let ds = 2.0 * PI * r / n_circ as f64;
@@ -103,6 +103,7 @@ pub(super) fn tube(
         });
     }
     let mut out = Vec::new();
+    let mut map = Vec::new();
     let static_model = shell(
         mesh.clone(),
         e,
@@ -114,6 +115,7 @@ pub(super) fn tube(
     );
     match static_model.solve() {
         Ok(res) => {
+            map = element_map(&mesh, &res, |p| [p[0], p[1].atan2(p[2]), 0.0]);
             // Skip the clamped ring's local stresses (within one radius, or
             // half the length of a short tube).
             let keep = length - r.min(0.5 * length);
@@ -164,7 +166,39 @@ pub(super) fn tube(
         }
         Err(err) => out.push(no_data("FE tube buckling", err, Some(time))),
     }
-    out
+    (out, map)
+}
+
+/// Mean von Mises stress of each element at its centre, placed by `at`
+/// (which maps the centre to the first two map coordinates).
+fn element_map(
+    mesh: &Mesh,
+    res: &ccx::Results,
+    at: impl Fn([f64; 3]) -> [f64; 3],
+) -> Vec<[f64; 3]> {
+    let mut sum = vec![(0.0, 0usize); mesh.elements.len()];
+    for (e, _, s) in &res.stress {
+        if let Some(x) = sum.get_mut(*e) {
+            x.0 += ccx::von_mises(s);
+            x.1 += 1;
+        }
+    }
+    mesh.elements
+        .iter()
+        .zip(sum)
+        .filter(|(_, (_, n))| *n > 0)
+        .map(|(el, (s, n))| {
+            let mut c = [0.0; 3];
+            for k in &el[..4] {
+                for (ci, n) in c.iter_mut().zip(mesh.nodes[*k]) {
+                    *ci += n / 4.0;
+                }
+            }
+            let mut p = at(c);
+            p[2] = s / n as f64;
+            p
+        })
+        .collect()
 }
 
 /// One flight point for a fin set: time, speed, static pressure, air
@@ -179,11 +213,12 @@ pub(super) fn fin(
     allow: Option<(f64, String)>,
     fs: f64,
     flutter_ratio: f64,
-) -> Vec<Check> {
+) -> (Vec<Check>, Vec<[f64; 3]>) {
     if let Some(c) = missing_solver("FE fin") {
-        return vec![c];
+        return (vec![c], Vec::new());
     }
     let mut out = Vec::new();
+    let mut map = Vec::new();
     match fin.modes() {
         Ok(modes) => {
             let mut worst: Option<(f64, f64, f64, f64, Option<Regime>)> = None;
@@ -232,7 +267,7 @@ pub(super) fn fin(
         let mesh = Mesh::trapezoid(fin.root_chord, fin.tip_chord, fin.sweep, fin.span, 12, 12);
         let area = 0.5 * (fin.root_chord + fin.tip_chord) * fin.span;
         let mut model = shell(
-            mesh,
+            mesh.clone(),
             fin.youngs_modulus,
             fin.poisson,
             fin.density,
@@ -250,6 +285,8 @@ pub(super) fn fin(
         fin.apply_shear_modulus(&mut model);
         match model.solve() {
             Ok(res) => {
+                let (root, span) = (fin.root_chord, fin.span);
+                map = element_map(&mesh, &res, |p| [p[0] / root, p[1] / span, 0.0]);
                 let peak = res.max_von_mises();
                 let what = format!(
                     "FE root stress {} ({:.1} N per fin spread evenly, root clamped)",
@@ -275,5 +312,5 @@ pub(super) fn fin(
             Err(err) => out.push(no_data("FE fin stress", err, Some(time))),
         }
     }
-    out
+    (out, map)
 }

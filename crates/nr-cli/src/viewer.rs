@@ -90,6 +90,8 @@ pub fn render(
             "checks": checks,
             "stations": stations,
             "util_profile": ps.map(|p| p.utilisation_profile.clone()).unwrap_or_default(),
+            "fe_map": ps.map(|p| p.fe_map.clone()).unwrap_or_default(),
+            "fe_allowable": ps.and_then(|p| p.fe_allowable),
         });
         let n = 32;
         let profile: Option<Vec<[f64; 2]>> = match &c.geometry {
