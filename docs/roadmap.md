@@ -57,3 +57,15 @@ Durations assume about two developers working half-time.
 - [x] Python API for the simulator: `newrocket.load()` gives a `Design` with parts, lift, drag, `simulate()` (one `Flight` per body, every OpenRocket column, events, landing point) and `disperse()` (Monte Carlo statistics, landing ellipses and every run); simulations release the GIL
 - [x] Flight-log import (`flightlog.rs`, `nr log`, `nr check --log`, `Design.compare_log`): altimeter CSV exports recognised by column name and unit; repeated rows dropped, pad level and late-start lift-off handled; apogee, time to apogee, climb speed, drogue and main descent and flight time compared with the simulation; drag and parachute-drag factors fitted (a simulated flight written as a log returns its factors within 3 %); checks run along the fitted flight. Checked by hand on the Green Eggs (EasyMini) and Lynk-V1 logs, which read as 115.7 m and 104.7 m apogee, as their authors report
 - [x] Motor database (`motordb.rs`, `--motors`, `NR_MOTORS`, `load(motors=)`): thrust curves for designs that name motors without carrying them (OpenRocket 23.09 files and older), from `.eng`/`.rse` files, OpenRocket's SQLite `motors.db`, or OpenRocket's installed database; matched by designation or common name, maker and size, preferring the user's own files, then certified, manufacturer and user curves. Nothing is bundled, since most ThrustCurve.org curves carry no licence. Curves from files fly exactly like the same curves embedded in the design
+
+Phase 2 gate met: apogee within 2 % of OpenRocket on all 16 OpenRocket 26 example designs and the 11 re-simulated with 23.09 (multi-stage within 3 %).
+
+## Phase 3 checklist
+
+CalculiX (`ccx`, GPL) is the solver: free, validated, and installable on every platform. Meshes are generated in Rust, so Gmsh is not needed for the shapes rockets are made of. Without CalculiX the closed-form checks still run.
+
+- [x] Shell models (`fea/`): structured 8-node shell meshes for tubes, cones and trapezoid fins; CalculiX input writer (isotropic and lamina materials, composite sections, supports, forces, pressure, temperatures; static, buckling and modal steps) and result reader. Six closed-form benchmarks all within 2.1 %: cantilever deflection and first frequency, pressurised tube hoop stress, restrained plate thermal stress, square cantilever plate frequency (Leissa), and axial buckling of a cylinder (classical, −0.3 %)
+- [ ] Composites: classical lamination theory, ply stresses and failure (maximum stress, Tsai-Wu, Hashin) at temperature, checked against CalculiX composite shells
+- [ ] Modal fin flutter: fin modes from the FE model, flutter speed from the coupled bending-torsion modes, compared with the NACA TN 4197 formula in use now
+- [ ] Part checks in `nr check --fea`: each body tube, coupler, nose and fin set modelled with its flight loads and temperatures; FE stresses, buckling factors and frequencies in the report and the 3D viewer
+- [ ] 2D/3D heat conduction where 1D through-thickness is too coarse (fin roots, leading edges, nose tips)

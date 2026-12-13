@@ -8,6 +8,7 @@ pub mod aerothermal;
 pub mod atmosphere;
 pub mod design;
 pub mod drag;
+pub mod fea;
 pub mod flightcsv;
 pub mod flightlog;
 pub mod heating;
