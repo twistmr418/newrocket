@@ -60,6 +60,40 @@ impl FinShape {
         }
     }
 
+    /// Axial position of the planform centroid from the root leading edge, m.
+    pub fn centroid_x(&self) -> f64 {
+        let poly = |pts: &[[f64; 2]]| -> f64 {
+            let n = pts.len();
+            let (mut a, mut cx) = (0.0, 0.0);
+            for i in 0..n {
+                let (p, q) = (pts[i], pts[(i + 1) % n]);
+                let cross = p[0] * q[1] - q[0] * p[1];
+                a += cross;
+                cx += (p[0] + q[0]) * cross;
+            }
+            if a.abs() > 1e-15 {
+                cx / (3.0 * a)
+            } else {
+                0.5 * self.root_chord()
+            }
+        };
+        match self {
+            FinShape::Trapezoid {
+                root_chord,
+                tip_chord,
+                sweep,
+                height,
+            } => poly(&[
+                [0.0, 0.0],
+                [*sweep, *height],
+                [sweep + tip_chord, *height],
+                [*root_chord, 0.0],
+            ]),
+            FinShape::Elliptical { root_chord, .. } => 0.5 * root_chord,
+            FinShape::Freeform { points } => poly(points),
+        }
+    }
+
     /// Planform area of one fin, m².
     pub fn area(&self) -> f64 {
         match self {
@@ -153,6 +187,13 @@ pub struct Component {
     pub length: f64,
     pub material: Option<DesignMaterial>,
     pub geometry: Geometry,
+    /// Mass of this part alone (all instances), kg: the design's override
+    /// when set, otherwise estimated from geometry and material.
+    pub mass: f64,
+    /// Centre of mass of this part from its front end, m.
+    pub cg: f64,
+    /// The mass override already includes all sub-parts.
+    pub overrides_children: bool,
 }
 
 impl Component {

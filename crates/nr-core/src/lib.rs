@@ -12,6 +12,7 @@ pub mod materials;
 pub mod ork;
 pub mod report;
 pub mod safety;
+pub mod shapes;
 pub mod structures;
 pub mod thermal;
 pub mod validation;

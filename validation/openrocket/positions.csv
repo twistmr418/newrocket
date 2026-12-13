@@ -1,312 +1,312 @@
-file,id,kind,x,length
-3D printable nose cone and fins.ork,5b246466-15c7-46a5-96a0-b75faba848d2,AxialStage,0.000000000,0.328600000
-3D printable nose cone and fins.ork,c230e845-9783-4cf6-80d7-772d97828bbe,NoseCone,0.000000000,0.100000000
-3D printable nose cone and fins.ork,439174cc-06c4-4f6d-b40c-7bb81cf5fa08,MassComponent,0.117000000,0.016000000
-3D printable nose cone and fins.ork,402aead9-e43c-4d53-9367-03011b9c3776,BodyTube,0.100000000,0.152400000
-3D printable nose cone and fins.ork,1b9849c1-68f4-4cfb-836c-65aecf733bca,Parachute,0.132000000,0.042000000
-3D printable nose cone and fins.ork,50e19614-2f1a-4b74-86b3-941842e4f59e,ShockCord,0.160000000,0.052000000
-3D printable nose cone and fins.ork,516d8224-de7a-4e11-b14a-62d05543b754,MassComponent,0.210000000,0.030000000
-3D printable nose cone and fins.ork,2cdfe954-7c39-4fd6-bde3-471feb6ee0b3,BodyTube,0.252400000,0.076200000
-3D printable nose cone and fins.ork,dfebe2ef-b4f3-4bdb-a6ca-f6e7e434e73d,LaunchLug,0.259900000,0.035000000
-3D printable nose cone and fins.ork,c294e437-de25-422e-b656-8f038ccacb4d,TrapezoidFinSet,0.277800000,0.050800000
-3D printable nose cone and fins.ork,6c189c9b-6623-4a05-84b0-ecd71ea125b6,CenteringRing,0.278600000,0.005000000
-3D printable nose cone and fins.ork,97ce190a-7aed-4721-8dfc-932a51f087d4,CenteringRing,0.323600000,0.005000000
-3D printable nose cone and fins.ork,5dc2f718-5999-4c1d-b857-57e740ca0540,InnerTube,0.258600000,0.075000000
-3D printable nose cone and fins.ork,7aa8940c-fad1-47e8-bcae-e8a391bad773,EngineBlock,0.260600000,0.005000000
-3D printable nose cone and fins.ork,bc822f1b-b988-4a96-ba8e-34d472b8c9d4,TubeCoupler,0.238400000,0.025400000
-A simple model rocket.ork,51c9a60e-465f-40e8-8a10-aee9732aa47a,AxialStage,0.000000000,0.400000000
-A simple model rocket.ork,f742413d-bf05-4ac6-ab04-0c410feebc08,NoseCone,0.000000000,0.100000000
-A simple model rocket.ork,23676342-cab1-4180-bdc3-645af8cec2ca,BodyTube,0.100000000,0.300000000
-A simple model rocket.ork,99a9ba6b-15ea-4c14-8ddc-a2b95453ff5c,Parachute,0.132000000,0.042000000
-A simple model rocket.ork,b3f082f4-52e0-4804-841d-d502f9b134e7,ShockCord,0.120000000,0.052000000
-A simple model rocket.ork,9e56185b-6429-41e9-ab4d-7f869ee1a86b,MassComponent,0.180000000,0.030000000
-A simple model rocket.ork,1acfd7b9-e645-45da-8704-2e523297c942,LaunchLug,0.232500000,0.035000000
-A simple model rocket.ork,9acd3480-76fb-4d48-b203-ce394d8c3d8e,TrapezoidFinSet,0.349200000,0.050800000
-A simple model rocket.ork,1ad78625-8389-4894-8ba4-9d98209d57d7,CenteringRing,0.353000000,0.002000000
-A simple model rocket.ork,a47c0331-7554-4bc9-80cc-490ef68aa4f5,CenteringRing,0.398000000,0.002000000
-A simple model rocket.ork,9c92077c-f74f-4c95-b6ab-0dc765a377e7,InnerTube,0.330000000,0.075000000
-A simple model rocket.ork,e2613fe3-cb14-4d73-ba98-a62f4ea723ec,EngineBlock,0.332000000,0.005000000
-ARC payload rocket.ork,c85e86f8-c7ea-4cd3-9f97-e7c678e3c668,AxialStage,0.000000000,0.304800000
-ARC payload rocket.ork,d0030a42-cd1e-4668-9312-77c244ad3d09,NoseCone,0.000000000,0.177800000
-ARC payload rocket.ork,9c900973-b2b9-4b84-8363-3125cdac7375,BodyTube,0.177800000,0.127000000
-ARC payload rocket.ork,4ef802d8-6294-4531-b985-52f762babff5,MassComponent,0.177800000,0.025000000
-ARC payload rocket.ork,e078885a-6576-4f3d-a569-bd76b47f40d8,TubeCoupler,0.254000000,0.101600000
-ARC payload rocket.ork,ca6c5715-9a82-4f8e-98ed-5c8b3ed12b1d,Bulkhead,0.352425000,0.003175000
-ARC payload rocket.ork,c7f31280-a1f5-4d7c-9eb7-54a40f8219b4,Parachute,0.415033450,0.029466550
-ARC payload rocket.ork,78ced5b7-f3d0-4cf8-88b7-135b7e7c7742,AxialStage,0.304800000,0.762000000
-ARC payload rocket.ork,e5f91ed2-0a0f-4e04-bfe2-d2436e59c260,BodyTube,0.304800000,0.762000000
-ARC payload rocket.ork,91aa42c9-58ec-4d93-b2b6-0d244226e0f1,Parachute,0.431800000,0.031571304
-ARC payload rocket.ork,81ce93f8-0dc4-429f-b9e0-e5b315afc07a,InnerTube,0.838200000,0.228600000
-ARC payload rocket.ork,fe4748aa-459d-4ef1-bd64-53e9edaabd35,CenteringRing,0.937800000,0.002000000
-ARC payload rocket.ork,36fa809a-221b-49bd-864d-130d2798ba5c,CenteringRing,1.052100000,0.002000000
-ARC payload rocket.ork,32cf7012-6f1d-47f2-a4e3-f3f326bf0544,TrapezoidFinSet,0.985050000,0.075400000
-ARC payload rocket.ork,0354fd4c-3446-48a4-9b78-74f444777e44,TrapezoidFinSet,0.985050000,0.075400000
-ARC payload rocket.ork,54c0b3cc-19cc-42a8-94d5-15294c3a39e8,TrapezoidFinSet,0.985050000,0.075400000
-Airstart timing.ork,7effc90a-7545-4ca2-b7c1-09a7835a9850,AxialStage,0.000000000,2.565400000
-Airstart timing.ork,54a8154d-ece8-45df-b2b7-d8324307f201,NoseCone,0.000000000,0.533400000
-Airstart timing.ork,6b4b2573-85cf-442d-9591-34ade812d028,MassComponent,0.177800000,0.101200000
-Airstart timing.ork,f843f238-ec48-4edb-8cfb-d5d245413488,BodyTube,0.533400000,0.762000000
-Airstart timing.ork,24eac7d4-6b40-4317-a10e-b7287f06d0b4,Parachute,0.736600000,0.034172208
-Airstart timing.ork,4894d091-c439-4e6e-ad05-823c26521aa4,BodyTube,1.295400000,0.050800000
-Airstart timing.ork,5e67f475-152f-4892-923d-20b9fd828509,TubeCoupler,1.117600000,0.406400000
-Airstart timing.ork,bb88bb52-9909-4bf5-9e88-f07e9fe65924,Bulkhead,1.117600000,0.009525000
-Airstart timing.ork,9ed60272-d107-4976-83a6-d207dc1e387d,Bulkhead,1.514475000,0.009525000
-Airstart timing.ork,26d42b54-3863-449c-a530-cbd529db915c,MassComponent,1.295400000,0.025000000
-Airstart timing.ork,a8ee6770-9933-49eb-909f-19595b6544cf,BodyTube,1.346200000,1.219200000
-Airstart timing.ork,b3399c2d-0c64-4820-a1b1-4c59d661151a,Parachute,1.422400000,0.003456876
-Airstart timing.ork,27027e75-94d1-4b8d-9808-9044dae4d945,TrapezoidFinSet,2.225040000,0.340360000
-Airstart timing.ork,3dc17f35-f15d-4982-8e3c-29f02e156f43,CenteringRing,2.289175000,0.009525000
-Airstart timing.ork,b9b2c54d-26c1-43ad-91dd-a41659eba798,CenteringRing,2.543175000,0.009525000
-Airstart timing.ork,203e607e-000b-4d1e-be20-f84a91845649,InnerTube,2.197100000,0.368300000
-Airstart timing.ork,75db0866-45be-4ce0-89cb-7b247ae2a6fd,InnerTube,2.209800000,0.355600000
-Chute release.ork,e7a84f0d-ee03-4f70-a579-6de9434b101c,AxialStage,0.000000000,1.035050000
-Chute release.ork,eadb1aa7-1b11-453e-870e-2f3f1b66d493,NoseCone,0.000000000,0.247650000
-Chute release.ork,dbd579bf-39a4-4ace-b5fb-ae4939f70047,BodyTube,0.247650000,0.393700000
-Chute release.ork,c93d1364-568a-4ba0-bed5-12433a25e8ba,ShockCord,0.311150000,0.114300000
-Chute release.ork,cd700b14-78a8-43d3-a470-11901e0ffd2d,Parachute,0.247650000,0.025000000
-Chute release.ork,4b9ac1f8-d76a-477d-8af1-151d51336920,Parachute,0.425450000,0.087091250
-Chute release.ork,f44f605e-fbb6-4834-8648-c766a901138d,MassComponent,0.514350000,0.053975000
-Chute release.ork,6679825a-c64b-4dfc-8653-da5bb99eb647,BodyTube,0.641350000,0.393700000
-Chute release.ork,bd5c015d-5713-498b-a16d-2218190fccc3,TubeCoupler,0.603250000,0.076200000
-Chute release.ork,a81be6ac-9c90-4bf9-aa12-4e5db2df7e7b,RailButton,0.660400000,0.000000000
-Chute release.ork,c540e1c6-3673-4b8b-9c86-d03304958425,TrapezoidFinSet,0.900856720,0.134193280
-Chute release.ork,28c3ce78-c066-4cf9-8d40-b7d76ea466c8,CenteringRing,0.900861800,0.005080000
-Chute release.ork,13917e8d-8daf-473e-8470-70ae63addc6e,CenteringRing,1.025525000,0.005080000
-Chute release.ork,d6876c66-480e-469a-9a56-91123e427a86,InnerTube,0.831850000,0.203200000
-Clustered motors.ork,cb167758-ec9d-47dc-b724-ce41420eed69,AxialStage,0.000000000,0.700000000
-Clustered motors.ork,2429f147-febd-4fbb-8ade-d35c1faf0b7c,NoseCone,0.000000000,0.100000000
-Clustered motors.ork,9d664280-0545-4776-8226-54a41c6ed47e,BodyTube,0.100000000,0.600000000
-Clustered motors.ork,3ce338ec-701d-4435-a371-a143fcdddd81,InnerTube,0.630000000,0.075000000
-Clustered motors.ork,d798682e-ef5e-424a-8df7-9c4da0412863,EngineBlock,0.632000000,0.005000000
-Clustered motors.ork,ec8bdf28-6269-42d1-ab6d-343fbd8e6950,CenteringRing,0.698000000,0.002000000
-Clustered motors.ork,211bca12-62dd-43d5-93e3-45d5f3de3776,CenteringRing,0.653000000,0.002000000
-Clustered motors.ork,27e1d60b-3a2b-4c06-800a-c5bea369df15,ShockCord,0.135000000,0.052000000
-Clustered motors.ork,0c0060c1-55bf-47e8-acb8-a6db9242f14e,Parachute,0.140000000,0.042000000
-Clustered motors.ork,0bf97f2b-72e8-4ef9-825d-196e48ce21f5,MassComponent,0.190000000,0.030000000
-Clustered motors.ork,ece3dc9e-d366-49ad-aa3d-3e61a861180d,LaunchLug,0.382500000,0.035000000
-Clustered motors.ork,74601267-e211-4fd8-8076-ade4afa4a7ae,LaunchLug,0.655000000,0.035000000
-Clustered motors.ork,2b38105c-e03d-4a46-92c8-0a061c0973df,InnerTube,0.220000000,0.380000000
-Clustered motors.ork,c7db9947-db86-4a5b-8c62-d5a7b0b78ad7,CenteringRing,0.593000000,0.002000000
-Clustered motors.ork,f9a688bc-a4b0-4170-9a00-701f724341fc,CenteringRing,0.228000000,0.002000000
-Clustered motors.ork,d44ebfe6-cb49-4fa7-8221-896edb4f3b93,EllipticalFinSet,0.640000000,0.060000000
-Deployable payload.ork,51c9a60e-465f-40e8-8a10-aee9732aa47a,AxialStage,0.000000000,0.201600000
-Deployable payload.ork,f742413d-bf05-4ac6-ab04-0c410feebc08,NoseCone,0.000000000,0.100000000
-Deployable payload.ork,1465e824-94f8-41f8-8d4d-6708a5e22c78,BodyTube,0.100000000,0.101600000
-Deployable payload.ork,c0aa0a05-8367-4056-a51c-5a6e5e40ecaa,MassComponent,0.138300000,0.025000000
-Deployable payload.ork,83436f3d-b71f-4325-a77e-e15cf841e090,TubeCoupler,0.176200000,0.050800000
-Deployable payload.ork,f131e7b6-e0ed-48ef-b687-22ad8ce748da,Bulkhead,0.225000000,0.002000000
-Deployable payload.ork,51ae0e10-090e-459e-a8aa-13710119b895,Parachute,0.252400000,0.025000000
-Deployable payload.ork,b8813f62-d9ee-47e4-a5a3-676de2f016d0,AxialStage,0.201600000,0.300000000
-Deployable payload.ork,32509788-1385-430f-933d-56a5517bc1c8,BodyTube,0.201600000,0.300000000
-Deployable payload.ork,18292f90-8c58-49de-a2cc-2fe9fa134d85,Parachute,0.284400000,0.042000000
-Deployable payload.ork,0f1d91c7-14d2-4146-a794-3f8acf02ded8,ShockCord,0.323200000,0.052000000
-Deployable payload.ork,4828f99b-13d7-4f30-b917-c98c18cfaf33,MassComponent,0.383200000,0.030000000
-Deployable payload.ork,de26032a-831c-4506-8272-41229ae8df49,LaunchLug,0.334100000,0.035000000
-Deployable payload.ork,5a956d64-eb6b-4be3-9c91-b7b529a6b783,TrapezoidFinSet,0.450800000,0.050800000
-Deployable payload.ork,4d00a2bb-3b3a-48ee-b4a6-50ef2101c6de,CenteringRing,0.454600000,0.002000000
-Deployable payload.ork,24265f17-9d54-441e-90c5-1cc0894c127f,CenteringRing,0.499600000,0.002000000
-Deployable payload.ork,3a57195f-b104-43ee-9205-1b9acb449060,InnerTube,0.431600000,0.075000000
-Deployable payload.ork,946c6dd1-b3a8-4ed7-adb7-d80993a18f89,EngineBlock,0.433600000,0.005000000
-Dual parachute deployment.ork,477705be-6590-4163-b581-f0d3bf638f1b,AxialStage,0.000000000,1.477010000
-Dual parachute deployment.ork,dd2419e3-15dd-40a2-91e6-67461aa6a7ca,NoseCone,0.000000000,0.283210000
-Dual parachute deployment.ork,1185d77d-e323-4db2-8da6-d99f1391d4fc,TubeCoupler,0.257810000,0.076200000
-Dual parachute deployment.ork,2ee8185c-126b-4105-9190-bb2d3319bb7b,Bulkhead,0.332010000,0.002000000
-Dual parachute deployment.ork,0543a98f-093c-4bc0-9289-e4eceacad85b,BodyTube,0.283210000,0.406400000
-Dual parachute deployment.ork,f8ac6967-22c4-433c-9548-c1ee9d28c0eb,Parachute,0.359410000,0.087096736
-Dual parachute deployment.ork,3afdb622-2dd4-449e-a779-96839bf365b3,BodyTube,0.689610000,0.025400000
-Dual parachute deployment.ork,7c47954e-4fb2-4a33-8923-62ccae522760,TubeCoupler,0.638810000,0.127000000
-Dual parachute deployment.ork,e886c29e-4c0c-40a8-897e-ac15465486e2,BodyTube,0.715010000,0.304800000
-Dual parachute deployment.ork,0fde7df3-e1ba-4d69-959e-c031b4b63957,Parachute,0.842975869,0.048868261
-Dual parachute deployment.ork,5ffcc206-0b5b-4acc-98ab-26ab4347f7eb,BodyTube,1.019810000,0.457200000
-Dual parachute deployment.ork,ac0dc0f5-be04-42bf-bbcc-80557e67d6ff,InnerTube,1.070610000,0.406400000
-Dual parachute deployment.ork,d7af33eb-b3e2-4e2b-8a99-0b14fa615e75,TrapezoidFinSet,1.322603400,0.152400000
-Dual parachute deployment.ork,6402576b-0705-4067-a7fc-179ca1d56c58,TubeCoupler,0.969010000,0.101600000
-Dual parachute deployment.ork,53247293-63d7-433a-9d75-d1ae1f2b6bca,Bulkhead,0.969010000,0.002000000
-Dual parachute deployment.ork,013f7d84-d07f-4c91-94a3-2620d04abe32,RailButton,1.083310000,0.000000000
-Dual parachute deployment.ork,c44b0df5-4f40-4774-9bc3-6acb71b40481,CenteringRing,1.089660000,0.002000000
-Dual parachute deployment.ork,66ee4e45-21ce-495a-95de-c2c268e84c22,CenteringRing,1.320603400,0.002000000
-Dual parachute deployment.ork,891e30f4-bf52-498b-9345-af8407a8da4d,CenteringRing,1.475010000,0.002000000
-Parallel booster staging.ork,e8f25deb-6885-453c-afb4-a4a38f413341,AxialStage,0.000000000,1.143000000
-Parallel booster staging.ork,dffc432e-ab26-4c93-8b7f-60b4614dc3c7,NoseCone,0.000000000,0.279400000
-Parallel booster staging.ork,f986d79a-afde-402f-bdad-ffa031e12252,MassComponent,0.142240000,0.025000000
-Parallel booster staging.ork,5b698c52-d1e5-49c5-be89-e10419c58f1d,BodyTube,0.279400000,0.863600000
-Parallel booster staging.ork,d2de0559-b136-4ffd-9789-5c835f54d3b6,ParallelStage,0.971550000,0.171450000
-Parallel booster staging.ork,633d012a-ea10-4731-a2d1-e83b6e6c3024,NoseCone,0.971550000,0.044450000
-Parallel booster staging.ork,091032e6-23e5-4e9e-8b41-68435ead56d0,BodyTube,1.016000000,0.127000000
-Parallel booster staging.ork,469a21df-70fa-4655-a80f-ab5ab7b302c0,TrapezoidFinSet,1.066800000,0.076200000
-Parallel booster staging.ork,01266b17-63fd-42f2-8fb3-9043521e1287,TrapezoidFinSet,1.066800000,0.076200000
-Parallel booster staging.ork,de5b8276-c7f8-4c1a-8cbb-54c1b32e6fbf,CenteringRing,1.141730000,0.001270000
-Parallel booster staging.ork,78a7a725-63fb-4e25-8090-eef5d106a299,CenteringRing,1.068070000,0.001270000
-Parallel booster staging.ork,1540a83d-9346-4cec-ab39-f404b1f3df25,InnerTube,1.041400000,0.101600000
-Parallel booster staging.ork,4943f352-dd70-4494-b906-383820722c66,EngineBlock,1.042670000,0.006350000
-Parallel booster staging.ork,8a32009f-e5f8-472d-9e76-27a18438d6de,TrapezoidFinSet,1.066800000,0.076200000
-Parallel booster staging.ork,41ef6f77-ebc7-4e72-81ed-f90ed17b3b77,ShockCord,0.330200000,0.025000000
-Parallel booster staging.ork,22befe69-240e-44e3-b9d8-12289cc4b2ef,Parachute,0.378460000,0.025000000
-Parallel booster staging.ork,1c8ce0e2-38e5-43bd-b827-7e749a89113f,RailButton,0.713740000,0.000000000
-Pods--airframes and winglets.ork,75724111-81dd-450d-abdc-a6f752f919f8,AxialStage,0.000000000,0.441325000
-Pods--airframes and winglets.ork,7a7ab9d1-0ca7-4015-9c65-392040c60bc4,NoseCone,0.000000000,0.136525000
-Pods--airframes and winglets.ork,fd68df6f-a1a5-4a13-9ae2-fe2870d55f60,MassComponent,0.025400000,0.025000000
-Pods--airframes and winglets.ork,88a6d2d4-0b18-4291-993c-98ca6d2abe65,FreeformFinSet,0.086525000,0.050000000
-Pods--airframes and winglets.ork,af094393-0d9c-48fd-b31a-5dfa06a17ac5,BodyTube,0.136525000,0.304800000
-Pods--airframes and winglets.ork,52b6b8f3-b5b3-481c-bab8-e8ce76835951,Parachute,0.161925000,0.107898263
-Pods--airframes and winglets.ork,da0f2fe8-dbc8-45f8-ba20-a204f49cc7f2,ShockCord,0.263525000,0.050800000
-Pods--airframes and winglets.ork,4509ecc9-b289-4ed9-866f-3f30050aaf4a,LaunchLug,0.384175000,0.052387500
-Pods--airframes and winglets.ork,ea01b7ef-c1e2-439f-989a-ba1551aa55a9,FreeformFinSet,0.263525000,0.177800000
-Pods--airframes and winglets.ork,883907c4-d466-497a-97b9-e696b0937bc7,PodSet,0.352425000,0.076200000
-Pods--airframes and winglets.ork,92061a04-2fd9-4882-95f9-a968b266e3ba,NoseCone,0.352425000,0.025400000
-Pods--airframes and winglets.ork,6f873e5e-b8dc-47f8-9298-e125c776989d,BodyTube,0.377825000,0.038100000
-Pods--airframes and winglets.ork,d6375636-a8db-4f98-928d-8d70ffe37cfb,NoseCone,0.415925000,0.012700000
-Pods--airframes and winglets.ork,c4b5447b-c8f2-42e5-af4d-94db6932ebcc,TrapezoidFinSet,0.390525000,0.050800000
-Pods--airframes and winglets.ork,5efb758d-ee25-4c11-8450-f195ebbe13aa,PodSet,0.441325000,0.000000000
-Pods--airframes and winglets.ork,e8baf760-4e02-4c5e-b067-eb8199efda0a,BodyTube,0.441325000,0.000000000
-Pods--airframes and winglets.ork,b0ac043d-b49d-4b60-bdcb-ffc9b61e1f1f,TrapezoidFinSet,0.413385000,0.027940000
-Pods--airframes and winglets.ork,7b0205e9-a958-492e-a455-56ebdbef3f1c,TrapezoidFinSet,0.365125000,0.076200000
-Pods--airframes and winglets.ork,0dc4b3d7-6614-4d72-ac76-fa9ca1010cfc,TrapezoidFinSet,0.365125000,0.076200000
-Pods--airframes and winglets.ork,26fb2d10-3cce-45db-b325-12cdd88cfd59,InnerTube,0.371475000,0.069850000
-Pods--airframes and winglets.ork,bd05536d-3d4c-4ef1-a6ae-7e666b3f2f65,CenteringRing,0.374650000,0.001270000
-Pods--airframes and winglets.ork,6ed6b898-48d3-469c-87b7-1a183206f6ad,CenteringRing,0.438467500,0.001270000
-Pods--airframes and winglets.ork,b1e5ebb5-84d2-4b02-88bf-cdf3160b6258,EngineBlock,0.371475000,0.006350000
-Pods--powered with recovery deployment.ork,8a56cb45-7f91-429f-9014-fd444d8d91bb,AxialStage,0.000000000,0.174775000
-Pods--powered with recovery deployment.ork,5c3c0b3c-0709-4abd-a266-6eb8dec26163,NoseCone,0.000000000,0.104775000
-Pods--powered with recovery deployment.ork,39ef16c7-2ded-4c56-8546-81ad92467af6,BodyTube,0.104775000,0.070000000
-Pods--powered with recovery deployment.ork,30669894-ba72-48c5-ab1d-4608a58442dc,PodSet,-0.142535000,0.317310000
-Pods--powered with recovery deployment.ork,de3c4285-a1ef-4a9e-b3a9-feb001d118c5,NoseCone,-0.142535000,0.067310000
-Pods--powered with recovery deployment.ork,17d7440c-c212-4887-be49-55f0febfac25,BodyTube,-0.075225000,0.250000000
-Pods--powered with recovery deployment.ork,cf00a134-f578-41ea-85ce-6835e9f2718b,TrapezoidFinSet,0.134775000,0.040000000
-Pods--powered with recovery deployment.ork,7cbd38a0-af0b-45ee-b467-e344308b9a6b,TrapezoidFinSet,0.134775000,0.040000000
-Pods--powered with recovery deployment.ork,a5908df4-576c-4798-84f8-cee97141e71d,Streamer,0.036749668,0.026050665
-Pods--powered with recovery deployment.ork,acb86806-2061-4a9c-abfc-c0c1fd3a99b4,InnerTube,0.124775000,0.050000000
-Pods--powered with recovery deployment.ork,3d51a061-e415-4d67-a6f0-3dcc1d6bc4d6,CenteringRing,0.129775000,0.005000000
-Pods--powered with recovery deployment.ork,f64e12df-194f-4777-ba6c-61c50d29223b,CenteringRing,0.169775000,0.005000000
-Pods--powered with recovery deployment.ork,42e66ddc-671a-4f4d-8fc2-1325687c8ade,LaunchLug,0.144775000,0.030000000
-Pods--powered with recovery deployment.ork,17eba90f-20e3-4bdf-8c5e-663c5c54bb7b,InnerTube,0.104775000,0.070000000
-Simulation extensions.ork,6875c267-d461-444d-8e4c-a39d82ff72ec,AxialStage,0.000000000,2.705000000
-Simulation extensions.ork,e17b6638-ae53-4c2e-a7ac-5379c08db6f6,NoseCone,0.000000000,0.530000000
-Simulation extensions.ork,eb1e6a2c-4b98-4fd8-876e-9c540f363c0e,MassComponent,0.140000000,0.500000000
-Simulation extensions.ork,8f4365dd-597a-47ab-9a45-e57d77aafadd,BodyTube,0.530000000,0.505000000
-Simulation extensions.ork,fd2f1bf4-40d5-4fc4-8693-84715dcddb38,Parachute,0.700000000,0.034069579
-Simulation extensions.ork,2b22f156-bc29-4317-8f24-37cf65573384,ShockCord,0.740000000,0.028000000
-Simulation extensions.ork,9edda588-c550-4224-8913-ad6bfb06d024,MassComponent,0.780000000,0.400000000
-Simulation extensions.ork,62bad0b5-7103-40fb-9755-dfe2ab460991,TrapezoidFinSet,0.810060351,0.050000000
-Simulation extensions.ork,fa1039b7-ed70-4bee-8b16-fde6fba498ce,Bulkhead,0.774000000,0.005000000
-Simulation extensions.ork,ad561bdf-7bbb-4592-919e-f8753b8f1032,TubeCoupler,0.905000000,0.280000000
-Simulation extensions.ork,d1864cc8-0517-447f-8b16-b12af1246d2f,BodyTube,1.035000000,0.605000000
-Simulation extensions.ork,819abb30-0f30-4fa4-9fcc-3ed494eab0c8,Parachute,1.255000000,0.009680973
-Simulation extensions.ork,91ae796c-f673-42ab-9fdd-846a1317903d,ShockCord,1.295000000,0.028000000
-Simulation extensions.ork,49771443-78c5-4100-89d2-4c35b08c4e34,TubeCoupler,1.505000000,0.280000000
-Simulation extensions.ork,ebd40ee9-5c00-4fe2-8959-fca1e13657e5,Bulkhead,1.325000000,0.002000000
-Simulation extensions.ork,58e46974-f993-48bb-a813-b62d9689a170,BodyTube,1.640000000,1.065000000
-Simulation extensions.ork,4329d848-8991-472e-8ac7-92c55df61c59,InnerTube,1.845000000,0.860000000
-Simulation extensions.ork,0407fb04-8541-4be1-8103-8905d7f18320,CenteringRing,2.700000000,0.005000000
-Simulation extensions.ork,4f717505-560b-4682-ba9a-0eb4f7a70482,CenteringRing,1.920000000,0.005000000
-Simulation extensions.ork,3b804864-37e5-4d2e-b4aa-2b66b860144f,CenteringRing,2.470000000,0.005000000
-Simulation extensions.ork,66a5fca7-7bd7-484f-8bd8-4ac870f7a6de,TrapezoidFinSet,2.180037695,0.495000000
-Simulation extensions.ork,c5baf99d-2e44-4ef9-84be-6ab0d87e3cab,TrapezoidFinSet,2.180037695,0.495000000
-Simulation extensions.ork,bfb2e329-01b2-4842-8444-0a991129e479,TrapezoidFinSet,2.180037695,0.495000000
-Simulation scripting.ork,62fd4646-9892-4379-a98b-95e09be97b9e,AxialStage,0.000000000,2.705000000
-Simulation scripting.ork,32d65e74-2f3a-42e3-94cc-20b734adea95,NoseCone,0.000000000,0.530000000
-Simulation scripting.ork,25e45dfa-7dad-48c3-a305-5321ff66feac,MassComponent,0.140000000,0.500000000
-Simulation scripting.ork,f3ac5622-9018-4b28-b54b-93b7231619a9,BodyTube,0.530000000,0.505000000
-Simulation scripting.ork,825b1bde-fdec-4062-9232-ae9ec96ab850,Parachute,0.700000000,0.034069579
-Simulation scripting.ork,2b46b275-3438-4964-9457-cd8a52f22926,ShockCord,0.740000000,0.028000000
-Simulation scripting.ork,9e672bf5-0abd-4d50-ac73-88bd932c94ef,MassComponent,0.780000000,0.400000000
-Simulation scripting.ork,efc6eb27-bd9b-4bb5-bd81-6c5805f50828,TrapezoidFinSet,0.810000000,0.050000000
-Simulation scripting.ork,f3c5617c-9bdf-421b-8f38-1bd4932d3d43,Bulkhead,0.774000000,0.005000000
-Simulation scripting.ork,0a01a0d2-63d5-4bd8-9424-5b37f8dd1e32,TubeCoupler,0.905000000,0.280000000
-Simulation scripting.ork,8973753c-e038-4aaf-8900-4488c154f457,BodyTube,1.035000000,0.605000000
-Simulation scripting.ork,15f86c6a-62d5-4808-aacc-17e88ecdd434,Parachute,1.255000000,0.009680973
-Simulation scripting.ork,c2b75de1-862e-4449-b581-23330e881490,ShockCord,1.295000000,0.028000000
-Simulation scripting.ork,7d78509f-f6b8-45b5-8cd2-9bb36ad8e3b8,TubeCoupler,1.505000000,0.280000000
-Simulation scripting.ork,1df3314c-a536-4453-ac50-d760bf8636ed,Bulkhead,1.325000000,0.002000000
-Simulation scripting.ork,8c402aaf-f2de-49a8-be1f-4dd114b8f235,BodyTube,1.640000000,1.065000000
-Simulation scripting.ork,743e4f19-4429-4b5c-ab8f-87087a530456,InnerTube,1.845000000,0.860000000
-Simulation scripting.ork,f3a3247e-7aba-4a01-9630-01bfb001c220,CenteringRing,2.700000000,0.005000000
-Simulation scripting.ork,1c743cbf-a719-4ea9-ad23-3f23fa2610e4,CenteringRing,1.920000000,0.005000000
-Simulation scripting.ork,9e09b9cc-ad36-48fe-83fc-cd8887f7b890,CenteringRing,2.470000000,0.005000000
-Simulation scripting.ork,c70e7cb7-062c-42e4-9917-43eb3c10d92d,TrapezoidFinSet,2.180037695,0.495000000
-Simulation scripting.ork,2f7bcd1f-9278-4765-9f1e-f7608e92abb1,TrapezoidFinSet,2.180037695,0.495000000
-Simulation scripting.ork,fa27123f-1ec9-4b07-8f1c-20aded499d1d,TrapezoidFinSet,2.180037695,0.495000000
-Three stage low power rocket.ork,44e49235-fcdb-4c70-97f4-f3a2016d1a91,AxialStage,0.000000000,0.400000000
-Three stage low power rocket.ork,6e44e549-d3cb-47bf-9400-d22e61585219,NoseCone,0.000000000,0.100000000
-Three stage low power rocket.ork,0898d9a2-5f0c-4887-972d-f6e08c191d6e,BodyTube,0.100000000,0.300000000
-Three stage low power rocket.ork,3c189b4e-aae7-468d-8f82-180e788b0c32,ShockCord,0.120000000,0.052000000
-Three stage low power rocket.ork,bf0e6b9c-49c7-486d-ab0d-3fbee1637c55,Parachute,0.132000000,0.042000000
-Three stage low power rocket.ork,95dabea7-3fca-4a54-8ec5-2547a32d8314,MassComponent,0.180000000,0.030000000
-Three stage low power rocket.ork,6a23d26a-41be-4187-aa9e-dd4d45863927,InnerTube,0.325000000,0.075000000
-Three stage low power rocket.ork,86b16ce1-26e3-4404-a5e9-60003f228898,EngineBlock,0.327000000,0.005000000
-Three stage low power rocket.ork,a3893492-93ff-4ec8-a5df-80b731bf8b86,CenteringRing,0.331325000,0.002000000
-Three stage low power rocket.ork,a932e5a6-ff97-4618-bdfe-b71ca8a01ce6,CenteringRing,0.378137200,0.002000000
-Three stage low power rocket.ork,660d9a74-f247-4d1f-8baf-95ca730f63b6,TrapezoidFinSet,0.350000000,0.050000000
-Three stage low power rocket.ork,3e4df04e-3d28-4d70-831f-a29289040316,LaunchLug,0.232500000,0.035000000
-Three stage low power rocket.ork,dbe6ebc5-bb5a-4a06-905d-c4d0ab915845,AxialStage,0.400000000,0.080000000
-Three stage low power rocket.ork,22d7438f-1f96-4a57-89eb-deda03bbd420,BodyTube,0.400000000,0.080000000
-Three stage low power rocket.ork,034e4c8f-0d29-4314-936e-458176fee418,TubeCoupler,0.380000000,0.040000000
-Three stage low power rocket.ork,cc1c5ebc-c6eb-4e09-9766-8c6f874963d7,InnerTube,0.410000000,0.070000000
-Three stage low power rocket.ork,2c79cf50-28db-43e5-b4e1-f4d949c16073,CenteringRing,0.419862800,0.002000000
-Three stage low power rocket.ork,5ef31b4f-6238-49b9-b7c3-cd0cee4b1ab3,CenteringRing,0.458137200,0.002000000
-Three stage low power rocket.ork,296919e5-4758-4e50-9750-a9dddc746669,FreeformFinSet,0.400000000,0.080000000
-Three stage low power rocket.ork,63753645-a618-447f-8ab8-8e957a5ea0c3,AxialStage,0.480000000,0.080000000
-Three stage low power rocket.ork,eb10ba5b-1e96-4891-9f0d-beb017ac2b04,BodyTube,0.480000000,0.080000000
-Three stage low power rocket.ork,b6d71865-4c9e-41e8-8673-bc25d2a8b9d3,TubeCoupler,0.460000000,0.040000000
-Three stage low power rocket.ork,a4423cb3-03f0-4a19-8fb6-0a4ed5abb346,InnerTube,0.490000000,0.070000000
-Three stage low power rocket.ork,972dc532-4a27-48e9-96df-4b9655a06858,CenteringRing,0.499862800,0.002000000
-Three stage low power rocket.ork,469da5ed-67ac-42b2-b963-08f061454573,CenteringRing,0.558000000,0.002000000
-Three stage low power rocket.ork,f2921271-350b-460f-883b-ebf6a3a7a436,TrapezoidFinSet,0.480000000,0.080000000
-Three stage low power rocket.ork,a01a13f3-0d77-400e-a42f-51d09e3a6d9a,LaunchLug,0.502500000,0.035000000
-Tube fin rocket.ork,52eb77a7-5a72-4a34-9c7a-3c643403b184,AxialStage,0.000000000,0.577088000
-Tube fin rocket.ork,413a6563-c69a-4baf-a8a7-932ac2593d2a,NoseCone,0.000000000,0.119888000
-Tube fin rocket.ork,ce6ba145-784b-426f-b0e4-11fbc5ac6b87,BodyTube,0.119888000,0.457200000
-Tube fin rocket.ork,a3be501e-c107-464b-8e44-4f2e502128c2,ShockCord,0.135763000,0.025000000
-Tube fin rocket.ork,6ca46013-acc4-42a8-a6c5-8121fddba0a1,Parachute,0.161163000,0.056069788
-Tube fin rocket.ork,5e1bbe7c-d9a6-42dd-9cf3-5ae98a3466c8,EngineBlock,0.507238000,0.006350000
-Tube fin rocket.ork,939046c8-356e-4045-a5bb-22e8953fd2ae,TubeFinSet,0.500888000,0.076200000
-Tube fin rocket.ork,315dd052-88a6-4477-b38d-ff21f5a6fa25,LaunchLug,0.419925500,0.060325000
-Two stage high power rocket.ork,2d904dcd-83d3-4d14-b2df-a21cf2f7a4ba,AxialStage,0.000000000,1.416050000
-Two stage high power rocket.ork,07ed6b65-d365-4d7a-b7b3-ed41bdb805cd,NoseCone,0.000000000,0.323850000
-Two stage high power rocket.ork,56a70909-5408-4783-8cf8-3adbf6cf8e1e,BodyTube,0.323850000,0.076200000
-Two stage high power rocket.ork,1b6ccd8c-3617-4ef0-a8b9-8d7c2254b5df,TubeCoupler,0.374650000,0.127000000
-Two stage high power rocket.ork,ea8ebe8b-955b-4d0e-bc42-bad00893b21e,Bulkhead,0.496887500,0.004762500
-Two stage high power rocket.ork,92424dbc-97f5-42b3-be18-0a744363a3a4,BodyTube,0.400050000,0.431800000
-Two stage high power rocket.ork,65ecc4da-55e7-4a50-995b-8cae6ad9fe7f,Parachute,0.603450000,0.025000000
-Two stage high power rocket.ork,75df65c7-7577-4f9e-8fdf-203330caba8e,BodyTube,0.831850000,0.025400000
-Two stage high power rocket.ork,12474132-2b01-4503-87c9-27e6cd58a50f,TubeCoupler,0.742950000,0.203200000
-Two stage high power rocket.ork,7883e2a1-af01-473a-8829-2ee7f449020f,Bulkhead,0.738200200,0.004762500
-Two stage high power rocket.ork,9836b369-28be-4825-81d5-b9c5d17d3bdf,Bulkhead,0.742950000,0.004762500
-Two stage high power rocket.ork,e67b1b59-102a-4e6b-a8f3-820410b0b8a8,TubeCoupler,0.747699800,0.193700400
-Two stage high power rocket.ork,46b32aa1-dc29-4f0d-8de9-5b07a9836915,Bulkhead,0.941387500,0.004762500
-Two stage high power rocket.ork,8cf0397d-b6ab-40cc-b32f-84c4b3f80116,Bulkhead,0.946137300,0.004762500
-Two stage high power rocket.ork,f738e5e9-fc24-4343-bb6e-8908d05711d3,RailButton,0.844550000,0.000000000
-Two stage high power rocket.ork,a26f8769-5263-48fc-b66a-4cff8470dc58,BodyTube,0.857250000,0.381000000
-Two stage high power rocket.ork,54f964b5-1dad-47ca-a43d-7cf245759018,Parachute,1.035250000,0.025000000
-Two stage high power rocket.ork,797a787d-3cfc-4631-9779-0726db8270a8,BodyTube,1.238250000,0.177800000
-Two stage high power rocket.ork,5ec3bffd-83dd-4684-ab84-bdc6c6cc0c4a,TubeCoupler,1.136650000,0.120650000
-Two stage high power rocket.ork,15da66e1-4072-4775-87f6-c0df55da51d4,Bulkhead,1.136650000,0.004775200
-Two stage high power rocket.ork,003002a0-43a9-44d9-8436-53aea3a6afdb,CenteringRing,1.257300000,0.006350000
-Two stage high power rocket.ork,83e5d38e-073a-40be-ae0c-ee037d74217e,TrapezoidFinSet,1.263650000,0.146050000
-Two stage high power rocket.ork,140e10eb-d065-46dc-996d-6552df9c2ff6,InnerTube,1.257300000,0.158750000
-Two stage high power rocket.ork,49ad4403-2047-4192-bf0b-ff2cee380a8a,CenteringRing,1.257300000,0.006350000
-Two stage high power rocket.ork,7dc1a5f0-196e-4f6b-b012-8309dea7b9e2,CenteringRing,1.320800000,0.006350000
-Two stage high power rocket.ork,0f27a531-7a07-464b-bf8f-f930cb0639b4,InnerTube,1.257300000,0.158750000
-Two stage high power rocket.ork,41aa377d-9a77-4611-8d50-b4570e74a2ef,CenteringRing,1.409700000,0.006350000
-Two stage high power rocket.ork,780d8095-5117-4ea8-bf48-4850e517fc1e,AxialStage,1.416050000,0.635000000
-Two stage high power rocket.ork,8ced003c-008f-43cd-a1a4-56bd1e8f5ff1,BodyTube,1.416050000,0.076200000
-Two stage high power rocket.ork,9dc76063-ed91-42e7-86b7-12e3198c2a13,CenteringRing,1.416050000,0.006350000
-Two stage high power rocket.ork,71a11a4b-a55e-4ea2-8740-3f57ce86ee34,InnerTube,1.416050000,0.050800000
-Two stage high power rocket.ork,99cf3560-c544-4da5-ba3c-753396dbfd00,TubeCoupler,1.327150000,0.139700000
-Two stage high power rocket.ork,e9ca4976-f2d1-41ac-ac1a-bb9dd3a32df0,TubeCoupler,1.327150000,0.139700000
-Two stage high power rocket.ork,8b5638c6-7813-4baa-a296-8ec8072b6827,CenteringRing,1.460500000,0.006350000
-Two stage high power rocket.ork,95e2d3f8-2ac1-466d-9185-2e49a65a15b2,TubeCoupler,1.466850000,0.127000000
-Two stage high power rocket.ork,209978b9-283e-446d-b8f5-207fca53dba0,Bulkhead,1.466850000,0.004762500
-Two stage high power rocket.ork,96f4154e-1f4e-4dca-bd7c-3105dad111f1,TubeCoupler,1.471269600,0.112750600
-Two stage high power rocket.ork,003eb614-a1e7-4993-9313-755aeb59f777,Bulkhead,1.584007500,0.004762500
-Two stage high power rocket.ork,272ecc19-3819-42c6-9efc-1103650d8ddf,Bulkhead,1.589087500,0.004762500
-Two stage high power rocket.ork,e68fb7f8-e6be-42d6-8083-9fb86594dcc1,RailButton,1.482090000,0.000000000
-Two stage high power rocket.ork,d0569658-3672-4e7c-87ef-7bfb6ae29ea0,BodyTube,1.492250000,0.381000000
-Two stage high power rocket.ork,9f3bc4ff-14a3-44e1-b191-5e35f1c683bd,Parachute,1.670250000,0.025000000
-Two stage high power rocket.ork,118f4bc1-2b14-4a77-a27c-562231c70919,BodyTube,1.873250000,0.177800000
-Two stage high power rocket.ork,ebb70147-d092-4f81-8cf1-8522f7038249,TubeCoupler,1.771650000,0.120650000
-Two stage high power rocket.ork,37007aba-2fad-4292-8e93-72d5e280f559,Bulkhead,1.771650000,0.004762500
-Two stage high power rocket.ork,ce7b342f-8b22-485f-966f-06620ceff462,CenteringRing,1.892300000,0.006350000
-Two stage high power rocket.ork,c4a488c0-295b-4360-ac86-4afcd8c6133a,InnerTube,1.892300000,0.158750000
-Two stage high power rocket.ork,00f83b32-a764-4352-9493-b1e077c89ab8,CenteringRing,2.044700000,0.006350000
-Two stage high power rocket.ork,d12bdd9c-5c03-4402-b0a3-707263c791e1,TrapezoidFinSet,1.898650000,0.146050000
+file,id,kind,x,length,mass,cg_x
+3D printable nose cone and fins.ork,5b246466-15c7-46a5-96a0-b75faba848d2,AxialStage,0.000000000,0.328600000,0.000000000,0.000000000
+3D printable nose cone and fins.ork,c230e845-9783-4cf6-80d7-772d97828bbe,NoseCone,0.000000000,0.100000000,0.015607947,0.077747747
+3D printable nose cone and fins.ork,439174cc-06c4-4f6d-b40c-7bb81cf5fa08,MassComponent,0.117000000,0.016000000,0.000900000,0.008000000
+3D printable nose cone and fins.ork,402aead9-e43c-4d53-9367-03011b9c3776,BodyTube,0.100000000,0.152400000,0.003458627,0.076200000
+3D printable nose cone and fins.ork,1b9849c1-68f4-4cfb-836c-65aecf733bca,Parachute,0.132000000,0.042000000,0.003559071,0.021000000
+3D printable nose cone and fins.ork,50e19614-2f1a-4b74-86b3-941842e4f59e,ShockCord,0.160000000,0.052000000,0.000720000,0.026000000
+3D printable nose cone and fins.ork,516d8224-de7a-4e11-b14a-62d05543b754,MassComponent,0.210000000,0.030000000,0.002000000,0.015000000
+3D printable nose cone and fins.ork,2cdfe954-7c39-4fd6-bde3-471feb6ee0b3,BodyTube,0.252400000,0.076200000,0.005743047,0.038100000
+3D printable nose cone and fins.ork,dfebe2ef-b4f3-4bdb-a6ca-f6e7e434e73d,LaunchLug,0.259900000,0.035000000,0.000824668,0.017500000
+3D printable nose cone and fins.ork,c294e437-de25-422e-b656-8f038ccacb4d,TrapezoidFinSet,0.277800000,0.050800000,0.011315700,0.038100000
+3D printable nose cone and fins.ork,6c189c9b-6623-4a05-84b0-ecd71ea125b6,CenteringRing,0.278600000,0.005000000,0.000328417,0.002500000
+3D printable nose cone and fins.ork,97ce190a-7aed-4721-8dfc-932a51f087d4,CenteringRing,0.323600000,0.005000000,0.000328417,0.002500000
+3D printable nose cone and fins.ork,5dc2f718-5999-4c1d-b857-57e740ca0540,InnerTube,0.258600000,0.075000000,0.008924087,0.037500000
+3D printable nose cone and fins.ork,7aa8940c-fad1-47e8-bcae-e8a391bad773,EngineBlock,0.260600000,0.005000000,0.000924806,0.002500000
+3D printable nose cone and fins.ork,bc822f1b-b988-4a96-ba8e-34d472b8c9d4,TubeCoupler,0.238400000,0.025400000,0.002784818,0.012700000
+A simple model rocket.ork,51c9a60e-465f-40e8-8a10-aee9732aa47a,AxialStage,0.000000000,0.400000000,0.000000000,0.000000000
+A simple model rocket.ork,f742413d-bf05-4ac6-ab04-0c410feebc08,NoseCone,0.000000000,0.100000000,0.013155976,0.076020061
+A simple model rocket.ork,23676342-cab1-4180-bdc3-645af8cec2ca,BodyTube,0.100000000,0.300000000,0.015381238,0.150000000
+A simple model rocket.ork,99a9ba6b-15ea-4c14-8ddc-a2b95453ff5c,Parachute,0.132000000,0.042000000,0.007975951,0.021000000
+A simple model rocket.ork,b3f082f4-52e0-4804-841d-d502f9b134e7,ShockCord,0.120000000,0.052000000,0.000720000,0.026000000
+A simple model rocket.ork,9e56185b-6429-41e9-ab4d-7f869ee1a86b,MassComponent,0.180000000,0.030000000,0.002000000,0.015000000
+A simple model rocket.ork,1acfd7b9-e645-45da-8704-2e523297c942,LaunchLug,0.232500000,0.035000000,0.000448619,0.017500000
+A simple model rocket.ork,9acd3480-76fb-4d48-b203-ce394d8c3d8e,TrapezoidFinSet,0.349200000,0.050800000,0.006155741,0.038100000
+A simple model rocket.ork,1ad78625-8389-4894-8ba4-9d98209d57d7,CenteringRing,0.353000000,0.002000000,0.000179448,0.001000000
+A simple model rocket.ork,a47c0331-7554-4bc9-80cc-490ef68aa4f5,CenteringRing,0.398000000,0.002000000,0.000179448,0.001000000
+A simple model rocket.ork,9c92077c-f74f-4c95-b6ab-0dc765a377e7,InnerTube,0.330000000,0.075000000,0.001482046,0.037500000
+A simple model rocket.ork,e2613fe3-cb14-4d73-ba98-a62f4ea723ec,EngineBlock,0.332000000,0.005000000,0.000480664,0.002500000
+ARC payload rocket.ork,c85e86f8-c7ea-4cd3-9f97-e7c678e3c668,AxialStage,0.000000000,0.304800000,0.000000000,0.000000000
+ARC payload rocket.ork,d0030a42-cd1e-4668-9312-77c244ad3d09,NoseCone,0.000000000,0.177800000,0.030358960,0.131423594
+ARC payload rocket.ork,9c900973-b2b9-4b84-8363-3125cdac7375,BodyTube,0.177800000,0.127000000,0.013310414,0.063500000
+ARC payload rocket.ork,4ef802d8-6294-4531-b985-52f762babff5,MassComponent,0.177800000,0.025000000,0.050000000,0.012500000
+ARC payload rocket.ork,e078885a-6576-4f3d-a569-bd76b47f40d8,TubeCoupler,0.254000000,0.101600000,0.016784814,0.050800000
+ARC payload rocket.ork,ca6c5715-9a82-4f8e-98ed-5c8b3ed12b1d,Bulkhead,0.352425000,0.003175000,0.004486762,0.001587500
+ARC payload rocket.ork,c7f31280-a1f5-4d7c-9eb7-54a40f8219b4,Parachute,0.415033450,0.029466550,0.009922333,0.014733275
+ARC payload rocket.ork,78ced5b7-f3d0-4cf8-88b7-135b7e7c7742,AxialStage,0.304800000,0.762000000,0.000000000,0.000000000
+ARC payload rocket.ork,e5f91ed2-0a0f-4e04-bfe2-d2436e59c260,BodyTube,0.304800000,0.762000000,0.079862482,0.381000000
+ARC payload rocket.ork,91aa42c9-58ec-4d93-b2b6-0d244226e0f1,Parachute,0.431800000,0.031571304,0.013891266,0.015785652
+ARC payload rocket.ork,81ce93f8-0dc4-429f-b9e0-e5b315afc07a,InnerTube,0.838200000,0.228600000,0.032115659,0.114300000
+ARC payload rocket.ork,fe4748aa-459d-4ef1-bd64-53e9edaabd35,CenteringRing,0.937800000,0.002000000,0.002157228,0.001000000
+ARC payload rocket.ork,36fa809a-221b-49bd-864d-130d2798ba5c,CenteringRing,1.052100000,0.002000000,0.002157228,0.001000000
+ARC payload rocket.ork,32cf7012-6f1d-47f2-a4e3-f3f326bf0544,TrapezoidFinSet,0.985050000,0.075400000,0.004155000,0.037533867
+ARC payload rocket.ork,0354fd4c-3446-48a4-9b78-74f444777e44,TrapezoidFinSet,0.985050000,0.075400000,0.004155000,0.037533867
+ARC payload rocket.ork,54c0b3cc-19cc-42a8-94d5-15294c3a39e8,TrapezoidFinSet,0.985050000,0.075400000,0.004155000,0.037533867
+Airstart timing.ork,7effc90a-7545-4ca2-b7c1-09a7835a9850,AxialStage,0.000000000,2.565400000,0.000000000,0.000000000
+Airstart timing.ork,54a8154d-ece8-45df-b2b7-d8324307f201,NoseCone,0.000000000,0.533400000,0.907967407,0.332472595
+Airstart timing.ork,6b4b2573-85cf-442d-9591-34ade812d028,MassComponent,0.177800000,0.101200000,4.082331330,0.050600000
+Airstart timing.ork,f843f238-ec48-4edb-8cfb-d5d245413488,BodyTube,0.533400000,0.762000000,0.899297677,0.381000000
+Airstart timing.ork,24eac7d4-6b40-4317-a10e-b7287f06d0b4,Parachute,0.736600000,0.034172208,0.316097183,0.017086104
+Airstart timing.ork,4894d091-c439-4e6e-ad05-823c26521aa4,BodyTube,1.295400000,0.050800000,0.059953178,0.025400000
+Airstart timing.ork,5e67f475-152f-4892-923d-20b9fd828509,TubeCoupler,1.117600000,0.406400000,0.507810486,0.203200000
+Airstart timing.ork,bb88bb52-9909-4bf5-9e88-f07e9fe65924,Bulkhead,1.117600000,0.009525000,0.164262159,0.004762500
+Airstart timing.ork,9ed60272-d107-4976-83a6-d207dc1e387d,Bulkhead,1.514475000,0.009525000,0.164262159,0.004762500
+Airstart timing.ork,26d42b54-3863-449c-a530-cbd529db915c,MassComponent,1.295400000,0.025000000,0.340194278,0.012500000
+Airstart timing.ork,a8ee6770-9933-49eb-909f-19595b6544cf,BodyTube,1.346200000,1.219200000,1.438876284,0.609600000
+Airstart timing.ork,b3399c2d-0c64-4820-a1b1-4c59d661151a,Parachute,1.422400000,0.003456876,0.020128161,0.001728438
+Airstart timing.ork,27027e75-94d1-4b8d-9808-9044dae4d945,TrapezoidFinSet,2.225040000,0.340360000,0.282274564,0.195773713
+Airstart timing.ork,3dc17f35-f15d-4982-8e3c-29f02e156f43,CenteringRing,2.289175000,0.009525000,0.155831929,0.004762500
+Airstart timing.ork,b9b2c54d-26c1-43ad-91dd-a41659eba798,CenteringRing,2.543175000,0.009525000,0.155831929,0.004762500
+Airstart timing.ork,203e607e-000b-4d1e-be20-f84a91845649,InnerTube,2.197100000,0.368300000,0.098236604,0.184150000
+Airstart timing.ork,75db0866-45be-4ce0-89cb-7b247ae2a6fd,InnerTube,2.209800000,0.355600000,0.265937108,0.177800000
+Chute release.ork,e7a84f0d-ee03-4f70-a579-6de9434b101c,AxialStage,0.000000000,1.035050000,0.000000000,0.000000000
+Chute release.ork,eadb1aa7-1b11-453e-870e-2f3f1b66d493,NoseCone,0.000000000,0.247650000,0.496122276,0.182376453
+Chute release.ork,dbd579bf-39a4-4ace-b5fb-ae4939f70047,BodyTube,0.247650000,0.393700000,0.059839299,0.196850000
+Chute release.ork,c93d1364-568a-4ba0-bed5-12433a25e8ba,ShockCord,0.311150000,0.114300000,0.004535927,0.057150000
+Chute release.ork,cd700b14-78a8-43d3-a470-11901e0ffd2d,Parachute,0.247650000,0.025000000,0.006634940,0.012500000
+Chute release.ork,4b9ac1f8-d76a-477d-8af1-151d51336920,Parachute,0.425450000,0.087091250,0.087883520,0.043545625
+Chute release.ork,f44f605e-fbb6-4834-8648-c766a901138d,MassComponent,0.514350000,0.053975000,0.036866437,0.026987500
+Chute release.ork,6679825a-c64b-4dfc-8653-da5bb99eb647,BodyTube,0.641350000,0.393700000,0.059839299,0.196850000
+Chute release.ork,bd5c015d-5713-498b-a16d-2218190fccc3,TubeCoupler,0.603250000,0.076200000,0.013216767,0.038100000
+Chute release.ork,a81be6ac-9c90-4bf9-aa12-4e5db2df7e7b,RailButton,0.660400000,0.000000000,0.002865000,0.184150000
+Chute release.ork,c540e1c6-3673-4b8b-9c86-d03304958425,TrapezoidFinSet,0.900856720,0.134193280,0.113794411,0.094663778
+Chute release.ork,28c3ce78-c066-4cf9-8d40-b7d76ea466c8,CenteringRing,0.900861800,0.005080000,0.007225109,0.002540000
+Chute release.ork,13917e8d-8daf-473e-8470-70ae63addc6e,CenteringRing,1.025525000,0.005080000,0.007225109,0.002540000
+Chute release.ork,d6876c66-480e-469a-9a56-91123e427a86,InnerTube,0.831850000,0.203200000,0.014703469,0.101600000
+Clustered motors.ork,cb167758-ec9d-47dc-b724-ce41420eed69,AxialStage,0.000000000,0.700000000,0.000000000,0.000000000
+Clustered motors.ork,2429f147-febd-4fbb-8ade-d35c1faf0b7c,NoseCone,0.000000000,0.100000000,0.041629505,0.078409012
+Clustered motors.ork,9d664280-0545-4776-8226-54a41c6ed47e,BodyTube,0.100000000,0.600000000,0.069215569,0.300000000
+Clustered motors.ork,3ce338ec-701d-4435-a371-a143fcdddd81,InnerTube,0.630000000,0.075000000,0.005928185,0.037500000
+Clustered motors.ork,d798682e-ef5e-424a-8df7-9c4da0412863,EngineBlock,0.632000000,0.005000000,0.000480664,0.002500000
+Clustered motors.ork,ec8bdf28-6269-42d1-ab6d-343fbd8e6950,CenteringRing,0.698000000,0.002000000,0.002614810,0.001000000
+Clustered motors.ork,211bca12-62dd-43d5-93e3-45d5f3de3776,CenteringRing,0.653000000,0.002000000,0.002614810,0.001000000
+Clustered motors.ork,27e1d60b-3a2b-4c06-800a-c5bea369df15,ShockCord,0.135000000,0.052000000,0.002580000,0.026000000
+Clustered motors.ork,0c0060c1-55bf-47e8-acb8-a6db9242f14e,Parachute,0.140000000,0.042000000,0.010219468,0.021000000
+Clustered motors.ork,0bf97f2b-72e8-4ef9-825d-196e48ce21f5,MassComponent,0.190000000,0.030000000,0.002000000,0.015000000
+Clustered motors.ork,ece3dc9e-d366-49ad-aa3d-3e61a861180d,LaunchLug,0.382500000,0.035000000,0.000448619,0.017500000
+Clustered motors.ork,74601267-e211-4fd8-8076-ade4afa4a7ae,LaunchLug,0.655000000,0.035000000,0.000448619,0.017500000
+Clustered motors.ork,2b38105c-e03d-4a46-92c8-0a061c0973df,InnerTube,0.220000000,0.380000000,0.007914929,0.190000000
+Clustered motors.ork,c7db9947-db86-4a5b-8c62-d5a7b0b78ad7,CenteringRing,0.593000000,0.002000000,0.002573153,0.001000000
+Clustered motors.ork,f9a688bc-a4b0-4170-9a00-701f724341fc,CenteringRing,0.228000000,0.002000000,0.002573153,0.001000000
+Clustered motors.ork,d44ebfe6-cb49-4fa7-8221-896edb4f3b93,EllipticalFinSet,0.640000000,0.060000000,0.017272283,0.030000000
+Deployable payload.ork,51c9a60e-465f-40e8-8a10-aee9732aa47a,AxialStage,0.000000000,0.201600000,0.000000000,0.000000000
+Deployable payload.ork,f742413d-bf05-4ac6-ab04-0c410feebc08,NoseCone,0.000000000,0.100000000,0.013155976,0.076020061
+Deployable payload.ork,1465e824-94f8-41f8-8d4d-6708a5e22c78,BodyTube,0.100000000,0.101600000,0.009984132,0.050800000
+Deployable payload.ork,c0aa0a05-8367-4056-a51c-5a6e5e40ecaa,MassComponent,0.138300000,0.025000000,0.014174762,0.012500000
+Deployable payload.ork,83436f3d-b71f-4325-a77e-e15cf841e090,TubeCoupler,0.176200000,0.050800000,0.000000000,0.025400000
+Deployable payload.ork,f131e7b6-e0ed-48ef-b687-22ad8ce748da,Bulkhead,0.225000000,0.002000000,0.000471050,0.001000000
+Deployable payload.ork,51ae0e10-090e-459e-a8aa-13710119b895,Parachute,0.252400000,0.025000000,0.001693683,0.012500000
+Deployable payload.ork,b8813f62-d9ee-47e4-a5a3-676de2f016d0,AxialStage,0.201600000,0.300000000,0.000000000,0.000000000
+Deployable payload.ork,32509788-1385-430f-933d-56a5517bc1c8,BodyTube,0.201600000,0.300000000,0.015381238,0.150000000
+Deployable payload.ork,18292f90-8c58-49de-a2cc-2fe9fa134d85,Parachute,0.284400000,0.042000000,0.001164424,0.021000000
+Deployable payload.ork,0f1d91c7-14d2-4146-a794-3f8acf02ded8,ShockCord,0.323200000,0.052000000,0.000720000,0.026000000
+Deployable payload.ork,4828f99b-13d7-4f30-b917-c98c18cfaf33,MassComponent,0.383200000,0.030000000,0.002000000,0.015000000
+Deployable payload.ork,de26032a-831c-4506-8272-41229ae8df49,LaunchLug,0.334100000,0.035000000,0.000448619,0.017500000
+Deployable payload.ork,5a956d64-eb6b-4be3-9c91-b7b529a6b783,TrapezoidFinSet,0.450800000,0.050800000,0.003847338,0.027940000
+Deployable payload.ork,4d00a2bb-3b3a-48ee-b4a6-50ef2101c6de,CenteringRing,0.454600000,0.002000000,0.000179448,0.001000000
+Deployable payload.ork,24265f17-9d54-441e-90c5-1cc0894c127f,CenteringRing,0.499600000,0.002000000,0.000179448,0.001000000
+Deployable payload.ork,3a57195f-b104-43ee-9205-1b9acb449060,InnerTube,0.431600000,0.075000000,0.001482046,0.037500000
+Deployable payload.ork,946c6dd1-b3a8-4ed7-adb7-d80993a18f89,EngineBlock,0.433600000,0.005000000,0.000480664,0.002500000
+Dual parachute deployment.ork,477705be-6590-4163-b581-f0d3bf638f1b,AxialStage,0.000000000,1.477010000,1.360777109,0.000000000
+Dual parachute deployment.ork,dd2419e3-15dd-40a2-91e6-67461aa6a7ca,NoseCone,0.000000000,0.283210000,0.060311549,0.177529314
+Dual parachute deployment.ork,1185d77d-e323-4db2-8da6-d99f1391d4fc,TubeCoupler,0.257810000,0.076200000,0.044465519,0.038100000
+Dual parachute deployment.ork,2ee8185c-126b-4105-9190-bb2d3319bb7b,Bulkhead,0.332010000,0.002000000,0.007499271,0.001000000
+Dual parachute deployment.ork,0543a98f-093c-4bc0-9289-e4eceacad85b,BodyTube,0.283210000,0.406400000,0.130211613,0.203200000
+Dual parachute deployment.ork,f8ac6967-22c4-433c-9548-c1ee9d28c0eb,Parachute,0.359410000,0.087096736,0.075126236,0.043548368
+Dual parachute deployment.ork,3afdb622-2dd4-449e-a779-96839bf365b3,BodyTube,0.689610000,0.025400000,0.002991348,0.012700000
+Dual parachute deployment.ork,7c47954e-4fb2-4a33-8923-62ccae522760,TubeCoupler,0.638810000,0.127000000,0.075133513,0.063500000
+Dual parachute deployment.ork,e886c29e-4c0c-40a8-897e-ac15465486e2,BodyTube,0.715010000,0.304800000,0.097658710,0.152400000
+Dual parachute deployment.ork,0fde7df3-e1ba-4d69-959e-c031b4b63957,Parachute,0.842975869,0.048868261,0.034019428,0.024434131
+Dual parachute deployment.ork,5ffcc206-0b5b-4acc-98ab-26ab4347f7eb,BodyTube,1.019810000,0.457200000,0.146488064,0.228600000
+Dual parachute deployment.ork,ac0dc0f5-be04-42bf-bbcc-80557e67d6ff,InnerTube,1.070610000,0.406400000,0.095088353,0.203200000
+Dual parachute deployment.ork,d7af33eb-b3e2-4e2b-8a99-0b14fa615e75,TrapezoidFinSet,1.322603400,0.152400000,0.136515075,0.081131015
+Dual parachute deployment.ork,6402576b-0705-4067-a7fc-179ca1d56c58,TubeCoupler,0.969010000,0.101600000,0.060106811,0.050800000
+Dual parachute deployment.ork,53247293-63d7-433a-9d75-d1ae1f2b6bca,Bulkhead,0.969010000,0.002000000,0.007499271,0.001000000
+Dual parachute deployment.ork,013f7d84-d07f-4c91-94a3-2620d04abe32,RailButton,1.083310000,0.000000000,0.001653180,0.190500000
+Dual parachute deployment.ork,c44b0df5-4f40-4774-9bc3-6acb71b40481,CenteringRing,1.089660000,0.002000000,0.003882942,0.001000000
+Dual parachute deployment.ork,66ee4e45-21ce-495a-95de-c2c268e84c22,CenteringRing,1.320603400,0.002000000,0.000085693,0.001000000
+Dual parachute deployment.ork,891e30f4-bf52-498b-9345-af8407a8da4d,CenteringRing,1.475010000,0.002000000,0.000085693,0.001000000
+Parallel booster staging.ork,e8f25deb-6885-453c-afb4-a4a38f413341,AxialStage,0.000000000,1.143000000,0.000000000,0.000000000
+Parallel booster staging.ork,dffc432e-ab26-4c93-8b7f-60b4614dc3c7,NoseCone,0.000000000,0.279400000,0.087208019,0.176301588
+Parallel booster staging.ork,f986d79a-afde-402f-bdad-ffa031e12252,MassComponent,0.142240000,0.025000000,0.141747616,0.012500000
+Parallel booster staging.ork,5b698c52-d1e5-49c5-be89-e10419c58f1d,BodyTube,0.279400000,0.863600000,0.197593004,0.431800000
+Parallel booster staging.ork,d2de0559-b136-4ffd-9789-5c835f54d3b6,ParallelStage,0.971550000,0.171450000,0.000000000,0.000000000
+Parallel booster staging.ork,633d012a-ea10-4731-a2d1-e83b6e6c3024,NoseCone,0.971550000,0.044450000,0.004657024,0.044617687
+Parallel booster staging.ork,091032e6-23e5-4e9e-8b41-68435ead56d0,BodyTube,1.016000000,0.127000000,0.006304486,0.063500000
+Parallel booster staging.ork,469a21df-70fa-4655-a80f-ab5ab7b302c0,TrapezoidFinSet,1.066800000,0.076200000,0.012823523,0.043638246
+Parallel booster staging.ork,01266b17-63fd-42f2-8fb3-9043521e1287,TrapezoidFinSet,1.066800000,0.076200000,0.012823523,0.043638246
+Parallel booster staging.ork,de5b8276-c7f8-4c1a-8cbb-54c1b32e6fbf,CenteringRing,1.141730000,0.001270000,0.000289391,0.000635000
+Parallel booster staging.ork,78a7a725-63fb-4e25-8090-eef5d106a299,CenteringRing,1.068070000,0.001270000,0.000289391,0.000635000
+Parallel booster staging.ork,1540a83d-9346-4cec-ab39-f404b1f3df25,InnerTube,1.041400000,0.101600000,0.002305751,0.050800000
+Parallel booster staging.ork,4943f352-dd70-4494-b906-383820722c66,EngineBlock,1.042670000,0.006350000,0.000748468,0.003175000
+Parallel booster staging.ork,8a32009f-e5f8-472d-9e76-27a18438d6de,TrapezoidFinSet,1.066800000,0.076200000,0.051294091,0.043638246
+Parallel booster staging.ork,41ef6f77-ebc7-4e72-81ed-f90ed17b3b77,ShockCord,0.330200000,0.025000000,0.002032000,0.012500000
+Parallel booster staging.ork,22befe69-240e-44e3-b9d8-12289cc4b2ef,Parachute,0.378460000,0.025000000,0.046312035,0.012500000
+Parallel booster staging.ork,1c8ce0e2-38e5-43bd-b827-7e749a89113f,RailButton,0.713740000,0.000000000,0.001653180,0.118000000
+Pods--airframes and winglets.ork,75724111-81dd-450d-abdc-a6f752f919f8,AxialStage,0.000000000,0.441325000,0.000000000,0.000000000
+Pods--airframes and winglets.ork,7a7ab9d1-0ca7-4015-9c65-392040c60bc4,NoseCone,0.000000000,0.136525000,0.017451007,0.112296405
+Pods--airframes and winglets.ork,fd68df6f-a1a5-4a13-9ae2-fe2870d55f60,MassComponent,0.025400000,0.025000000,0.009922333,0.012500000
+Pods--airframes and winglets.ork,88a6d2d4-0b18-4291-993c-98ca6d2abe65,FreeformFinSet,0.086525000,0.050000000,0.000172126,0.019116305
+Pods--airframes and winglets.ork,af094393-0d9c-48fd-b31a-5dfa06a17ac5,BodyTube,0.136525000,0.304800000,0.015130767,0.152400000
+Pods--airframes and winglets.ork,52b6b8f3-b5b3-481c-bab8-e8ce76835951,Parachute,0.161925000,0.107898263,0.002318202,0.053949132
+Pods--airframes and winglets.ork,da0f2fe8-dbc8-45f8-ba20-a204f49cc7f2,ShockCord,0.263525000,0.050800000,0.001292352,0.025400000
+Pods--airframes and winglets.ork,4509ecc9-b289-4ed9-866f-3f30050aaf4a,LaunchLug,0.384175000,0.052387500,0.000132789,0.026193750
+Pods--airframes and winglets.ork,ea01b7ef-c1e2-439f-989a-ba1551aa55a9,FreeformFinSet,0.263525000,0.177800000,0.002531896,0.121287018
+Pods--airframes and winglets.ork,883907c4-d466-497a-97b9-e696b0937bc7,PodSet,0.352425000,0.076200000,0.000000000,0.000000000
+Pods--airframes and winglets.ork,92061a04-2fd9-4882-95f9-a968b266e3ba,NoseCone,0.352425000,0.025400000,0.002143220,0.021463622
+Pods--airframes and winglets.ork,6f873e5e-b8dc-47f8-9298-e125c776989d,BodyTube,0.377825000,0.038100000,0.000509580,0.019050000
+Pods--airframes and winglets.ork,d6375636-a8db-4f98-928d-8d70ffe37cfb,NoseCone,0.415925000,0.012700000,0.000297371,-0.000492788
+Pods--airframes and winglets.ork,c4b5447b-c8f2-42e5-af4d-94db6932ebcc,TrapezoidFinSet,0.390525000,0.050800000,0.000485774,0.030866667
+Pods--airframes and winglets.ork,5efb758d-ee25-4c11-8450-f195ebbe13aa,PodSet,0.441325000,0.000000000,0.000000000,0.000000000
+Pods--airframes and winglets.ork,e8baf760-4e02-4c5e-b067-eb8199efda0a,BodyTube,0.441325000,0.000000000,0.000000000,0.000000000
+Pods--airframes and winglets.ork,b0ac043d-b49d-4b60-bdcb-ffc9b61e1f1f,TrapezoidFinSet,0.413385000,0.027940000,0.000310895,0.016192500
+Pods--airframes and winglets.ork,7b0205e9-a958-492e-a455-56ebdbef3f1c,TrapezoidFinSet,0.365125000,0.076200000,0.000364331,0.043744444
+Pods--airframes and winglets.ork,0dc4b3d7-6614-4d72-ac76-fa9ca1010cfc,TrapezoidFinSet,0.365125000,0.076200000,0.000364331,0.043744444
+Pods--airframes and winglets.ork,26fb2d10-3cce-45db-b325-12cdd88cfd59,InnerTube,0.371475000,0.069850000,0.001190138,0.034925000
+Pods--airframes and winglets.ork,bd05536d-3d4c-4ef1-a6ae-7e666b3f2f65,CenteringRing,0.374650000,0.001270000,0.000463514,0.000635000
+Pods--airframes and winglets.ork,6ed6b898-48d3-469c-87b7-1a183206f6ad,CenteringRing,0.438467500,0.001270000,0.000463514,0.000635000
+Pods--airframes and winglets.ork,b1e5ebb5-84d2-4b02-88bf-cdf3160b6258,EngineBlock,0.371475000,0.006350000,0.000214939,0.003175000
+Pods--powered with recovery deployment.ork,8a56cb45-7f91-429f-9014-fd444d8d91bb,AxialStage,0.000000000,0.174775000,0.000000000,0.000000000
+Pods--powered with recovery deployment.ork,5c3c0b3c-0709-4abd-a266-6eb8dec26163,NoseCone,0.000000000,0.104775000,0.007526121,0.076736845
+Pods--powered with recovery deployment.ork,39ef16c7-2ded-4c56-8546-81ad92467af6,BodyTube,0.104775000,0.070000000,0.001588608,0.035000000
+Pods--powered with recovery deployment.ork,30669894-ba72-48c5-ab1d-4608a58442dc,PodSet,-0.142535000,0.317310000,0.000000000,0.000000000
+Pods--powered with recovery deployment.ork,de3c4285-a1ef-4a9e-b3a9-feb001d118c5,NoseCone,-0.142535000,0.067310000,0.003214931,0.049699737
+Pods--powered with recovery deployment.ork,17d7440c-c212-4887-be49-55f0febfac25,BodyTube,-0.075225000,0.250000000,0.017831981,0.125000000
+Pods--powered with recovery deployment.ork,cf00a134-f578-41ea-85ce-6835e9f2718b,TrapezoidFinSet,0.134775000,0.040000000,0.001224000,0.032500000
+Pods--powered with recovery deployment.ork,7cbd38a0-af0b-45ee-b467-e344308b9a6b,TrapezoidFinSet,0.134775000,0.040000000,0.001224000,0.032500000
+Pods--powered with recovery deployment.ork,a5908df4-576c-4798-84f8-cee97141e71d,Streamer,0.036749668,0.026050665,0.003112252,0.013025332
+Pods--powered with recovery deployment.ork,acb86806-2061-4a9c-abfc-c0c1fd3a99b4,InnerTube,0.124775000,0.050000000,0.000622152,0.025000000
+Pods--powered with recovery deployment.ork,3d51a061-e415-4d67-a6f0-3dcc1d6bc4d6,CenteringRing,0.129775000,0.005000000,0.000072365,0.002500000
+Pods--powered with recovery deployment.ork,f64e12df-194f-4777-ba6c-61c50d29223b,CenteringRing,0.169775000,0.005000000,0.000072365,0.002500000
+Pods--powered with recovery deployment.ork,42e66ddc-671a-4f4d-8fc2-1325687c8ade,LaunchLug,0.144775000,0.030000000,0.000320442,0.015000000
+Pods--powered with recovery deployment.ork,17eba90f-20e3-4bdf-8c5e-663c5c54bb7b,InnerTube,0.104775000,0.070000000,0.001192693,0.035000000
+Simulation extensions.ork,6875c267-d461-444d-8e4c-a39d82ff72ec,AxialStage,0.000000000,2.705000000,0.000000000,0.000000000
+Simulation extensions.ork,e17b6638-ae53-4c2e-a7ac-5379c08db6f6,NoseCone,0.000000000,0.530000000,0.610000000,0.333527410
+Simulation extensions.ork,eb1e6a2c-4b98-4fd8-876e-9c540f363c0e,MassComponent,0.140000000,0.500000000,0.650000000,0.250000000
+Simulation extensions.ork,8f4365dd-597a-47ab-9a45-e57d77aafadd,BodyTube,0.530000000,0.505000000,0.366000000,0.252500000
+Simulation extensions.ork,fd2f1bf4-40d5-4fc4-8693-84715dcddb38,Parachute,0.700000000,0.034069579,0.130124311,0.017034789
+Simulation extensions.ork,2b22f156-bc29-4317-8f24-37cf65573384,ShockCord,0.740000000,0.028000000,0.121920000,0.014000000
+Simulation extensions.ork,9edda588-c550-4224-8913-ad6bfb06d024,MassComponent,0.780000000,0.400000000,1.100000000,0.200000000
+Simulation extensions.ork,62bad0b5-7103-40fb-9755-dfe2ab460991,TrapezoidFinSet,0.810060351,0.050000000,0.046923384,0.025000000
+Simulation extensions.ork,fa1039b7-ed70-4bee-8b16-fde6fba498ce,Bulkhead,0.774000000,0.005000000,0.045128978,0.002500000
+Simulation extensions.ork,ad561bdf-7bbb-4592-919e-f8753b8f1032,TubeCoupler,0.905000000,0.280000000,0.360000000,0.140000000
+Simulation extensions.ork,d1864cc8-0517-447f-8b16-b12af1246d2f,BodyTube,1.035000000,0.605000000,0.670000000,0.302500000
+Simulation extensions.ork,819abb30-0f30-4fa4-9fcc-3ed494eab0c8,Parachute,1.255000000,0.009680973,0.032034961,0.004840487
+Simulation extensions.ork,91ae796c-f673-42ab-9fdd-846a1317903d,ShockCord,1.295000000,0.028000000,0.121920000,0.014000000
+Simulation extensions.ork,49771443-78c5-4100-89d2-4c35b08c4e34,TubeCoupler,1.505000000,0.280000000,0.360000000,0.140000000
+Simulation extensions.ork,ebd40ee9-5c00-4fe2-8959-fca1e13657e5,Bulkhead,1.325000000,0.002000000,0.050000000,0.001000000
+Simulation extensions.ork,58e46974-f993-48bb-a813-b62d9689a170,BodyTube,1.640000000,1.065000000,1.268000000,0.532500000
+Simulation extensions.ork,4329d848-8991-472e-8ac7-92c55df61c59,InnerTube,1.845000000,0.860000000,0.388000000,0.430000000
+Simulation extensions.ork,0407fb04-8541-4be1-8103-8905d7f18320,CenteringRing,2.700000000,0.005000000,0.038000000,0.002500000
+Simulation extensions.ork,4f717505-560b-4682-ba9a-0eb4f7a70482,CenteringRing,1.920000000,0.005000000,0.038000000,0.002500000
+Simulation extensions.ork,3b804864-37e5-4d2e-b4aa-2b66b860144f,CenteringRing,2.470000000,0.005000000,0.038000000,0.002500000
+Simulation extensions.ork,66a5fca7-7bd7-484f-8bd8-4ac870f7a6de,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Simulation extensions.ork,c5baf99d-2e44-4ef9-84be-6ab0d87e3cab,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Simulation extensions.ork,bfb2e329-01b2-4842-8444-0a991129e479,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Simulation scripting.ork,62fd4646-9892-4379-a98b-95e09be97b9e,AxialStage,0.000000000,2.705000000,0.000000000,0.000000000
+Simulation scripting.ork,32d65e74-2f3a-42e3-94cc-20b734adea95,NoseCone,0.000000000,0.530000000,0.610000000,0.333527410
+Simulation scripting.ork,25e45dfa-7dad-48c3-a305-5321ff66feac,MassComponent,0.140000000,0.500000000,0.650000000,0.250000000
+Simulation scripting.ork,f3ac5622-9018-4b28-b54b-93b7231619a9,BodyTube,0.530000000,0.505000000,0.366000000,0.252500000
+Simulation scripting.ork,825b1bde-fdec-4062-9232-ae9ec96ab850,Parachute,0.700000000,0.034069579,0.130124311,0.017034789
+Simulation scripting.ork,2b46b275-3438-4964-9457-cd8a52f22926,ShockCord,0.740000000,0.028000000,0.121920000,0.014000000
+Simulation scripting.ork,9e672bf5-0abd-4d50-ac73-88bd932c94ef,MassComponent,0.780000000,0.400000000,1.100000000,0.200000000
+Simulation scripting.ork,efc6eb27-bd9b-4bb5-bd81-6c5805f50828,TrapezoidFinSet,0.810000000,0.050000000,0.046920000,0.025000000
+Simulation scripting.ork,f3c5617c-9bdf-421b-8f38-1bd4932d3d43,Bulkhead,0.774000000,0.005000000,0.045128978,0.002500000
+Simulation scripting.ork,0a01a0d2-63d5-4bd8-9424-5b37f8dd1e32,TubeCoupler,0.905000000,0.280000000,0.360000000,0.140000000
+Simulation scripting.ork,8973753c-e038-4aaf-8900-4488c154f457,BodyTube,1.035000000,0.605000000,0.670000000,0.302500000
+Simulation scripting.ork,15f86c6a-62d5-4808-aacc-17e88ecdd434,Parachute,1.255000000,0.009680973,0.032034961,0.004840487
+Simulation scripting.ork,c2b75de1-862e-4449-b581-23330e881490,ShockCord,1.295000000,0.028000000,0.121920000,0.014000000
+Simulation scripting.ork,7d78509f-f6b8-45b5-8cd2-9bb36ad8e3b8,TubeCoupler,1.505000000,0.280000000,0.360000000,0.140000000
+Simulation scripting.ork,1df3314c-a536-4453-ac50-d760bf8636ed,Bulkhead,1.325000000,0.002000000,0.050000000,0.001000000
+Simulation scripting.ork,8c402aaf-f2de-49a8-be1f-4dd114b8f235,BodyTube,1.640000000,1.065000000,1.268000000,0.532500000
+Simulation scripting.ork,743e4f19-4429-4b5c-ab8f-87087a530456,InnerTube,1.845000000,0.860000000,0.388000000,0.430000000
+Simulation scripting.ork,f3a3247e-7aba-4a01-9630-01bfb001c220,CenteringRing,2.700000000,0.005000000,0.038000000,0.002500000
+Simulation scripting.ork,1c743cbf-a719-4ea9-ad23-3f23fa2610e4,CenteringRing,1.920000000,0.005000000,0.038000000,0.002500000
+Simulation scripting.ork,9e09b9cc-ad36-48fe-83fc-cd8887f7b890,CenteringRing,2.470000000,0.005000000,0.038000000,0.002500000
+Simulation scripting.ork,c70e7cb7-062c-42e4-9917-43eb3c10d92d,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Simulation scripting.ork,2f7bcd1f-9278-4765-9f1e-f7608e92abb1,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Simulation scripting.ork,fa27123f-1ec9-4b07-8f1c-20aded499d1d,TrapezoidFinSet,2.180037695,0.495000000,0.189864404,0.287440890
+Three stage low power rocket.ork,44e49235-fcdb-4c70-97f4-f3a2016d1a91,AxialStage,0.000000000,0.400000000,0.000000000,0.000000000
+Three stage low power rocket.ork,6e44e549-d3cb-47bf-9400-d22e61585219,NoseCone,0.000000000,0.100000000,0.013155976,0.076020061
+Three stage low power rocket.ork,0898d9a2-5f0c-4887-972d-f6e08c191d6e,BodyTube,0.100000000,0.300000000,0.015381238,0.150000000
+Three stage low power rocket.ork,3c189b4e-aae7-468d-8f82-180e788b0c32,ShockCord,0.120000000,0.052000000,0.000720000,0.026000000
+Three stage low power rocket.ork,bf0e6b9c-49c7-486d-ab0d-3fbee1637c55,Parachute,0.132000000,0.042000000,0.007975951,0.021000000
+Three stage low power rocket.ork,95dabea7-3fca-4a54-8ec5-2547a32d8314,MassComponent,0.180000000,0.030000000,0.002000000,0.015000000
+Three stage low power rocket.ork,6a23d26a-41be-4187-aa9e-dd4d45863927,InnerTube,0.325000000,0.075000000,0.001482046,0.037500000
+Three stage low power rocket.ork,86b16ce1-26e3-4404-a5e9-60003f228898,EngineBlock,0.327000000,0.005000000,0.000480664,0.002500000
+Three stage low power rocket.ork,a3893492-93ff-4ec8-a5df-80b731bf8b86,CenteringRing,0.331325000,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,a932e5a6-ff97-4618-bdfe-b71ca8a01ce6,CenteringRing,0.378137200,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,660d9a74-f247-4d1f-8baf-95ca730f63b6,TrapezoidFinSet,0.350000000,0.050000000,0.006058800,0.037500000
+Three stage low power rocket.ork,3e4df04e-3d28-4d70-831f-a29289040316,LaunchLug,0.232500000,0.035000000,0.000448619,0.017500000
+Three stage low power rocket.ork,dbe6ebc5-bb5a-4a06-905d-c4d0ab915845,AxialStage,0.400000000,0.080000000,0.000000000,0.000000000
+Three stage low power rocket.ork,22d7438f-1f96-4a57-89eb-deda03bbd420,BodyTube,0.400000000,0.080000000,0.004101663,0.040000000
+Three stage low power rocket.ork,034e4c8f-0d29-4314-936e-458176fee418,TubeCoupler,0.380000000,0.040000000,0.000000000,0.020000000
+Three stage low power rocket.ork,cc1c5ebc-c6eb-4e09-9766-8c6f874963d7,InnerTube,0.410000000,0.070000000,0.001383243,0.035000000
+Three stage low power rocket.ork,2c79cf50-28db-43e5-b4e1-f4d949c16073,CenteringRing,0.419862800,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,5ef31b4f-6238-49b9-b7c3-cd0cee4b1ab3,CenteringRing,0.458137200,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,296919e5-4758-4e50-9750-a9dddc746669,FreeformFinSet,0.400000000,0.080000000,0.010805435,0.054301647
+Three stage low power rocket.ork,63753645-a618-447f-8ab8-8e957a5ea0c3,AxialStage,0.480000000,0.080000000,0.000000000,0.000000000
+Three stage low power rocket.ork,eb10ba5b-1e96-4891-9f0d-beb017ac2b04,BodyTube,0.480000000,0.080000000,0.004101663,0.040000000
+Three stage low power rocket.ork,b6d71865-4c9e-41e8-8673-bc25d2a8b9d3,TubeCoupler,0.460000000,0.040000000,0.000000000,0.020000000
+Three stage low power rocket.ork,a4423cb3-03f0-4a19-8fb6-0a4ed5abb346,InnerTube,0.490000000,0.070000000,0.001383243,0.035000000
+Three stage low power rocket.ork,972dc532-4a27-48e9-96df-4b9655a06858,CenteringRing,0.499862800,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,469da5ed-67ac-42b2-b963-08f061454573,CenteringRing,0.558000000,0.002000000,0.000179448,0.001000000
+Three stage low power rocket.ork,f2921271-350b-460f-883b-ebf6a3a7a436,TrapezoidFinSet,0.480000000,0.080000000,0.008886240,0.040000000
+Three stage low power rocket.ork,a01a13f3-0d77-400e-a42f-51d09e3a6d9a,LaunchLug,0.502500000,0.035000000,0.000448619,0.017500000
+Tube fin rocket.ork,52eb77a7-5a72-4a34-9c7a-3c643403b184,AxialStage,0.000000000,0.577088000,0.000000000,0.000000000
+Tube fin rocket.ork,413a6563-c69a-4baf-a8a7-932ac2593d2a,NoseCone,0.000000000,0.119888000,0.007103567,0.075805170
+Tube fin rocket.ork,ce6ba145-784b-426f-b0e4-11fbc5ac6b87,BodyTube,0.119888000,0.457200000,0.010375880,0.228600000
+Tube fin rocket.ork,a3be501e-c107-464b-8e44-4f2e502128c2,ShockCord,0.135763000,0.025000000,0.002194560,0.012500000
+Tube fin rocket.ork,6ca46013-acc4-42a8-a6c5-8121fddba0a1,Parachute,0.161163000,0.056069788,0.002318202,0.028034894
+Tube fin rocket.ork,5e1bbe7c-d9a6-42dd-9cf3-5ae98a3466c8,EngineBlock,0.507238000,0.006350000,0.001280430,0.003175000
+Tube fin rocket.ork,939046c8-356e-4045-a5bb-22e8953fd2ae,TubeFinSet,0.500888000,0.076200000,0.010375880,0.038100000
+Tube fin rocket.ork,315dd052-88a6-4477-b38d-ff21f5a6fa25,LaunchLug,0.419925500,0.060325000,0.000152908,0.030162500
+Two stage high power rocket.ork,2d904dcd-83d3-4d14-b2df-a21cf2f7a4ba,AxialStage,0.000000000,1.416050000,0.000000000,0.000000000
+Two stage high power rocket.ork,07ed6b65-d365-4d7a-b7b3-ed41bdb805cd,NoseCone,0.000000000,0.323850000,0.098510957,0.202176228
+Two stage high power rocket.ork,56a70909-5408-4783-8cf8-3adbf6cf8e1e,BodyTube,0.323850000,0.076200000,0.026085975,0.038100000
+Two stage high power rocket.ork,1b6ccd8c-3617-4ef0-a8b9-8d7c2254b5df,TubeCoupler,0.374650000,0.127000000,0.027380673,0.063500000
+Two stage high power rocket.ork,ea8ebe8b-955b-4d0e-bc42-bad00893b21e,Bulkhead,0.496887500,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,92424dbc-97f5-42b3-be18-0a744363a3a4,BodyTube,0.400050000,0.431800000,0.147820524,0.215900000
+Two stage high power rocket.ork,65ecc4da-55e7-4a50-995b-8cae6ad9fe7f,Parachute,0.603450000,0.025000000,0.070683211,0.012500000
+Two stage high power rocket.ork,75df65c7-7577-4f9e-8fdf-203330caba8e,BodyTube,0.831850000,0.025400000,0.008695325,0.012700000
+Two stage high power rocket.ork,12474132-2b01-4503-87c9-27e6cd58a50f,TubeCoupler,0.742950000,0.203200000,0.043809077,0.101600000
+Two stage high power rocket.ork,7883e2a1-af01-473a-8829-2ee7f449020f,Bulkhead,0.738200200,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,9836b369-28be-4825-81d5-b9c5d17d3bdf,Bulkhead,0.742950000,0.004762500,0.024099576,0.002381250
+Two stage high power rocket.ork,e67b1b59-102a-4e6b-a8f3-820410b0b8a8,TubeCoupler,0.747699800,0.193700400,0.099964329,0.096850200
+Two stage high power rocket.ork,46b32aa1-dc29-4f0d-8de9-5b07a9836915,Bulkhead,0.941387500,0.004762500,0.024099576,0.002381250
+Two stage high power rocket.ork,8cf0397d-b6ab-40cc-b32f-84c4b3f80116,Bulkhead,0.946137300,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,f738e5e9-fc24-4343-bb6e-8908d05711d3,RailButton,0.844550000,0.000000000,0.001653180,0.220980000
+Two stage high power rocket.ork,a26f8769-5263-48fc-b66a-4cff8470dc58,BodyTube,0.857250000,0.381000000,0.130429874,0.190500000
+Two stage high power rocket.ork,54f964b5-1dad-47ca-a43d-7cf245759018,Parachute,1.035250000,0.025000000,0.007223770,0.012500000
+Two stage high power rocket.ork,797a787d-3cfc-4631-9779-0726db8270a8,BodyTube,1.238250000,0.177800000,0.060867274,0.088900000
+Two stage high power rocket.ork,5ec3bffd-83dd-4684-ab84-bdc6c6cc0c4a,TubeCoupler,1.136650000,0.120650000,0.026011640,0.060325000
+Two stage high power rocket.ork,15da66e1-4072-4775-87f6-c0df55da51d4,Bulkhead,1.136650000,0.004775200,0.025732491,0.002387600
+Two stage high power rocket.ork,003002a0-43a9-44d9-8436-53aea3a6afdb,CenteringRing,1.257300000,0.006350000,0.012160698,0.003175000
+Two stage high power rocket.ork,83e5d38e-073a-40be-ae0c-ee037d74217e,TrapezoidFinSet,1.263650000,0.146050000,0.111642763,0.074318671
+Two stage high power rocket.ork,140e10eb-d065-46dc-996d-6552df9c2ff6,InnerTube,1.257300000,0.158750000,0.041963198,0.079375000
+Two stage high power rocket.ork,49ad4403-2047-4192-bf0b-ff2cee380a8a,CenteringRing,1.257300000,0.006350000,0.013781902,0.003175000
+Two stage high power rocket.ork,7dc1a5f0-196e-4f6b-b012-8309dea7b9e2,CenteringRing,1.320800000,0.006350000,0.013781902,0.003175000
+Two stage high power rocket.ork,0f27a531-7a07-464b-bf8f-f930cb0639b4,InnerTube,1.257300000,0.158750000,0.022716880,0.079375000
+Two stage high power rocket.ork,41aa377d-9a77-4611-8d50-b4570e74a2ef,CenteringRing,1.409700000,0.006350000,0.012160698,0.003175000
+Two stage high power rocket.ork,780d8095-5117-4ea8-bf48-4850e517fc1e,AxialStage,1.416050000,0.635000000,0.000000000,0.000000000
+Two stage high power rocket.ork,8ced003c-008f-43cd-a1a4-56bd1e8f5ff1,BodyTube,1.416050000,0.076200000,0.026085975,0.038100000
+Two stage high power rocket.ork,9dc76063-ed91-42e7-86b7-12e3198c2a13,CenteringRing,1.416050000,0.006350000,0.012160698,0.003175000
+Two stage high power rocket.ork,71a11a4b-a55e-4ea2-8740-3f57ce86ee34,InnerTube,1.416050000,0.050800000,0.013428223,0.025400000
+Two stage high power rocket.ork,99cf3560-c544-4da5-ba3c-753396dbfd00,TubeCoupler,1.327150000,0.139700000,0.036090396,0.069850000
+Two stage high power rocket.ork,e9ca4976-f2d1-41ac-ac1a-bb9dd3a32df0,TubeCoupler,1.327150000,0.139700000,0.059457560,0.069850000
+Two stage high power rocket.ork,8b5638c6-7813-4baa-a296-8ec8072b6827,CenteringRing,1.460500000,0.006350000,0.012160698,0.003175000
+Two stage high power rocket.ork,95e2d3f8-2ac1-466d-9185-2e49a65a15b2,TubeCoupler,1.466850000,0.127000000,0.027380673,0.063500000
+Two stage high power rocket.ork,209978b9-283e-446d-b8f5-207fca53dba0,Bulkhead,1.466850000,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,96f4154e-1f4e-4dca-bd7c-3105dad111f1,TubeCoupler,1.471269600,0.112750600,0.093600428,0.056375300
+Two stage high power rocket.ork,003eb614-a1e7-4993-9313-755aeb59f777,Bulkhead,1.584007500,0.004762500,0.024099576,0.002381250
+Two stage high power rocket.ork,272ecc19-3819-42c6-9efc-1103650d8ddf,Bulkhead,1.589087500,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,e68fb7f8-e6be-42d6-8083-9fb86594dcc1,RailButton,1.482090000,0.000000000,0.001653180,0.251350000
+Two stage high power rocket.ork,d0569658-3672-4e7c-87ef-7bfb6ae29ea0,BodyTube,1.492250000,0.381000000,0.130429874,0.190500000
+Two stage high power rocket.ork,9f3bc4ff-14a3-44e1-b191-5e35f1c683bd,Parachute,1.670250000,0.025000000,0.024993641,0.012500000
+Two stage high power rocket.ork,118f4bc1-2b14-4a77-a27c-562231c70919,BodyTube,1.873250000,0.177800000,0.060867274,0.088900000
+Two stage high power rocket.ork,ebb70147-d092-4f81-8cf1-8522f7038249,TubeCoupler,1.771650000,0.120650000,0.026011640,0.060325000
+Two stage high power rocket.ork,37007aba-2fad-4292-8e93-72d5e280f559,Bulkhead,1.771650000,0.004762500,0.024988550,0.002381250
+Two stage high power rocket.ork,ce7b342f-8b22-485f-966f-06620ceff462,CenteringRing,1.892300000,0.006350000,0.027357336,0.003175000
+Two stage high power rocket.ork,c4a488c0-295b-4360-ac86-4afcd8c6133a,InnerTube,1.892300000,0.158750000,0.022716880,0.079375000
+Two stage high power rocket.ork,00f83b32-a764-4352-9493-b1e077c89ab8,CenteringRing,2.044700000,0.006350000,0.027357336,0.003175000
+Two stage high power rocket.ork,d12bdd9c-5c03-4402-b0a3-707263c791e1,TrapezoidFinSet,1.898650000,0.146050000,0.129003673,0.074171020

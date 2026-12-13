@@ -29,7 +29,7 @@ public class DumpPositionsTest {
         Application.setInjector(Guice.createInjector(Modules.override(new ServicesForTesting()).with(debugTranslator), new PluginModule(), dbOverrides));
         File dir = new File(System.getProperty("user.dir"), "src/main/resources/datafiles/examples");
         try (PrintWriter out = new PrintWriter(new FileWriter("/tmp/or_positions.csv"))) {
-            out.println("file,id,kind,x,length");
+            out.println("file,id,kind,x,length,mass,cg_x");
             File[] files = dir.listFiles((d, n) -> n.endsWith(".ork"));
             java.util.Arrays.sort(files);
             for (File f : files) {
@@ -38,7 +38,9 @@ public class DumpPositionsTest {
                 for (RocketComponent c : rocket) {
                     if (c instanceof Rocket) continue;
                     double x = c.getComponentLocations()[0].getX();
-                    out.println(String.format(Locale.ROOT, "%s,%s,%s,%.9f,%.9f", f.getName().replace(',', ' '), c.getID(), c.getClass().getSimpleName(), x, c.getLength()));
+                    double mass = c.isMassOverridden() ? c.getOverrideMass() : c.getComponentMass();
+                    double cgx = c.getComponentCG().getX();
+                    out.println(String.format(Locale.ROOT, "%s,%s,%s,%.9f,%.9f,%.9f,%.9f", f.getName().replace(',', ' '), c.getID(), c.getClass().getSimpleName(), x, c.getLength(), mass, cgx));
                 }
             }
         }

@@ -152,3 +152,56 @@ fn csv_exports_match_stored_flight() {
         }
     }
 }
+
+/// Our mass estimates against OpenRocket's own, part by part, for parts
+/// that matter structurally. Reports the spread; fails on gross errors.
+#[test]
+fn masses_match_openrocket() {
+    let csv = std::fs::read_to_string(dir().join("positions.csv")).unwrap();
+    let mut worst: Vec<(f64, String)> = Vec::new();
+    let mut total = (0.0, 0.0);
+    for line in csv.lines().skip(1) {
+        let f: Vec<&str> = line.split(',').collect();
+        let (file, id, kind) = (f[0], f[1], f[2]);
+        let (mass, cg): (f64, f64) = (f[5].parse().unwrap(), f[6].parse().unwrap());
+        if kind == "AxialStage" || mass < 1e-4 {
+            continue;
+        }
+        let d = read_file(&dir().join("examples").join(file)).unwrap();
+        let Some(c) = d.components.iter().find(|c| c.id == id) else {
+            continue;
+        };
+        total.0 += mass;
+        total.1 += c.mass;
+        let rel = (c.mass - mass).abs() / mass;
+        worst.push((
+            rel,
+            format!(
+                "{file}: {kind} '{}' ours {:.4} kg vs {:.4} kg, cg {:.4} vs {:.4}",
+                c.name, c.mass, mass, c.cg, cg
+            ),
+        ));
+    }
+    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let report: Vec<String> = worst
+        .iter()
+        .take(15)
+        .map(|(r, s)| format!("{:5.1}% {s}", r * 100.0))
+        .collect();
+    let within_5 = worst.iter().filter(|(r, _)| *r <= 0.05).count();
+    eprintln!(
+        "{within_5} of {} parts within 5 %; total {:.3} vs {:.3} kg\n{}",
+        worst.len(),
+        total.1,
+        total.0,
+        report.join("\n")
+    );
+    assert!(
+        (total.1 - total.0).abs() / total.0 < 0.02,
+        "total mass off by more than 2 %"
+    );
+    assert!(
+        within_5 as f64 >= 0.97 * worst.len() as f64,
+        "fewer than 97 % of parts within 5 %"
+    );
+}

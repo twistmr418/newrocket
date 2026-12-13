@@ -9,6 +9,7 @@ use crate::design::{
     Component, Design, DesignMaterial, FinShape, FlightBranch, FlightEvent, Geometry, Simulation,
     Stage,
 };
+use crate::shapes;
 use roxmltree::{Document, Node};
 use std::io::Read;
 use std::path::Path;
@@ -215,10 +216,178 @@ fn fin_points(n: Node) -> Option<Vec<[f64; 2]>> {
     (pts.len() >= 3).then_some(pts)
 }
 
+/// Number of copies: OpenRocket's instance count or motor-cluster layout.
+fn instances(n: Node) -> f64 {
+    if let Some(cfg) = text(n, "clusterconfiguration") {
+        let count = cfg.split('-').next().and_then(|v| v.parse::<f64>().ok());
+        return match (cfg, count) {
+            ("single", _) => 1.0,
+            ("double", _) => 2.0,
+            (c, Some(k)) if c.ends_with("star") => k + 1.0,
+            (_, Some(k)) => k,
+            _ => 1.0,
+        };
+    }
+    num(n, "instancecount").unwrap_or(1.0).max(1.0)
+}
+
+/// Shell or tube mass and its centroid, for parts with a material.
+fn estimate_mass(
+    n: Node,
+    kind: &str,
+    g: &Geometry,
+    mat: Option<&DesignMaterial>,
+    length: f64,
+) -> (f64, f64) {
+    use std::f64::consts::PI;
+    let rho = mat.map_or(0.0, |m| m.density);
+    let tube = |ro: f64, t: f64, l: f64| PI * (ro * ro - (ro - t).max(0.0).powi(2)) * l;
+    let shoulder = |prefix: &str| -> (f64, f64) {
+        let (r, l) = (
+            num(n, &format!("{prefix}shoulderradius")).unwrap_or(0.0),
+            num(n, &format!("{prefix}shoulderlength")).unwrap_or(0.0),
+        );
+        let t = num(n, &format!("{prefix}shoulderthickness")).unwrap_or(0.0);
+        let mut v = if t > 0.0 { tube(r, t, l) } else { 0.0 };
+        if text(n, &format!("{prefix}shouldercapped")) == Some("true") {
+            v += PI * r * r * t;
+        }
+        (v, l)
+    };
+    match (kind, g) {
+        (
+            "nosecone",
+            Geometry::NoseCone {
+                shape,
+                shape_parameter,
+                aft_radius,
+                thickness,
+            },
+        ) => {
+            let (v, c) = shapes::shell_volume(
+                |x| shapes::radius(shape, x, *aft_radius, length, *shape_parameter),
+                length,
+                *thickness,
+                400,
+            );
+            let (vs, ls) = shoulder("aft");
+            let m = rho * (v + vs);
+            (
+                m,
+                if m > 0.0 {
+                    rho * (v * c + vs * (length + 0.5 * ls)) / m
+                } else {
+                    0.5 * length
+                },
+            )
+        }
+        (
+            "transition",
+            Geometry::Transition {
+                shape,
+                fore_radius,
+                aft_radius,
+                thickness,
+            },
+        ) => {
+            let p = num(n, "shapeparameter").unwrap_or(1.0);
+            let (v, c) = shapes::shell_volume(
+                |x| shapes::transition_radius(shape, x, *fore_radius, *aft_radius, length, p),
+                length,
+                *thickness,
+                400,
+            );
+            let (vf, lf) = shoulder("fore");
+            let (va, la) = shoulder("aft");
+            let m = rho * (v + vf + va);
+            let mom = rho * (v * c - vf * 0.5 * lf + va * (length + 0.5 * la));
+            (m, if m > 0.0 { mom / m } else { 0.5 * length })
+        }
+        (
+            _,
+            Geometry::Tube {
+                outer_radius,
+                thickness,
+            },
+        ) => (
+            rho * tube(*outer_radius, *thickness, length) * instances(n),
+            0.5 * length,
+        ),
+        (
+            _,
+            Geometry::Ring {
+                outer_radius,
+                inner_radius,
+            },
+        ) => (
+            rho * PI * (outer_radius.powi(2) - inner_radius.powi(2)) * length * instances(n),
+            0.5 * length,
+        ),
+        (
+            _,
+            Geometry::FinSet {
+                count,
+                shape,
+                thickness,
+                fillet_radius,
+                fillet_material,
+                ..
+            },
+        ) => {
+            let tab = num(n, "tabheight").unwrap_or(0.0) * num(n, "tablength").unwrap_or(0.0);
+            let fin = (shape.area() + tab) * thickness * rho;
+            let fillet = fillet_material.as_ref().map_or(0.0, |fm| {
+                2.0 * fillet_radius.powi(2) * (1.0 - PI / 4.0) * shape.root_chord() * fm.density
+            });
+            (*count as f64 * (fin + fillet), shape.centroid_x())
+        }
+        (
+            _,
+            Geometry::TubeFinSet {
+                count,
+                outer_radius,
+                thickness,
+            },
+        ) => (
+            *count as f64 * rho * tube(*outer_radius, *thickness, length),
+            0.5 * length,
+        ),
+        ("railbutton", _) => {
+            // Base and flange discs at the outer diameter, joined by a waist at the inner one.
+            let ro = 0.5 * num(n, "outerdiameter").unwrap_or(0.0);
+            let ri = 0.5 * num(n, "innerdiameter").unwrap_or(0.0);
+            let h = num(n, "height").unwrap_or(0.0);
+            let (hb, hf) = (
+                num(n, "baseheight").unwrap_or(0.0),
+                num(n, "flangeheight").unwrap_or(0.0),
+            );
+            let waist = (h - hb - hf).max(0.0);
+            let v = PI * (ro * ro * (hb + hf) + ri * ri * waist);
+            (rho * v * instances(n), 0.5 * length)
+        }
+        ("masscomponent", _) => (num(n, "mass").unwrap_or(0.0), 0.5 * length),
+        ("parachute", _) => {
+            let d = num(n, "diameter").unwrap_or(0.0);
+            let lines = num(n, "linecount").unwrap_or(0.0)
+                * num(n, "linelength").unwrap_or(0.0)
+                * material(child(n, "linematerial")).map_or(0.0, |m| m.density);
+            (PI * d * d / 4.0 * rho + lines, 0.5 * length)
+        }
+        ("streamer", _) => (
+            num(n, "striplength").unwrap_or(0.0) * num(n, "stripwidth").unwrap_or(0.0) * rho,
+            0.5 * length,
+        ),
+        ("shockcord", _) => (num(n, "cordlength").unwrap_or(0.0) * rho, 0.5 * length),
+        _ => (0.0, 0.5 * length),
+    }
+}
+
 struct Builder {
     design: Design,
     /// Rings whose inner radius is `auto`: matched to motor tubes afterwards.
-    auto_inner: Vec<usize>,
+    /// The flag says whether the ring's mass is estimated (not overridden)
+    /// and so must be rescaled once the bore is known.
+    auto_inner: Vec<(usize, bool)>,
 }
 
 impl Builder {
@@ -271,6 +440,16 @@ impl Builder {
                 ));
             }
             let geometry = self.geometry(c, &kind, parent, stage);
+            let mat = material(child(c, "material"));
+            let (mut mass, mut cg) = estimate_mass(c, &kind, &geometry, mat.as_ref(), len);
+            if let Some(m) = num(c, "overridemass") {
+                mass = m;
+            }
+            if let Some(g) = num(c, "overridecg") {
+                cg = g;
+            }
+            let overrides_children = num(c, "overridemass").is_some()
+                && text(c, "overridesubcomponentsmass") == Some("true");
             self.design.components.push(Component {
                 id,
                 name,
@@ -279,8 +458,11 @@ impl Builder {
                 stage,
                 x,
                 length: len,
-                material: material(child(c, "material")),
+                material: mat,
                 geometry,
+                mass,
+                cg,
+                overrides_children,
             });
             let idx = self.design.components.len() - 1;
             self.add_children(c, Some(idx), stage, x, len);
@@ -327,7 +509,7 @@ impl Builder {
     /// OpenRocket sizes an `auto` ring bore to the largest inner tube under
     /// the same parent that overlaps it axially.
     fn resolve_auto_inner(&mut self) {
-        for &i in &self.auto_inner {
+        for &(i, rescale) in &self.auto_inner {
             let ring = &self.design.components[i];
             let (x0, x1, parent) = (ring.x, ring.x + ring.length, ring.parent);
             let bore = self
@@ -344,7 +526,23 @@ impl Builder {
                 .fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.max(r))));
             let name = ring.name.clone();
             match (bore, &mut self.design.components[i].geometry) {
-                (Some(r), Geometry::Ring { inner_radius, .. }) => *inner_radius = r,
+                (
+                    Some(r),
+                    Geometry::Ring {
+                        inner_radius,
+                        outer_radius,
+                    },
+                ) => {
+                    *inner_radius = r;
+                    let fraction = if *outer_radius > 0.0 {
+                        (1.0 - (r / *outer_radius).powi(2)).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    if rescale {
+                        self.design.components[i].mass *= fraction;
+                    }
+                }
                 _ => self.design.warnings.push(format!(
                     "'{name}': auto inner radius has no matching inner tube; treated as solid"
                 )),
@@ -354,6 +552,7 @@ impl Builder {
 
     fn geometry(&mut self, c: Node, kind: &str, parent: Option<usize>, stage: usize) -> Geometry {
         let name = text(c, "name").unwrap_or(kind).to_string();
+        let filled = text(c, "thickness") == Some("filled");
         let thickness = num(c, "thickness").unwrap_or(0.0);
         let auto_radius = |tag: &str, fallback: Option<f64>, warnings: &mut Vec<String>| -> f64 {
             match num(c, tag) {
@@ -375,23 +574,39 @@ impl Builder {
         let parent_inner = self.parent_inner_radius(parent);
         let w = &mut self.design.warnings;
         match kind {
-            "nosecone" => Geometry::NoseCone {
-                shape: text(c, "shape").unwrap_or("ogive").into(),
-                shape_parameter: num(c, "shapeparameter").unwrap_or(1.0),
-                aft_radius: auto_radius("aftradius", prev_r, w),
-                thickness,
-            },
-            "transition" => Geometry::Transition {
-                shape: text(c, "shape").unwrap_or("conical").into(),
-                fore_radius: auto_radius("foreradius", prev_r, w),
-                aft_radius: auto_radius("aftradius", prev_r, w),
-                thickness,
-            },
+            // A `filled` nose or transition is solid: its wall is as thick as its radius.
+            "nosecone" => {
+                let aft_radius = auto_radius("aftradius", prev_r, w);
+                Geometry::NoseCone {
+                    shape: text(c, "shape").unwrap_or("ogive").into(),
+                    shape_parameter: num(c, "shapeparameter").unwrap_or(1.0),
+                    aft_radius,
+                    thickness: if filled { aft_radius } else { thickness },
+                }
+            }
+            "transition" => {
+                let fore_radius = auto_radius("foreradius", prev_r, w);
+                let aft_radius = auto_radius("aftradius", prev_r, w);
+                Geometry::Transition {
+                    shape: text(c, "shape").unwrap_or("conical").into(),
+                    fore_radius,
+                    aft_radius,
+                    thickness: if filled {
+                        fore_radius.max(aft_radius)
+                    } else {
+                        thickness
+                    },
+                }
+            }
             "bodytube" => Geometry::Tube {
                 outer_radius: auto_radius("radius", prev_r, w),
                 thickness,
             },
-            "innertube" | "tubecoupler" | "launchlug" => Geometry::Tube {
+            "launchlug" => Geometry::Tube {
+                outer_radius: auto_radius("radius", None, w),
+                thickness,
+            },
+            "innertube" | "tubecoupler" => Geometry::Tube {
                 outer_radius: auto_radius("outerradius", parent_inner, w),
                 thickness,
             },
@@ -399,6 +614,8 @@ impl Builder {
                 let outer = auto_radius("outerradius", parent_inner, w);
                 let inner = if kind == "bulkhead" {
                     0.0
+                } else if kind == "engineblock" {
+                    (outer - thickness).max(0.0)
                 } else {
                     num(c, "innerradius").unwrap_or(0.0)
                 };
@@ -406,7 +623,10 @@ impl Builder {
                     && is_auto(c, "innerradius")
                     && num(c, "innerradius").is_none()
                 {
-                    self.auto_inner.push(self.design.components.len());
+                    self.auto_inner.push((
+                        self.design.components.len(),
+                        num(c, "overridemass").is_none(),
+                    ));
                 }
                 Geometry::Ring {
                     outer_radius: outer,
