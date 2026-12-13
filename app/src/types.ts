@@ -159,3 +159,38 @@ export interface CheckReply {
   flight: Flight | null;
   notes: string[];
 }
+
+export interface LandingStats {
+  mean: number;
+  sd: number;
+  min: number;
+  max: number;
+  p05: number;
+  p95: number;
+}
+
+export interface LandingBody {
+  body: string;
+  n: number;
+  mean_east: number;
+  mean_north: number;
+  sigma_major: number;
+  sigma_minor: number;
+  /** Major axis, radians clockwise from north. */
+  major_bearing: number;
+  r50: number;
+  r95: number;
+  mean_range: number;
+}
+
+export interface Landings {
+  runs: number;
+  failed: number;
+  points: { body: string; east: number; north: number; speed: number; apogee: number }[];
+  bodies: LandingBody[];
+  apogee: LandingStats | null;
+  landing_velocity: LandingStats | null;
+  max_mach: LandingStats | null;
+  assumed_spreads: boolean;
+  seed: number;
+}

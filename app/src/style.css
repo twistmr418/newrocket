@@ -188,3 +188,12 @@ details.assume ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* Landing map summary, in the legend slot. */
+.land { max-width: 360px; display: grid; gap: 8px; }
+.land-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.land-row { display: grid; grid-template-columns: 10px 1fr; gap: 10px; align-items: start; line-height: 1.4; }
+.land-row i { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; }
+.land-row b { font-weight: 600; }
+.land-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.legend:has(.land) { width: 340px; color: var(--chalk); font-size: 13px; }

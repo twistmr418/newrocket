@@ -7,17 +7,17 @@ import "./style.css";
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Stage } from "./stage";
+import { Stage, BODY_COLOURS } from "./stage";
 import { Rocket, type ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css } from "./ramps";
-import type { CheckReply, Flight, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Mode = "model" | "xray" | "heat" | "stress" | "verdict" | "flight";
+type Mode = "model" | "xray" | "heat" | "stress" | "verdict" | "flight" | "landings";
 
 const state = {
   ws: null as Workspace | null,
@@ -454,6 +454,7 @@ canvas.addEventListener("pointerleave", () => (tip.hidden = true));
 function legend(mode: Mode) {
   const l = $("legend");
   const sc: SceneData | null = state.check?.scene ?? null;
+  if (mode === "landings") return;
   const show = sc && (["heat", "stress", "verdict"].includes(mode) || (mode === "flight" && sc));
   if (!show || !sc) {
     l.hidden = true;
@@ -481,6 +482,10 @@ function applyMode(mode: Mode) {
   state.mode = mode;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
   if (prev === "flight" && mode !== "flight") stopFlight();
+  if (prev === "landings" && mode !== "landings") {
+    stage.setLandings(null);
+    stage.toHero();
+  }
   if (mode !== "flight" && mode !== "heat") {
     state.playing = false;
     state.clock = 0;
@@ -502,6 +507,53 @@ function applyMode(mode: Mode) {
   updatePlayIcon();
   renderTelemetry(null);
   if (mode === "flight" && prev !== "flight") startFlight();
+  if (mode === "landings" && prev !== "landings") startLandings();
+}
+
+let landingsFor: string | null = null;
+let landingsData: Landings | null = null;
+
+/** Fly the design many times and map where it lands. */
+async function startLandings() {
+  if (!state.ws) return;
+  const sim = $<HTMLSelectElement>("sim").value;
+  const index = sim === "" ? fastestSim() : Number(sim);
+  if (index == null) {
+    toast("This design has no flight to disperse. Add a motor in OpenRocket first.", "error");
+    return;
+  }
+  // Same design and flight as last time: reuse the runs.
+  const key = `${state.ws.path}|${index}|${state.ws.can_undo}|${JSON.stringify(state.ws.stability)}`;
+  if (landingsFor !== key || !landingsData) {
+    toast("Flying 100 flights with wind, rail and build spreads…", "info", 60000);
+    const data = await call<Landings>("disperse", { sim: index, runs: 100 });
+    $("toast").hidden = true;
+    if (!data || state.mode !== "landings") return;
+    landingsData = data;
+    landingsFor = key;
+  }
+  stage.setLandings(landingsData);
+  landingLegend(landingsData);
+}
+
+function landingLegend(d: Landings) {
+  const l = $("legend");
+  l.hidden = false;
+  const m = (v: number) => `${Math.round(v)} m`;
+  const compass = (e: number, n: number) => {
+    const deg = ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
+    return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(deg / 45) % 8];
+  };
+  const rows = d.bodies
+    .map((b, i) => `<div class="land-row"><i style="background:${BODY_COLOURS[i % BODY_COLOURS.length]}"></i><div><b>${esc(b.body)}</b>
+      lands ${m(b.mean_range)} ${compass(b.mean_east, b.mean_north)} of the pad on average; 95 % of ${b.n} runs within ${m(b.r95)} of that.</div></div>`)
+    .join("");
+  const apo = d.apogee ? `<p class="land-note">Apogee ${m(d.apogee.p05)} to ${m(d.apogee.p95)} (5 to 95 %).</p>` : "";
+  const assumed = d.assumed_spreads
+    ? `<p class="land-note">Spreads are typical club-launch values we assumed (gusts, rail aim, mass, drag, impulse, parachutes), not from your file. Set your own in OpenRocket's Monte Carlo settings.</p>`
+    : `<p class="land-note">Spreads from the file's Monte Carlo settings.</p>`;
+  const failed = d.failed ? `<p class="land-note">${d.failed} runs failed and are left out.</p>` : "";
+  l.innerHTML = `<div class="land">Where it lands<span class="land-sub">${d.runs} flights, ellipses 1σ and 2σ, dashed circle 95 %</span>${rows}${apo}${assumed}${failed}</div>`;
 }
 
 async function startFlight() {
@@ -540,7 +592,7 @@ function stopFlight() {
     stage.setRocket(new Rocket(state.ws.geometry), false);
     stage.rocket?.select(state.selected);
   }
-  stage.frame(null);
+  stage.toHero();
 }
 
 function fastestSim(): number | null {

@@ -332,6 +332,34 @@ async fn flight(sim: usize, state: St<'_>) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Monte Carlo landings for one simulation: the file's own uncertainties
+/// when it has them, else the typical club-launch spreads (our assumption,
+/// said so in the reply).
+#[tauri::command]
+async fn disperse(sim: usize, runs: Option<usize>, state: St<'_>) -> Result<Value, String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || Ok(landings(&design, sim, runs)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn landings(design: &Design, sim: usize, runs: Option<usize>) -> Value {
+    use nr_core::montecarlo::{self, Settings};
+    use nr_core::sim::SimOptions;
+    let s = design.simulations.get(sim);
+    let base = s.map(SimOptions::from_simulation).unwrap_or_default();
+    let from_file = s.and_then(|s| s.dispersion.clone());
+    let assumed = from_file.is_none();
+    let mut settings = from_file.unwrap_or_else(Settings::typical);
+    if let Some(n) = runs {
+        settings.runs = n.max(1);
+    }
+    let mut v = nr_core::viewer::landings(&montecarlo::run(design, &base, &settings));
+    v["assumed_spreads"] = Value::Bool(assumed);
+    v["seed"] = settings.seed.into();
+    v
+}
+
 /// Run the check on the design as edited, off the UI thread: with FE
 /// models it takes a minute.
 #[tauri::command]
@@ -395,6 +423,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            disperse,
             edit_part,
             rename_part,
             set_part_material,
@@ -452,6 +481,21 @@ mod tests {
         assert!(w.stability.margin_calibers > 1.0);
         assert_eq!(w.geometry["parts"].as_array().unwrap().len(), 18);
         assert_eq!(w.geometry["motors"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn landing_map_has_every_landing_and_an_ellipse_per_body() {
+        let v = landings(&session().design, 2, Some(12));
+        assert_eq!(v["runs"], 12);
+        assert_eq!(v["assumed_spreads"], true);
+        let pts = v["points"].as_array().unwrap();
+        let bodies = v["bodies"].as_array().unwrap();
+        assert!(!bodies.is_empty());
+        let n: u64 = bodies.iter().map(|b| b["n"].as_u64().unwrap()).sum();
+        assert_eq!(n as usize, pts.len());
+        let b = &bodies[0];
+        assert!(b["r95"].as_f64().unwrap() >= b["r50"].as_f64().unwrap());
+        assert!(b["sigma_major"].as_f64().unwrap() >= b["sigma_minor"].as_f64().unwrap());
     }
 
     #[test]
@@ -537,6 +581,7 @@ mod fixtures {
             notes: out.sim_notes,
         };
         write("check.json", &reply);
+        write("landings.json", &landings(&s.design, 2, Some(60)));
     }
 
     mod erased {
