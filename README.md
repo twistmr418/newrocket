@@ -26,10 +26,13 @@ cargo build --release
 ./target/release/nr check my_rocket.ork --html my_rocket.html
 ```
 
-Run a simulation in OpenRocket and save first: `nr check` reads the stored
-flight (by default the one with the highest Mach number; `--sim N` picks
-another). Or export the flight from OpenRocket as CSV (Simulation → Export
-data, all variables) and pass it with `--flight flight.csv`. Useful options:
+`nr check` uses the flights stored in the file (by default the one with the
+highest Mach number; `--sim N` picks another). Flights OpenRocket left
+without data, or a design with no simulations at all, are flown by
+newrocket's own simulator, which matches OpenRocket's apogee within 2 % on
+all its example designs; `--simulate` flies every flight that way. Or
+export a flight from OpenRocket as CSV (Simulation → Export data, all
+variables) and pass it with `--flight flight.csv`. Useful options:
 
 | Option | Meaning |
 | --- | --- |

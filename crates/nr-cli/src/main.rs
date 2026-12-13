@@ -2,11 +2,12 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv] [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
-//!                             and report per-part verdicts
+//!                             (flown by our simulator when the file has none,
+//!                             or always with --simulate) and report verdicts
 //! ```
 
 use nr_core::design::{Design, Geometry};
@@ -24,7 +25,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     ExitCode::from(2)
 }
 
@@ -32,6 +33,7 @@ struct CheckArgs {
     file: String,
     sim: Option<usize>,
     flight: Option<PathBuf>,
+    simulate: bool,
     materials: PathBuf,
     adhesive: Option<String>,
     resin: Option<String>,
@@ -55,6 +57,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         file,
         sim: None,
         flight: None,
+        simulate: false,
         materials: default_materials,
         adhesive: None,
         resin: None,
@@ -73,6 +76,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--sim" => a.sim = Some(val()?.parse().map_err(|_| "--sim takes a number")?),
             "--materials" => a.materials = PathBuf::from(val()?),
             "--flight" => a.flight = Some(PathBuf::from(val()?)),
+            "--simulate" => a.simulate = true,
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
             "--transition-re" => {
@@ -124,6 +128,15 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
             ..Default::default()
         }];
     }
+    // Our own simulator flies what OpenRocket left without data, or every
+    // flight with --simulate.
+    let mut sim_notes = Vec::new();
+    if a.flight.is_none() {
+        sim_notes = nr_core::sim::fill_flights(&mut design, a.simulate);
+        for n in &sim_notes {
+            eprintln!("note: {n}");
+        }
+    }
     let lib = Library::load_dir(&a.materials.join("library")).map_err(|e| e.to_string())?;
     let mut aliases =
         Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
@@ -163,7 +176,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
                 };
                 m(x).total_cmp(&m(y))
             })
-            .ok_or("the design has no stored flights; simulate it in OpenRocket and save")?,
+            .ok_or("the design has no flight: no stored data, and no motor to simulate with")?,
     };
     let mut hopts = HeatingOptions {
         transition_reynolds: a.transition_re,
@@ -173,7 +186,7 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         hopts.nose_tip_radius = r;
     }
     let heating = heating::analyse(&design, sim, &lib, &aliases, &hopts)?;
-    let assumptions = vec![
+    let mut assumptions = vec![
         match hopts.transition_reynolds {
             None => "boundary layers fully turbulent (conservative)".to_string(),
             Some(re) => format!("boundary-layer transition at Re = {re:.0}"),
@@ -189,6 +202,12 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         "fins heated equally on both faces; leading edges are semicircles of the fin thickness"
             .to_string(),
     ];
+    assumptions.extend(
+        sim_notes
+            .iter()
+            .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
+            .cloned(),
+    );
     let ropts = ReportOptions {
         adhesive: a.adhesive.clone(),
         resin: a.resin.clone(),
@@ -207,7 +226,6 @@ fn check(a: CheckArgs) -> Result<report::Status, String> {
         }),
         ..Default::default()
     };
-    let mut assumptions = assumptions;
     let mut warnings = Vec::new();
     let (load_result, strength_result) = match loads::analyse(&design, sim, &lopts) {
         Ok(l) => {

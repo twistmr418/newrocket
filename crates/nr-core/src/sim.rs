@@ -8,9 +8,12 @@
 
 use crate::aero::{fin_geometry, normal_force};
 use crate::atmosphere;
-use crate::design::{Component, Design, EventSpec, Geometry, Simulation};
+use crate::design::{
+    Component, Design, EventSpec, FlightBranch, FlightEvent, Geometry, Simulation,
+};
 use crate::drag::{axial_cd, drag, kinematic_viscosity};
 use crate::motor::Motor;
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 type V3 = [f64; 3];
@@ -179,10 +182,20 @@ pub struct Trajectory {
     pub mass: Vec<f64>,
     pub cg: Vec<f64>,
     pub cp: Vec<f64>,
+    pub cna: Vec<f64>,
+    pub cn: Vec<f64>,
+    /// Pitch inertia about the CG, kg·m²; loaded motor mass, kg.
+    pub i_long: Vec<f64>,
+    pub motor_mass: Vec<f64>,
+    /// Lateral (pitch and yaw) rotation rate, rad/s.
+    pub pitch_rate: Vec<f64>,
+    /// Ground speed and horizontal distance from the pad, m/s and m.
+    pub velocity_total: Vec<f64>,
+    pub position_xy: Vec<f64>,
     /// Events: time and kind (`launch`, `ignition`, `liftoff`, `launchrod`,
     /// `burnout`, `ejectioncharge`, `stageseparation`, `apogee`,
     /// `recoverydevicedeployment`, `tumble`, `groundhit`).
-    pub events: Vec<(f64, String)>,
+    pub events: Vec<(f64, String, Option<String>)>,
     pub warnings: Vec<String>,
 }
 
@@ -199,6 +212,162 @@ impl Trajectory {
     pub fn event_time(&self, kind: &str) -> Option<f64> {
         self.events.iter().find(|e| e.1 == kind).map(|e| e.0)
     }
+
+    fn pop(&mut self) {
+        for v in [
+            &mut self.time,
+            &mut self.altitude,
+            &mut self.velocity_z,
+            &mut self.airspeed,
+            &mut self.mach,
+            &mut self.aoa,
+            &mut self.thrust,
+            &mut self.drag_force,
+            &mut self.cd_axial,
+            &mut self.mass,
+            &mut self.cg,
+            &mut self.cp,
+            &mut self.cna,
+            &mut self.cn,
+            &mut self.i_long,
+            &mut self.motor_mass,
+            &mut self.pitch_rate,
+            &mut self.velocity_total,
+            &mut self.position_xy,
+        ] {
+            v.pop();
+        }
+    }
+
+    /// The flight as a stored-flight branch with OpenRocket's column names,
+    /// so every analysis that reads OpenRocket flights can read ours.
+    /// `launch_altitude` (m) sets the air properties; `length` (m) is the
+    /// Reynolds-number length.
+    pub fn to_branch(&self, name: &str, launch_altitude: f64, length: f64) -> FlightBranch {
+        let n = self.time.len();
+        let mut cols: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        let mut put = |k: &str, v: Vec<f64>| {
+            cols.insert(k.to_string(), v);
+        };
+        let air: Vec<_> = self
+            .altitude
+            .iter()
+            .map(|h| atmosphere::standard((launch_altitude + h).max(-1000.0), 0.0))
+            .collect();
+        let pick = |f: &dyn Fn(&atmosphere::AirState) -> f64| -> Vec<f64> {
+            air.iter().map(|a| a.as_ref().map_or(f64::NAN, f)).collect()
+        };
+        put("air_temperature", pick(&|a| a.temperature));
+        put("air_pressure", pick(&|a| a.pressure));
+        put("speed_of_sound", pick(&|a| a.speed_of_sound));
+        put(
+            "reynolds_number",
+            (0..n)
+                .map(|i| match &air[i] {
+                    Some(a) => {
+                        self.airspeed[i] * length / kinematic_viscosity(a.temperature, a.pressure)
+                    }
+                    None => f64::NAN,
+                })
+                .collect(),
+        );
+        // Accelerations by central differences of the recorded velocities.
+        let diff = |v: &[f64]| -> Vec<f64> {
+            (0..n)
+                .map(|i| {
+                    let (a, b) = (i.saturating_sub(1), (i + 1).min(n - 1));
+                    let dt = self.time[b] - self.time[a];
+                    if dt > 0.0 {
+                        (v[b] - v[a]) / dt
+                    } else {
+                        0.0
+                    }
+                })
+                .collect()
+        };
+        let az = diff(&self.velocity_z);
+        let at = diff(&self.velocity_total);
+        put("acceleration_z", az);
+        put("acceleration_total", at.iter().map(|a| a.abs()).collect());
+        put("time", self.time.clone());
+        put("altitude", self.altitude.clone());
+        put("velocity_z", self.velocity_z.clone());
+        put("velocity_total", self.velocity_total.clone());
+        put("position_xy", self.position_xy.clone());
+        put("mach_number", self.mach.clone());
+        put("aoa", self.aoa.clone());
+        put("thrust_force", self.thrust.clone());
+        put("drag_force", self.drag_force.clone());
+        put("axial_drag_coefficient", self.cd_axial.clone());
+        put("mass", self.mass.clone());
+        put("motor_mass", self.motor_mass.clone());
+        put("cg_location", self.cg.clone());
+        put("cp_location", self.cp.clone());
+        put("cna", self.cna.clone());
+        put("normal_force_coeff", self.cn.clone());
+        put("longitudinal_inertia", self.i_long.clone());
+        put("pitch_rate", self.pitch_rate.clone());
+        FlightBranch {
+            name: name.to_string(),
+            events: self
+                .events
+                .iter()
+                .map(|(t, k, src)| FlightEvent {
+                    time: *t,
+                    kind: k.clone(),
+                    source: src.clone(),
+                })
+                .collect(),
+            columns: cols,
+        }
+    }
+}
+
+/// Fly the design's simulations with our own simulator and store the
+/// result as their flight data: every simulation when `all`, otherwise
+/// only those OpenRocket left without data. A design with no simulations
+/// gets one for its default motor configuration. Returns notes for the
+/// report (which flights were simulated, and any warnings).
+pub fn fill_flights(design: &mut Design, all: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    if design.simulations.is_empty() {
+        design.simulations.push(Simulation {
+            name: "newrocket simulation".into(),
+            motor_config: design.default_config.clone(),
+            ..Default::default()
+        });
+    }
+    let length = design.length();
+    for i in 0..design.simulations.len() {
+        let sim = &design.simulations[i];
+        let empty = sim.branches.first().is_none_or(|b| b.is_empty());
+        if !all && !empty {
+            continue;
+        }
+        let opts = SimOptions::from_simulation(sim);
+        match simulate_all(design, &opts) {
+            Ok(bodies) => {
+                let t = &bodies[0].1;
+                let s = &mut design.simulations[i];
+                notes.push(format!(
+                    "'{}' flown by newrocket's simulator: apogee {:.0} m, peak Mach {:.2}",
+                    s.name,
+                    t.apogee(),
+                    t.max_mach()
+                ));
+                notes.extend(t.warnings.iter().map(|w| format!("'{}': {w}", s.name)));
+                s.summary.insert("maxaltitude".into(), t.apogee());
+                s.summary.insert("maxmach".into(), t.max_mach());
+                s.summary.insert("maxvelocity".into(), t.max_airspeed());
+                s.branches = bodies
+                    .iter()
+                    .map(|(name, t)| t.to_branch(name, opts.launch_altitude, length))
+                    .collect();
+            }
+            Err(e) => notes.push(format!("'{}' could not be simulated: {e}", sim.name)),
+        }
+    }
+    notes
 }
 
 /// Mass, CG (from the nose tip) and moments of inertia about the CG.
@@ -422,13 +591,26 @@ struct Sample {
     mass: f64,
     cg: f64,
     cp: f64,
+    cna: f64,
+    cn: f64,
+    i_long: f64,
+    motor_mass: f64,
+    pitch_rate: f64,
 }
 
 /// Fly a design. Returns the sustainer's trajectory.
 pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String> {
+    Ok(simulate_all(design, opts)?.swap_remove(0).1)
+}
+
+/// Fly a design and every stage that separates from it. Returns each
+/// body's name (its stage's) and trajectory, the sustainer first; a
+/// separated stage's trajectory starts at its separation.
+pub fn simulate_all(
+    design: &Design,
+    opts: &SimOptions,
+) -> Result<Vec<(String, Trajectory)>, String> {
     let config = opts.config.as_deref().or(design.default_config.as_deref());
-    let n_stages = design.stages.len();
-    let mut active: Vec<usize> = (0..n_stages).collect();
 
     // Motors of this configuration.
     let mut motors: Vec<MotorState> = Vec::new();
@@ -458,52 +640,123 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
     if motors.is_empty() {
         return Err("no motors in this flight configuration".into());
     }
+    let rod = rod_direction(opts);
+    let mut phases: Vec<(Option<usize>, Phase)> = vec![(
+        None,
+        Phase {
+            st: State {
+                t: 0.0,
+                pos: [0.0; 3],
+                vel: [0.0; 3],
+                q: Quat::z_to(rod),
+                omega: [0.0; 3],
+            },
+            active: (0..design.stages.len()).collect(),
+            motors,
+            queue: vec![(0.0, "launch".into(), None)],
+            liftoff: false,
+            rod_clear: false,
+            apogee: false,
+            tumbling: false,
+            deployed: Vec::new(),
+            max_alt: 0.0,
+            prev_dt: opts.time_step / 5.0,
+            last: Sample::default(),
+        },
+    )];
+    let mut out = Vec::new();
+    while let Some((stage, ph)) = phases.pop() {
+        let (mut traj, spawned) = fly(design, opts, ph)?;
+        let name = match stage {
+            None => {
+                for e in &opts.extensions {
+                    let short = e.rsplit('.').next().unwrap_or(e);
+                    traj.warnings.push(format!(
+                        "the OpenRocket simulation extension '{short}' is not modelled"
+                    ));
+                }
+                design
+                    .stages
+                    .first()
+                    .map_or("Sustainer".to_string(), |s| s.name.clone())
+            }
+            Some(s) => design.stages[s].name.clone(),
+        };
+        out.push((name, traj));
+        phases.extend(spawned.into_iter().map(|(s, p)| (Some(s), p)));
+    }
+    Ok(out)
+}
 
-    let r_ref = design.max_radius();
-    let a_ref = PI * r_ref * r_ref;
-    let l_ref = 2.0 * r_ref;
+/// The state a body carries from one flight phase to the next: the whole
+/// stack at launch, or a stage from the moment it separates.
+#[derive(Debug, Clone)]
+struct Phase<'a> {
+    st: State,
+    active: Vec<usize>,
+    motors: Vec<MotorState<'a>>,
+    queue: Vec<(f64, String, Option<usize>)>,
+    liftoff: bool,
+    rod_clear: bool,
+    apogee: bool,
+    tumbling: bool,
+    deployed: Vec<usize>,
+    max_alt: f64,
+    prev_dt: f64,
+    last: Sample,
+}
 
-    // Launch rail direction.
+fn rod_direction(opts: &SimOptions) -> V3 {
     let az = if opts.launch_into_wind {
         opts.wind_direction
     } else {
         opts.rod_direction
     };
-    let rod = [
+    [
         opts.rod_angle.sin() * az.sin(),
         opts.rod_angle.sin() * az.cos(),
         opts.rod_angle.cos(),
-    ];
+    ]
+}
+
+/// Fly one body until it lands. Returns its trajectory and the stages that
+/// separated from it on the way, each ready to fly on its own.
+fn fly<'a>(
+    design: &'a Design,
+    opts: &SimOptions,
+    ph: Phase<'a>,
+) -> Result<(Trajectory, Vec<(usize, Phase<'a>)>), String> {
+    let config = opts.config.as_deref().or(design.default_config.as_deref());
+    let Phase {
+        mut st,
+        mut active,
+        mut motors,
+        mut queue,
+        mut liftoff,
+        mut rod_clear,
+        mut apogee,
+        mut tumbling,
+        mut deployed,
+        mut max_alt,
+        mut prev_dt,
+        mut last,
+    } = ph;
+    let mut spawned: Vec<(usize, Phase<'a>)> = Vec::new();
+    let r_ref = design.max_radius();
+    let a_ref = PI * r_ref * r_ref;
+    let l_ref = 2.0 * r_ref;
+
+    let rod = rod_direction(opts);
     // Air moves away from where the wind blows from.
     let wind = [
         -opts.wind_speed * opts.wind_direction.sin(),
         -opts.wind_speed * opts.wind_direction.cos(),
         0.0,
     ];
-
-    let mut st = State {
-        t: 0.0,
-        pos: [0.0; 3],
-        vel: [0.0; 3],
-        q: Quat::z_to(rod),
-        omega: [0.0; 3],
-    };
     let mut traj = Trajectory::default();
-    for e in &opts.extensions {
-        let short = e.rsplit('.').next().unwrap_or(e);
-        traj.warnings.push(format!(
-            "the OpenRocket simulation extension '{short}' is not modelled"
-        ));
-    }
-    let mut queue: Vec<(f64, String, Option<usize>)> = vec![(0.0, "launch".into(), None)];
-    let (mut liftoff, mut rod_clear, mut apogee, mut landed, mut tumbling) =
-        (false, false, false, false, false);
-    let mut deployed: Vec<usize> = Vec::new();
-    let mut max_alt = 0.0f64;
-    let mut prev_dt = opts.time_step / 5.0;
-    let mut prev_t = 0.0;
+    let mut landed = false;
+    let mut prev_t = st.t;
     let mut descent_cd: Option<f64> = None;
-    let mut last = Sample::default();
 
     // Damping multiplier pieces that do not change.
     let body_planform: f64 = design
@@ -553,12 +806,29 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
     loop {
         // Handle due events, in time order.
         queue.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut to_spawn: Vec<(usize, Vec<usize>)> = Vec::new();
         while let Some(pos) = queue.iter().position(|e| e.0 <= st.t + 1e-9) {
             let (et, kind, src) = queue.remove(pos);
+            // Events of stages that have left this body belong to them.
+            let owner = src.map(|i| match kind.as_str() {
+                "stageseparation" | "stageseparation-start" => None,
+                "ignition" | "burnout" => Some(motors[i].stage),
+                _ => Some(design.components[i].stage),
+            });
+            if let Some(Some(o)) = owner {
+                if !active.contains(&o) {
+                    continue;
+                }
+            }
+            let source = src.map(|i| match kind.as_str() {
+                "stageseparation" | "stageseparation-start" => design.stages[i].id.clone(),
+                "ignition" | "burnout" => design.components[motors[i].mount].id.clone(),
+                _ => design.components[i].id.clone(),
+            });
             // `src` is a stage for separations, a motor for ignition and
             // burnout, and a component otherwise.
             let src_stage = src.map(|i| match kind.as_str() {
-                "stageseparation" => i,
+                "stageseparation" | "stageseparation-start" => i,
                 "ignition" | "burnout" => motors[i].stage,
                 _ => design.components[i].stage,
             });
@@ -643,7 +913,7 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                     let burn = motors[mi].motor.burn_time();
                     // Report the mount as the source of the burnout.
                     queue.push((et + burn, "burnout".into(), Some(mi)));
-                    traj.events.push((et, kind));
+                    traj.events.push((et, kind, source.clone()));
                 }
                 "burnout" => {
                     let mi = src.unwrap();
@@ -659,7 +929,7 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                     if let Some(d) = motors[mi].delay {
                         queue.push((et + d, "ejectioncharge".into(), Some(motors[mi].mount)));
                     }
-                    traj.events.push((et, kind));
+                    traj.events.push((et, kind, source.clone()));
                 }
                 "stageseparation" => {
                     let s = src.unwrap();
@@ -667,7 +937,8 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                     if active.contains(&s) && above.is_some_and(|a| active.contains(&a)) {
                         let dropped = design.stages_dropped_with(s);
                         active.retain(|a| !dropped.contains(a));
-                        traj.events.push((et, kind));
+                        to_spawn.push((s, dropped));
+                        traj.events.push((et, kind, source.clone()));
                     }
                 }
                 "recoverydevicedeployment" => {
@@ -676,14 +947,46 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                         deployed.push(i);
                         liftoff = true;
                         descent_cd = None;
-                        traj.events.push((et, kind));
+                        traj.events.push((et, kind, source.clone()));
                     }
                 }
+                // A separated stage's own record of leaving the stack.
+                "stageseparation-start" => {
+                    traj.events
+                        .push((et, "stageseparation".into(), source.clone()));
+                }
                 "launch" | "ejectioncharge" | "apogee" | "liftoff" | "launchrod" => {
-                    traj.events.push((et, kind));
+                    traj.events.push((et, kind, source.clone()));
                 }
                 _ => {}
             }
+        }
+        // The sample just recorded at this instant describes the stack before
+        // the separation; drop it so the body's record starts afresh.
+        if !to_spawn.is_empty() && traj.time.last() == Some(&st.t) {
+            traj.pop();
+        }
+        // Separated stages fly on from here with everything still pending.
+        for (s, dropped) in to_spawn {
+            let mut events = queue.clone();
+            events.push((st.t, "stageseparation-start".into(), Some(s)));
+            spawned.push((
+                s,
+                Phase {
+                    st,
+                    active: dropped,
+                    motors: motors.clone(),
+                    queue: events,
+                    liftoff,
+                    rod_clear,
+                    apogee,
+                    tumbling,
+                    deployed: deployed.clone(),
+                    max_alt,
+                    prev_dt,
+                    last,
+                },
+            ));
         }
         if landed || st.t > opts.max_time {
             break;
@@ -763,6 +1066,11 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                 mass: mp.mass,
                 cg: mp.cg,
                 cp: last.cp,
+                cna: last.cna,
+                cn: 0.0,
+                i_long: mp.i_long,
+                motor_mass: last.motor_mass,
+                pitch_rate: 0.0,
             };
         } else {
             // Rigid-body RK4 step.
@@ -808,6 +1116,11 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
                 }
             }
             dt = dt.min(1.5 * prev_dt).max(opts.time_step / 20.0);
+            // Land exactly on the next event, so nothing is recorded past it
+            // with the state from before it.
+            if next_event > st.t + 1e-6 {
+                dt = dt.min(next_event - st.t);
+            }
             let thrust = step_thrust(dt);
             // As OpenRocket: redo k1 only when the estimate was off by >10 %.
             if (thrust - estimate).abs() > 0.1 * estimate + 0.001 {
@@ -850,6 +1163,13 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
         traj.mass.push(last.mass);
         traj.cg.push(last.cg);
         traj.cp.push(last.cp);
+        traj.cna.push(last.cna);
+        traj.cn.push(last.cn);
+        traj.i_long.push(last.i_long);
+        traj.motor_mass.push(last.motor_mass);
+        traj.pitch_rate.push(last.pitch_rate);
+        traj.velocity_total.push(norm(st.vel));
+        traj.position_xy.push(st.pos[0].hypot(st.pos[1]));
 
         // Flight checks that raise events.
         if !landed {
@@ -869,7 +1189,7 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
             }
         } else if st.pos[2] < 1e-9 && !landed {
             landed = true;
-            traj.events.push((st.t, "groundhit".into()));
+            traj.events.push((st.t, "groundhit".into(), None));
         }
         if liftoff && !rod_clear && norm(st.pos) > opts.rod_length {
             rod_clear = true;
@@ -888,12 +1208,12 @@ pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String
         {
             tumbling = true;
             descent_cd = None;
-            traj.events.push((st.t, "tumble".into()));
+            traj.events.push((st.t, "tumble".into(), None));
         }
         prev_t = st.t;
     }
     traj.events.sort_by(|a, b| a.0.total_cmp(&b.0));
-    Ok(traj)
+    Ok((traj, spawned))
 }
 
 impl State {
@@ -1095,6 +1415,11 @@ fn derivative(
             mass: mp.mass,
             cg: mp.cg,
             cp,
+            cna: lift.cna,
+            cn,
+            i_long: mp.i_long,
+            motor_mass: motor_mp.mass,
+            pitch_rate: lateral_rate,
         },
     })
 }
