@@ -183,7 +183,13 @@ impl OrkFile {
 
     /// Replace (or add) the child element `name` of the part's element with
     /// `inner` (already escaped) and `attrs` (already escaped, may be empty).
-    fn put(&mut self, part_id: &str, name: &str, attrs: &str, inner: &str) -> Result<(), String> {
+    pub(crate) fn put(
+        &mut self,
+        part_id: &str,
+        name: &str,
+        attrs: &str,
+        inner: &str,
+    ) -> Result<(), String> {
         let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
         let range = self.part(&doc, part_id)?;
         let node = doc

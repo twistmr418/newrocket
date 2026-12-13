@@ -57,5 +57,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci && npm run build
         working-directory: app
+      - run: node scripts/step-check.mjs
+        working-directory: app
       - run: cargo clippy -p nr-app --all-targets -- -D warnings
       - run: cargo test -p nr-app

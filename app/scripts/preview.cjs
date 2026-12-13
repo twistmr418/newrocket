@@ -18,6 +18,8 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
   page.on('console', (m) => console.log('console', m.type(), m.text()));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.exposeFunction('__fx', (n) => fx(n));
+  // Binary files for commands that return bytes (STEP files), as base64.
+  await page.exposeFunction('__bin', (p) => fs.readFileSync(p).toString('base64'));
   await page.addInitScript((start) => {
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 0,
@@ -26,7 +28,7 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
         switch (cmd) {
           case 'library': return j('library.json');
           case 'startup_file': return start || null;
-          case 'new_design': case 'add_part': case 'remove_part': case 'place_part': case 'set_motor': return j('new.json');
+          case 'new_design': case 'add_part': case 'remove_part': case 'place_part': case 'set_motor': return j(window.__newFx || 'new.json');
           case 'search_motors': await new Promise(r => setTimeout(r, 300)); return [
             { manufacturer: 'AeroTech', designation: 'I211W-M', common_name: 'I211', diameter: 0.038, length: 0.298, total_impulse: 438, average_thrust: 211, burn_time: 2.1, delays: [6, 8, 10, 14], source: 'ThrustCurve.org' },
             { manufacturer: 'Cesaroni', designation: '395I216-14A', common_name: 'I216', diameter: 0.038, length: 0.249, total_impulse: 395, average_thrust: 216, burn_time: 1.8, delays: [14], source: 'ThrustCurve.org' },
@@ -36,7 +38,9 @@ const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
           case 'flight': return j('flight.json');
           case 'disperse': return j('landings.json');
           case 'load_log': return j('log.json');
-          case 'plugin:dialog|open': return '/x/flight-log.csv';
+          case 'plugin:dialog|open': return JSON.stringify(args).includes('step') ? (window.__stepFile || '/x/part.step') : '/x/flight-log.csv';
+          case 'read_step': { const b = atob(await window.__bin(args.path)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+          case 'add_step_part': return j('new.json');
           case 'run_check': await new Promise(r => setTimeout(r, 800)); return j('check.json');
           case 'materials_dir': return '/x/materials';
           case 'material_detail': return j('material.json');

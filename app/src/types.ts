@@ -58,6 +58,8 @@ export interface PartInfo {
   mass: number;
   position: [string, number] | null;
   motor: string | null;
+  /** A part imported from CAD: [STEP file, CAD axis along the rocket]. */
+  step: [string, string] | null;
 }
 
 export interface SimulationInfo {

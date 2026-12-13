@@ -23,3 +23,14 @@ unit = "W/(m*K)"
 source = "tychanicz-2025"
 note = "100 % infill FFF discs (Zortrax ABS), ASTM E1530 guarded heat flow, table 5. The series starts at a 20 °C set point (mean sample temperature 22 °C), which is given here as 20 °C."
 curve = [[293.15, 0.172], [303.15, 0.171], [313.15, 0.180], [323.15, 0.184], [332.78, 0.177]]
+
+[sources.polylite-abs]
+title = "Polymaker, PolyLite ABS Technical Data Sheet V5.5"
+url = "https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite-ABS_TDS_EN_V5.5.pdf"
+accessed = "2026-12-13"
+
+[properties.density]
+unit = "kg/m^3"
+value = 1040.0
+source = "polylite-abs"
+note = "Filament, ISO 1183 at 23 °C: 1.04 g/cm³. A printed part is lighter by its infill and voids."
