@@ -1,0 +1,14 @@
+id = "aeropoxy-pr2032"
+name = "Aeropoxy PR2032 laminating epoxy (PH3630/3660/3663/3665 hardeners)"
+category = "resin"
+description = "Laminating epoxy widely used for composite fins and tubes. Only the glass transition is entered: the data sheet's mechanical table is for laminates, not the neat resin. Use it with --resin to set how hot composite parts lose strength. The data sheet notes that curing above 93 °C (200 °F) raises the service temperature; the Tg here is for its standard cure."
+
+[sources.aeropoxy-tds]
+title = "PTM&W Aeropoxy PR2032 laminating resin technical data sheet (Aircraft Spruce copy)"
+url = "https://Aircraftspruce.Com/catalog/pdf/AEROPOXYPR2032TDS.pdf"
+accessed = "2026-12-13"
+
+[limits.glass_transition]
+value = 363.15
+source = "aeropoxy-tds"
+note = "Tg by TMA: 194 to 196 °F across the four hardeners; the lowest, 194 °F (90 °C), is used."

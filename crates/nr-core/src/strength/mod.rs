@@ -127,6 +127,23 @@ fn composite_tg(m: &Material, opts: &StrengthOptions) -> Option<(f64, String)> {
 /// recorded range with a known resin Tg: its room-temperature value is
 /// scaled by Chamis's published hygrothermal fit, which is conservative for
 /// fibre-dominated properties and reaches zero at Tg.
+/// Strengths a part in bending is checked against, best first. Paper and
+/// cardboard fail first on the compressed face, so their compressive
+/// strength (the weakest direction in the library) is a lower bound when
+/// nothing better is known.
+fn bending_properties(m: &Material) -> &'static [&'static str] {
+    if m.category == "paper" {
+        &[
+            "flexural_strength",
+            "tensile_strength",
+            "yield_strength",
+            "compressive_strength",
+        ]
+    } else {
+        &["flexural_strength", "tensile_strength", "yield_strength"]
+    }
+}
+
 fn property(
     m: &Material,
     names: &[&str],
@@ -478,7 +495,7 @@ pub fn analyse(
                 match mat.map(|m| {
                     property(
                         m,
-                        &["flexural_strength", "tensile_strength", "yield_strength"],
+                        bending_properties(m),
                         temp,
                         composite_tg(m, opts).as_ref(),
                     )
@@ -612,13 +629,7 @@ pub fn analyse(
                         .filter(|d| d.kind == "bulk")
                         .map(|d| d.density)
                 });
-                let allow = property(
-                    m,
-                    &["flexural_strength", "tensile_strength", "yield_strength"],
-                    temp,
-                    tg.as_ref(),
-                )
-                .ok();
+                let allow = property(m, bending_properties(m), temp, tg.as_ref()).ok();
                 fe_allowable = allow.as_ref().map(|a| a.0);
                 let root = shape.root_chord();
                 let tip = shape.equivalent_tip_chord();

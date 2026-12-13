@@ -1,7 +1,7 @@
 id = "generic-paper"
 name = "Paper and cardboard tubing (generic)"
 category = "paper"
-description = "Generic class entry for paper and cardboard tubing. Strength values are the cross-direction (weakest) compression of tube-grade paperboard, so verdicts lean conservative."
+description = "Generic class entry for paper and cardboard tubing, and cardboard fins. Strength values are the cross-direction (weakest) compression of tube-grade paperboard, so verdicts lean conservative; parts in bending (fins, bulkheads) use that compressive strength as a lower bound, since paperboard fails first on its compressed face."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"

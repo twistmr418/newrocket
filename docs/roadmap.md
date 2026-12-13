@@ -32,7 +32,7 @@ Durations assume about two developers working half-time.
 - [x] Per-part safety report (text and JSON) and a self-contained 3D heat and margin viewer (`nr check --html`)
 - [x] Strength and stiffness data for paper tubes, plywood, balsa and fibreglass tubes (conservative lower bounds, sourced)
 - [x] Strength data for PLA, PETG, polystyrene and paper phenolic
-- [ ] Strength data for cardboard fins and polycarbonate
+- [x] Strength data for cardboard fins (paperboard compression as the bending lower bound) and polycarbonate (Lexan 9034)
 - [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
 - [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
 - [x] Shock-layer edge conditions for surface heating above Mach 1: tangent-cone (exact Taylor–Maccoll, checked against NASA's NPARC 10° cone case) on noses and flares, Prandtl–Meyer on boat tails, nose-shock total-pressure loss on the body and fins

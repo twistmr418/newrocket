@@ -46,3 +46,14 @@ unit = "Pa"
 value = 1.8987e+09
 source = "polylite-petg"
 note = "Printed, Z direction, ISO 527: 1899 MPa (X-Y 2117 MPa)."
+
+[sources.tychanicz-2025]
+title = "Tychanicz-Kwiecień, Grosicki and Markowicz (2025), Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials, Materials 18(17):3950, doi:10.3390/ma18173950"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC12428860/"
+accessed = "2026-12-13"
+
+[properties.conductivity]
+unit = "W/(m*K)"
+source = "tychanicz-2025"
+note = "100 % infill FFF discs (Zortrax PET-G), ASTM E1530 guarded heat flow, table 5. The series starts at a 20 °C set point (mean sample temperature 22 °C), which is given here as 20 °C."
+curve = [[293.15, 0.198], [303.15, 0.198], [313.15, 0.208], [323.15, 0.211], [332.93, 0.207]]

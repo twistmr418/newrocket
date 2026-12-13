@@ -82,3 +82,9 @@ note = "Crosswise value (lengthwise 0.136)."
 value = 393.15
 source = "wikipedia-fr4"
 note = "\"Can vary, but is over 120 °C\": 120 °C used as a lower bound. Check the supplier's sheet for your grade."
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 1.4e-05
+source = "wikipedia-fr4"
+note = "In-plane, lengthwise (crosswise 1.2e-5, through the thickness 7.0e-5). The larger in-plane value is used, which gives the larger thermal stress. Room temperature only: no source gives it up to Tg."

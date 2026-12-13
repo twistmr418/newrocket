@@ -1,0 +1,82 @@
+id = "al-7075-t6"
+name = "Aluminium 7075-T6"
+category = "metal"
+description = "High-strength aluminium for fin cans, thrust plates, couplers and fins on high-power and supersonic rockets. Strength and modulus to 204 °C (400 °F) from the NASA Materials Data Handbook (short exposure, the flat left end of each curve); other properties are room-temperature values."
+
+[sources.wikipedia-7075]
+title = "7075 aluminium alloy (Wikipedia), properties box and T6 temper paragraph (citing the ASM material data sheet)"
+url = "https://en.wikipedia.org/wiki/7075_aluminium_alloy"
+accessed = "2026-12-13"
+
+[sources.nasa-mdh-7075]
+title = "Materials Data Handbook: Aluminum Alloy 7075, 2nd ed., Western Applied Research & Development for NASA Marshall, April 1972, NTRS 19720022809, sections 7.21–7.241 and 9.2, figures 7.223, 7.4132 and 7.4133 (after MIL-HDBK-5)"
+url = "https://ntrs.nasa.gov/citations/19720022809"
+accessed = "2026-12-13"
+
+[properties.density]
+unit = "kg/m^3"
+value = 2800.0
+source = "nasa-mdh-7075"
+note = "2.80 g/cm³ at 20 °C, section 9.11."
+
+[properties.youngs_modulus]
+unit = "Pa"
+curve = [[233.15, 7.1016e+10], [299.82, 7.1016e+10], [338.71, 6.9241e+10], [394.26, 6.5477e+10], [422.04, 6.2920e+10], [449.82, 5.9795e+10], [477.59, 5.6458e+10]]
+source = "nasa-mdh-7075"
+note = "Design value 10.3e3 ksi (71.0 GPa, section 7.221) scaled by figure 7.223 (percent of room-temperature E), digitised from the scanned figure; read to about ±1 %. The figure shows at least the room value from −40 °C to room temperature, so the room value is used there."
+
+[properties.shear_modulus]
+unit = "Pa"
+value = 2.6890e+10
+source = "nasa-mdh-7075"
+note = "Design value 3.9e3 ksi, section 7.241. Room temperature only."
+
+[properties.poisson_ratio]
+unit = "1"
+value = 0.33
+source = "nasa-mdh-7075"
+note = "Section 7.21."
+
+[properties.tensile_strength]
+unit = "Pa"
+curve = [[233.15, 5.1000e+08], [299.82, 5.1000e+08], [366.48, 4.4880e+08], [394.26, 4.1310e+08], [422.04, 3.7740e+08], [449.82, 3.3150e+08], [477.59, 2.8560e+08]]
+basis = "minimum"
+source = "nasa-mdh-7075"
+note = "510 MPa at room temperature, the low end of the T6 range on Wikipedia (510–540 MPa, from the ASM data sheet), scaled by figure 7.4132 (percent of room-temperature Ftu, short exposure), digitised from the scanned figure; read to about ±2 %. The figure shows at least the room value from −40 °C to room temperature, so the room value is used there."
+
+[properties.yield_strength]
+unit = "Pa"
+curve = [[233.15, 4.3000e+08], [299.82, 4.3000e+08], [366.48, 3.9560e+08], [394.26, 3.6550e+08], [422.04, 3.3110e+08], [449.82, 2.9670e+08], [477.59, 2.6660e+08]]
+basis = "minimum"
+source = "nasa-mdh-7075"
+note = "430 MPa at room temperature (Wikipedia: T6 yield 'at least 430–480 MPa', from the ASM data sheet) scaled by figure 7.4133 (percent of room-temperature Fty, short exposure), digitised from the scanned figure; read to about ±2 %."
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 129.7
+source = "nasa-mdh-7075"
+note = "T6: 0.31 cal/(cm·s·°C) at 25 °C, section 9.21."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 714.8
+source = "wikipedia-7075"
+note = "Wikipedia's value. The NASA handbook gives 0.23 cal/(g·°C) (963 J/(kg·K)) but only at 100 °C. The lower value is kept because it makes heating predictions conservative (the part warms faster)."
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 2.36e-05
+valid_range = [293.15, 373.15]
+source = "nasa-mdh-7075"
+note = "Average 23.6e-6 /°C from 20 to 100 °C, section 9.22."
+
+[properties.emissivity]
+unit = "1"
+value = 0.035
+source = "nasa-mdh-7075"
+note = "Bare metal in air, 0.035 to 0.07 at 25 °C (section 9.61); the low end. Painted or anodised parts are much higher."
+
+[limits.melting]
+value = 750.15
+source = "wikipedia-7075"
+note = "477 °C, start of the melting range."
