@@ -69,3 +69,46 @@ fn couplers_are_checked_in_bending_where_their_tube_ends() {
         assert_eq!(k.status, nr_core::report::Status::Pass, "{}", k.detail);
     }
 }
+
+#[test]
+fn centering_rings_share_the_thrust_and_bonds_use_the_glue() {
+    let lib = Library::load_dir(&root().join("materials/library")).unwrap();
+    let aliases = Aliases::load(&root().join("materials/aliases.toml")).unwrap();
+    let mut d =
+        read_file(&root().join("validation/openrocket/or2309/Deployable_payload.ork")).unwrap();
+    let o = CheckOptions {
+        adhesive: Some("3m-dp420-black".into()),
+        ..Default::default()
+    };
+    let out = run(&mut d, &lib, &aliases, &o).unwrap();
+    let checks: Vec<_> = out
+        .report
+        .parts
+        .iter()
+        .flat_map(|p| p.checks.iter())
+        .collect();
+    let rings: Vec<_> = checks
+        .iter()
+        .filter(|c| c.name == "centering ring under thrust")
+        .collect();
+    assert_eq!(rings.len(), 2, "{checks:?}");
+    // C6 peak thrust 14 N, two rings: 7 N each.
+    assert!(
+        rings[0].detail.contains("7 N of the peak thrust of C6"),
+        "{}",
+        rings[0].detail
+    );
+    let block = checks
+        .iter()
+        .find(|c| c.name == "engine block bond")
+        .unwrap();
+    assert_eq!(
+        block.status,
+        nr_core::report::Status::Pass,
+        "{}",
+        block.detail
+    );
+    assert!(checks
+        .iter()
+        .any(|c| c.name == "centering ring bond" && c.status == nr_core::report::Status::Pass));
+}

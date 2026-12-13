@@ -12,6 +12,8 @@ use crate::structures::{flutter_speed, FinPlanform, Tube};
 use serde::Serialize;
 
 mod fea;
+mod mount;
+pub use mount::ring_moment;
 
 #[derive(Debug, Clone)]
 pub struct StrengthOptions {
@@ -29,6 +31,8 @@ pub struct StrengthOptions {
     /// Library id of the glue in fin roots and fillets, if known: the root
     /// joint is then checked too.
     pub adhesive: Option<String>,
+    /// Flight configuration being checked, for the motor's thrust.
+    pub motor_config: Option<String>,
 }
 
 impl Default for StrengthOptions {
@@ -40,6 +44,7 @@ impl Default for StrengthOptions {
             resin_tg: None,
             fea: false,
             adhesive: None,
+            motor_config: None,
         }
     }
 }
@@ -819,6 +824,15 @@ pub fn analyse(
         }
     }
     parts.extend(coupler_checks(design, loads, heating, lib, aliases, opts));
+    parts.extend(mount::mount_checks(
+        design,
+        loads,
+        heating,
+        lib,
+        aliases,
+        opts,
+        opts.motor_config.as_deref(),
+    ));
     StrengthResult { envelope, parts }
 }
 
