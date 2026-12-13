@@ -280,7 +280,7 @@ impl FinConduction {
                     }
                 }
             }
-            if change < 1e-5 {
+            if change < 1e-4 {
                 break;
             }
         }
@@ -399,5 +399,310 @@ mod tests {
             "{mid} vs {}",
             w.inner_temperature()
         );
+    }
+}
+
+/// Transient conduction in a nose cone (a shell of revolution, or a solid
+/// nose where the wall is as thick as the radius): along the profile and
+/// through the wall, so heat taken in at the tip spreads aft. Cells are
+/// rings, `ns` along the axis (clustered at the tip, edges at
+/// (i/ns)^`stretch` of the length) by `nz` through the wall (outer face
+/// first). The outer face of each ring takes its film and radiates; the
+/// inner face and the aft end are adiabatic.
+pub struct NoseConduction {
+    pub ns: usize,
+    pub nz: usize,
+    /// Axial cell edges, m from the tip.
+    pub x_edges: Vec<f64>,
+    /// Outer radius at each cell centre and the meridian length of each
+    /// cell, m.
+    pub radius: Vec<f64>,
+    pub ds: Vec<f64>,
+    /// Wall thickness at each cell (at most the radius), m.
+    pub wall: Vec<f64>,
+    pub conductivity: f64,
+    pub rho_c: f64,
+    pub emissivity: f64,
+    /// Temperatures, index `i * nz + k`.
+    pub temperature: Vec<f64>,
+    films: Vec<Film>,
+}
+
+impl NoseConduction {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        radius_at: &dyn Fn(f64) -> f64,
+        length: f64,
+        thickness: f64,
+        conductivity: f64,
+        density: f64,
+        specific_heat: f64,
+        emissivity: f64,
+        ns: usize,
+        nz: usize,
+        stretch: f64,
+        initial: f64,
+    ) -> Self {
+        let x_edges: Vec<f64> = (0..=ns)
+            .map(|i| length * (i as f64 / ns as f64).powf(stretch))
+            .collect();
+        let mut radius = Vec::with_capacity(ns);
+        let mut ds = Vec::with_capacity(ns);
+        for i in 0..ns {
+            let (a, b) = (x_edges[i], x_edges[i + 1]);
+            radius.push(radius_at(0.5 * (a + b)).max(1e-6));
+            ds.push((b - a).hypot(radius_at(b) - radius_at(a)));
+        }
+        let wall = radius.iter().map(|r| thickness.min(*r)).collect();
+        Self {
+            ns,
+            nz,
+            x_edges,
+            radius,
+            ds,
+            wall,
+            conductivity,
+            rho_c: density * specific_heat,
+            emissivity,
+            temperature: vec![initial; ns * nz],
+            films: vec![(0.0, initial); ns],
+        }
+    }
+
+    /// Axial position of cell `i`'s centre from the tip.
+    pub fn x(&self, i: usize) -> f64 {
+        0.5 * (self.x_edges[i] + self.x_edges[i + 1])
+    }
+
+    /// Meridian distance from the tip to cell `i`'s centre.
+    pub fn run_length(&self, i: usize) -> f64 {
+        self.ds[..i].iter().sum::<f64>() + 0.5 * self.ds[i]
+    }
+
+    /// Ring radius at depth fraction `f` (0 outer, 1 inner) of cell `i`.
+    fn ring(&self, i: usize, f: f64) -> f64 {
+        (self.radius[i] - f * self.wall[i]).max(0.0)
+    }
+
+    /// Outer-face temperature of cell `i` (outer cell carried through its
+    /// half thickness against the last film).
+    pub fn surface_temperature(&self, i: usize) -> f64 {
+        let t = self.temperature[i * self.nz];
+        let g = self.conductivity / (self.wall[i] / self.nz as f64 / 2.0);
+        let (h, tr) = self.films[i];
+        (g * t + h * tr) / (g + h)
+    }
+
+    /// Inner-face (innermost cell) temperature of cell `i`.
+    pub fn inner_temperature(&self, i: usize) -> f64 {
+        self.temperature[i * self.nz + self.nz - 1]
+    }
+
+    /// Heat stored above `reference`, J.
+    pub fn energy(&self, reference: f64) -> f64 {
+        let mut e = 0.0;
+        for i in 0..self.ns {
+            for k in 0..self.nz {
+                e += self.rho_c
+                    * self.volume(i, k)
+                    * (self.temperature[i * self.nz + k] - reference);
+            }
+        }
+        e
+    }
+
+    fn volume(&self, i: usize, k: usize) -> f64 {
+        let nz = self.nz as f64;
+        let (a, b) = (
+            self.ring(i, k as f64 / nz),
+            self.ring(i, (k + 1) as f64 / nz),
+        );
+        // Annulus between radii b < a over the meridian length.
+        std::f64::consts::PI * (a * a - b * b) * self.ds[i]
+    }
+
+    /// Advance by `dt`; `film(i, t_wall)` gives each ring's outer film.
+    /// The system (rings along the profile × cells through the wall) is
+    /// banded, so each step is one exact banded solve.
+    pub fn step(&mut self, dt: f64, film: &dyn Fn(usize, f64) -> Film, t_ambient: f64) {
+        let (ns, nz) = (self.ns, self.nz);
+        let n = ns * nz;
+        let bw = nz; // half bandwidth
+        let width = 2 * bw + 1;
+        let k = self.conductivity;
+        let eps = self.emissivity;
+        let old = self.temperature.clone();
+        let films: Vec<Film> = (0..ns).map(|i| film(i, old[i * nz])).collect();
+        self.films.clone_from(&films);
+        let pi2 = 2.0 * std::f64::consts::PI;
+        // a[row][bw + (col - row)]
+        let mut a = vec![0.0; n * width];
+        let mut rhs = vec![0.0; n];
+        let link = |a: &mut Vec<f64>, p: usize, q: usize, g: f64| {
+            a[p * width + bw] += g;
+            a[q * width + bw] += g;
+            a[p * width + bw + q - p] -= g;
+            a[q * width + bw + p - q] -= g;
+        };
+        for i in 0..ns {
+            let dn = self.wall[i] / nz as f64;
+            for kk in 0..nz {
+                let p = i * nz + kk;
+                let cap = self.rho_c * self.volume(i, kk) / dt;
+                a[p * width + bw] += cap;
+                rhs[p] += cap * old[p];
+                // To the next ring, same depth fraction.
+                if i + 1 < ns {
+                    let o = i + 1;
+                    let dn_o = self.wall[o] / nz as f64;
+                    let rc = self.ring(i, (kk as f64 + 0.5) / nz as f64);
+                    let ro = self.ring(o, (kk as f64 + 0.5) / nz as f64);
+                    let area = pi2 * 0.5 * (rc + ro) * 0.5 * (dn + dn_o);
+                    let g = k * area / (0.5 * (self.ds[i] + self.ds[o]));
+                    link(&mut a, p, o * nz + kk, g);
+                }
+                // Through the wall.
+                if kk + 1 < nz {
+                    let rf = self.ring(i, (kk + 1) as f64 / nz as f64);
+                    link(&mut a, p, p + 1, k * pi2 * rf * self.ds[i] / dn);
+                }
+            }
+            // Outer face: film in series with the half cell, plus
+            // radiation linearised about the old temperature.
+            let p = i * nz;
+            let area = pi2 * self.radius[i] * self.ds[i];
+            let (h, tr) = films[i];
+            let h_eff = if h > 0.0 {
+                1.0 / (1.0 / h + dn / (2.0 * k))
+            } else {
+                0.0
+            };
+            let t0 = old[p];
+            let h_r = 4.0 * eps * STEFAN_BOLTZMANN * t0.powi(3);
+            let q0 = eps * STEFAN_BOLTZMANN * (t0.powi(4) - t_ambient.powi(4)) - h_r * t0;
+            a[p * width + bw] += (h_eff + h_r) * area;
+            rhs[p] += (h_eff * tr - q0) * area;
+        }
+        // Banded Gaussian elimination (diagonally dominant: no pivoting).
+        for r in 0..n {
+            let piv = a[r * width + bw];
+            for q in r + 1..(r + bw + 1).min(n) {
+                let f = a[q * width + bw + r - q] / piv;
+                if f == 0.0 {
+                    continue;
+                }
+                for c in r..(r + bw + 1).min(n) {
+                    a[q * width + bw + c - q] -= f * a[r * width + bw + c - r];
+                }
+                rhs[q] -= f * rhs[r];
+            }
+        }
+        for r in (0..n).rev() {
+            let mut v = rhs[r];
+            for c in r + 1..(r + bw + 1).min(n) {
+                v -= a[r * width + bw + c - r] * self.temperature[c];
+            }
+            self.temperature[r] = v / a[r * width + bw];
+        }
+    }
+}
+
+#[cfg(test)]
+mod nose_tests {
+    use super::*;
+
+    /// A long thin cylinder heated evenly: every ring away from the ends
+    /// follows the 1D wall.
+    #[test]
+    fn even_heating_matches_1d_wall() {
+        use crate::thermal::{Layer, Wall};
+        let (r, t) = (0.05, 0.002);
+        let mut n = NoseConduction::new(
+            &|_| r,
+            0.3,
+            t,
+            0.3,
+            1850.0,
+            1000.0,
+            0.85,
+            30,
+            12,
+            1.0,
+            290.0,
+        );
+        let mut w = Wall::new(
+            &[Layer {
+                thickness: t,
+                conductivity: 0.3,
+                density: 1850.0,
+                specific_heat: 1000.0,
+            }],
+            0.85,
+            12,
+            290.0,
+        );
+        for _ in 0..500 {
+            n.step(0.02, &|_, _| (300.0, 600.0), 290.0);
+            w.step(0.02, 300.0, 600.0, 290.0);
+        }
+        // Curvature (r/t = 25) makes the ring slightly different from a
+        // flat wall; within 2 K.
+        let (s, i) = (n.surface_temperature(15), n.inner_temperature(15));
+        assert!((s - w.surface_temperature(300.0, 600.0)).abs() < 2.0, "{s}");
+        assert!(
+            (i - w.inner_temperature()).abs() < 2.0,
+            "{i} vs {}",
+            w.inner_temperature()
+        );
+    }
+
+    /// Heat put in at the tip of a solid cone is all stored (nothing leaves
+    /// through the insulated base or by radiation with ε = 0), and it
+    /// spreads aft.
+    #[test]
+    fn tip_heat_is_conserved_and_spreads() {
+        let (l, rb) = (0.1, 0.02);
+        let mut n = NoseConduction::new(
+            &|x| rb * x / l,
+            l,
+            1.0,
+            1.0,
+            1200.0,
+            1500.0,
+            0.0,
+            40,
+            8,
+            2.0,
+            300.0,
+        );
+        // Fixed flux: film h to a recovery temperature far above the wall.
+        let (h, q) = (50.0, 2.0e5);
+        let tip_area = 2.0 * std::f64::consts::PI * n.radius[0] * n.ds[0];
+        let (dt, steps) = (0.01, 300);
+        let mut put_in = 0.0;
+        for _ in 0..steps {
+            let tw = n.surface_temperature(0);
+            let tr = tw + q / h;
+            n.step(
+                dt,
+                &|i, tw_i| {
+                    if i == 0 {
+                        (h, tr.max(tw_i))
+                    } else {
+                        (0.0, 300.0)
+                    }
+                },
+                300.0,
+            );
+            // Heat actually taken in this step (film on the new outer cell).
+            let g = 1.0 / (1.0 / h + n.wall[0] / n.nz as f64 / 2.0 / 1.0);
+            put_in += g * (tr - n.temperature[0]) * tip_area * dt;
+        }
+        let stored = n.energy(300.0);
+        assert!(
+            (stored / put_in - 1.0).abs() < 1e-3,
+            "stored {stored} vs in {put_in}"
+        );
+        assert!(n.temperature[0] > n.temperature[5 * n.nz] && n.temperature[5 * n.nz] > 300.0);
     }
 }
