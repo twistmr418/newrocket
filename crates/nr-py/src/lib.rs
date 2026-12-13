@@ -7,6 +7,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+mod flight;
+
 fn regime(turbulent: bool) -> aerothermal::Regime {
     if turbulent {
         aerothermal::Regime::Turbulent
@@ -124,5 +126,6 @@ fn newrocket(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(flutter_speed, m)?)?;
     m.add_function(wrap_pyfunction!(margin_of_safety, m)?)?;
     m.add_function(wrap_pyfunction!(material_property, m)?)?;
+    flight::register(m)?;
     Ok(())
 }
