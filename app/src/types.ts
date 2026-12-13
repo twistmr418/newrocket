@@ -194,3 +194,27 @@ export interface Landings {
   assumed_spreads: boolean;
   seed: number;
 }
+
+export interface LogSummary {
+  apogee: number;
+  time_to_apogee: number;
+  max_velocity: number;
+  descent: number;
+  drogue_descent: number | null;
+  flight_time: number;
+}
+
+/** An altimeter log laid over the simulation, with the comparison. */
+export interface FlightLog {
+  time: number[];
+  altitude: number[];
+  speed: number[];
+  acceleration: number[] | null;
+  states: [number, string][];
+  notes: string[];
+  measured: LogSummary | null;
+  simulated: LogSummary | null;
+  drag_factor: number | null;
+  recovery_factor: number | null;
+  comparison_notes: string[];
+}

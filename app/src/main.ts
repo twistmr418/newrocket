@@ -11,6 +11,8 @@ import { Stage, BODY_COLOURS } from "./stage";
 import { Rocket, type ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css } from "./ramps";
+import { FlightPlots } from "./plots";
+import type { FlightLog } from "./types";
 import type { CheckReply, Flight, Landings, MaterialInfo, PartInfo, SceneData, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,6 +31,8 @@ const state = {
   mode: "model" as Mode,
   flight: null as Flight | null,
   replay: null as Replay | null,
+  plots: null as FlightPlots | null,
+  log: null as FlightLog | null,
   playing: false,
   clock: 0,
   rate: 3,
@@ -293,8 +297,77 @@ function renderInspector() {
   const ws = state.ws;
   if (!ws) return;
   const part = ws.parts.find((p) => p.index === state.selected) ?? null;
+  if (state.mode === "flight" && state.flight && !part) {
+    renderFlightPanel();
+    return;
+  }
   $("inspector").innerHTML = part ? partPanel(part) : designPanel(ws);
   if (part) wirePartPanel(part);
+}
+
+/** The flight in numbers and plots, beside the 3D replay. */
+function renderFlightPanel() {
+  const f = state.flight;
+  if (!f) return;
+  const sm = f.summary;
+  const n = (k: string, d = 0) => (Number.isFinite(sm[k]) ? sm[k].toFixed(d) : "–");
+  const log = state.log;
+  let compare = "";
+  if (log?.measured && log.simulated) {
+    const diff = (log.simulated.apogee / log.measured.apogee - 1) * 100;
+    compare = `<h3>Against the flight log</h3>
+      <p class="sub">Apogee ${log.measured.apogee.toFixed(0)} m logged, ${log.simulated.apogee.toFixed(0)} m in our simulation of this flight (${diff >= 0 ? "+" : ""}${diff.toFixed(1)} %).
+      ${log.drag_factor ? ` The log fits with drag ×${log.drag_factor.toFixed(2)}` : ""}${log.recovery_factor ? ` and parachute drag ×${log.recovery_factor.toFixed(2)}` : ""}${log.drag_factor ? "." : ""}</p>`;
+  }
+  const notes = log ? [...new Set([...log.notes, ...log.comparison_notes])] : [];
+  $("inspector").innerHTML = `<h2>${esc(f.name ?? "Flight")}</h2>
+    <p class="sub">Click a plot to jump the replay to that moment.</p>
+    <div class="readouts">
+      <div class="readout"><b>${n("maxaltitude")}<small>m</small></b><span>Apogee</span></div>
+      <div class="readout"><b>${n("maxvelocity")}<small>m/s</small></b><span>Top speed</span></div>
+      <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
+      <div class="readout"><b>${n("flighttime", 1)}<small>s</small></b><span>Flight time</span></div>
+    </div>
+    <div id="plots" class="plots"></div>
+    ${compare}
+    ${notes.length ? `<p class="land-note">${notes.map(esc).join(" ")}</p>` : ""}
+    <div class="row-actions">
+      <button id="loadLog" class="ghost">${log ? "Compare another flight log" : "Compare with a flight log"}</button>
+      ${log ? '<button id="clearLog" class="ghost">Remove the log</button>' : ""}
+    </div>`;
+  const plotsHost = $("plots");
+  // Skin temperature in °C, once a check has run.
+  const skin = state.check
+    ? (t: number) => {
+        const k = hottestK(t);
+        return k == null ? null : k - 273.15;
+      }
+    : null;
+  state.plots = new FlightPlots(f, log, skin, (t) => {
+    state.playing = false;
+    updatePlayIcon();
+    seek(t);
+  });
+  plotsHost.innerHTML = state.plots.html();
+  state.plots.wire(plotsHost);
+  state.plots.cursor(state.clock);
+  $("loadLog").addEventListener("click", loadLog);
+  document.getElementById("clearLog")?.addEventListener("click", () => {
+    state.log = null;
+    renderFlightPanel();
+  });
+}
+
+async function loadLog() {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Altimeter log", extensions: ["csv", "txt", "tsv"] }] });
+  if (typeof path !== "string") return;
+  const sim = $<HTMLSelectElement>("sim").value;
+  const index = sim === "" ? fastestSim() : Number(sim);
+  const log = await call<FlightLog>("load_log", { path, sim: index ?? 0 });
+  if (!log) return;
+  state.log = log;
+  renderFlightPanel();
+  toast(`Flight log read: ${log.time.length} samples.`);
 }
 
 function designPanel(ws: Workspace): string {
@@ -580,12 +653,15 @@ async function startFlight() {
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
   state.playing = !reduceMotion;
   renderTelemetry(state.replay.seek(0));
+  renderInspector();
   updatePlayIcon();
 }
 
 function stopFlight() {
   state.replay?.reset();
   state.replay = null;
+  state.plots = null;
+  queueMicrotask(renderInspector);
   stage.stopFollow();
   state.playing = false;
   if (state.ws) {
@@ -626,8 +702,14 @@ function renderTelemetry(t: Telemetry | null) {
 }
 
 function hottest(t: number | null): string {
+  const k = hottestK(t);
+  return k == null ? "–" : `${(k - 273.15).toFixed(0)}<small>°C</small>`;
+}
+
+/** Hottest skin temperature anywhere at time `t` (peak when null), K. */
+function hottestK(t: number | null): number | null {
   const sc = state.check?.scene;
-  if (!sc) return "–";
+  if (!sc) return null;
   let best = -Infinity;
   for (const p of sc.parts)
     for (const s of p.stations) {
@@ -639,7 +721,7 @@ function hottest(t: number | null): string {
       }
       if (v > best) best = v;
     }
-  return Number.isFinite(best) ? `${(best - 273.15).toFixed(0)}<small>°C</small>` : "–";
+  return Number.isFinite(best) ? best : null;
 }
 
 function updatePlayIcon() {
@@ -657,6 +739,7 @@ function seek(t: number) {
     const tel = state.replay.seek(t);
     if (sc && r) r.colour("heat", sc, t);
     renderTelemetry(tel);
+    state.plots?.cursor(t);
   } else if (state.mode === "heat" && sc && r) {
     r.colour("heat", sc, t);
     renderTelemetry(null);

@@ -154,6 +154,13 @@ trail, the canopies opening, and the skin heating up as it flies.
 
 ![Flight replay under the main parachute](docs/images/app-flight.png)
 
+Beside the replay, plots of altitude, speed, Mach, acceleration and the
+hottest skin follow the flight; click one to jump there. **Compare with a
+flight log** reads an altimeter CSV, draws it over the altitude plot and
+fits the drag and parachute factors that match it.
+
+![Flight plots with a log overlay](docs/images/app-plots.png)
+
 **Landings** flies the design 100 times with the Monte Carlo spreads from
 the file (or typical club-launch spreads, said so on screen) and maps where
 it comes down.
