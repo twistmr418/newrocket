@@ -141,8 +141,48 @@ pub fn run(
                 };
                 m(x).total_cmp(&m(y))
             })
-            .ok_or("the design has no flight: no stored data, and no motor to simulate with")?,
+            .ok_or_else(|| {
+                let why: Vec<&str> = sim_notes
+                    .iter()
+                    .filter(|n| n.contains("thrust curve") || n.contains("could not be simulated"))
+                    .map(|s| s.as_str())
+                    .collect();
+                if why.is_empty() {
+                    "the design has no flight: no stored data, and no motor to simulate with"
+                        .to_string()
+                } else {
+                    format!("the design has no flight to check: {}", why.join("; "))
+                }
+            })?,
     };
+    // A flight that could not be flown: say why, not just that data is missing.
+    if design.simulations[sim]
+        .branches
+        .first()
+        .is_none_or(|b| b.is_empty())
+    {
+        let name = &design.simulations[sim].name;
+        let mine: Vec<&String> = sim_notes
+            .iter()
+            .filter(|n| n.contains(&format!("'{name}'")))
+            .collect();
+        let why: Vec<&String> = if mine.is_empty() {
+            sim_notes
+                .iter()
+                .filter(|n| n.contains("thrust curve"))
+                .collect()
+        } else {
+            mine
+        };
+        return Err(if why.is_empty() {
+            format!("'{name}' has no flight data and could not be flown: it needs a motor with a thrust curve")
+        } else {
+            why.iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        });
+    }
     let mut hopts = HeatingOptions {
         transition_reynolds: o.transition_re,
         fin_conduction: o.conduction,
