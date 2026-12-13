@@ -54,12 +54,14 @@ pub struct FinGeometry {
     pub mac_lead: f64,
     /// Cosine of the mid-chord sweep.
     pub cos_gamma: f64,
+    /// Cosine of the leading-edge sweep.
+    pub cos_gamma_lead: f64,
     pub aspect_ratio: f64,
 }
 
 /// Outline of a fin from the root leading edge, root included, as
 /// OpenRocket builds it.
-fn fin_points(shape: &FinShape) -> Vec<[f64; 2]> {
+pub(crate) fn fin_points(shape: &FinShape) -> Vec<[f64; 2]> {
     match shape {
         FinShape::Trapezoid {
             root_chord,
@@ -123,7 +125,8 @@ pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
         }
     }
     let dy = span / (DIVISIONS - 1) as f64;
-    let (mut mac_length, mut mac_lead, mut strip_area, mut cos_gamma) = (0.0, 0.0, 0.0, 0.0);
+    let (mut mac_length, mut mac_lead, mut strip_area, mut cos_gamma, mut cos_lead) =
+        (0.0, 0.0, 0.0, 0.0, 0.0);
     for i in 0..DIVISIONS {
         let length = trail[i] - lead[i];
         mac_length += length * length;
@@ -132,6 +135,7 @@ pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
         if i > 0 {
             let dx = (trail[i] + lead[i]) / 2.0 - (trail[i - 1] + lead[i - 1]) / 2.0;
             cos_gamma += dy / dx.hypot(dy);
+            cos_lead += dy / (lead[i] - lead[i - 1]).hypot(dy);
         }
     }
     strip_area *= dy;
@@ -145,12 +149,14 @@ pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
         mac_lead = 0.0;
     }
     cos_gamma /= (DIVISIONS - 1) as f64;
+    cos_lead /= (DIVISIONS - 1) as f64;
     FinGeometry {
         span,
         area,
         mac_length,
         mac_lead,
         cos_gamma,
+        cos_gamma_lead: cos_lead,
         aspect_ratio: if area > 0.0 {
             2.0 * span * span / area
         } else {

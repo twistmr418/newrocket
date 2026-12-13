@@ -472,6 +472,9 @@ impl Builder {
                 overrides_children,
                 instances: num(c, "instancecount").unwrap_or(1.0).max(1.0) as u32,
                 instance_separation: num(c, "instanceseparation").unwrap_or(0.0),
+                finish: text(c, "finish").map(str::to_string),
+                cd_override: num(c, "overridecd"),
+                cd_override_children: text(c, "overridesubcomponentscd") == Some("true"),
             });
             let idx = self.design.components.len() - 1;
             self.add_children(c, Some(idx), stage, x, len);
@@ -564,6 +567,13 @@ impl Builder {
         let filled = text(c, "thickness") == Some("filled");
         let thickness = num(c, "thickness").unwrap_or(0.0);
         let auto_radius = |tag: &str, fallback: Option<f64>, warnings: &mut Vec<String>| -> f64 {
+            // An `auto` size follows the neighbouring part; the number saved
+            // with it can be stale (OpenRocket 23.09 saves its default).
+            if is_auto(c, tag) {
+                if let Some(r) = fallback.filter(|r| *r > 0.0) {
+                    return r;
+                }
+            }
             match num(c, tag) {
                 Some(v) => v,
                 None => {
@@ -666,6 +676,7 @@ impl Builder {
                     shape,
                     thickness,
                     cant: num(c, "cant").unwrap_or(0.0).to_radians(),
+                    cross_section: text(c, "crosssection").unwrap_or("square").into(),
                     roll: num(c, "angleoffset")
                         .or_else(|| num(c, "rotation"))
                         .unwrap_or(0.0)
@@ -699,6 +710,18 @@ impl Builder {
             "shockcord" => Geometry::ShockCord {
                 length: num(c, "cordlength").unwrap_or(0.0),
             },
+            "railbutton" => {
+                let h = num(c, "height").unwrap_or(0.0);
+                Geometry::RailButton {
+                    outer_diameter: num(c, "outerdiameter").unwrap_or(0.0),
+                    inner_diameter: num(c, "innerdiameter").unwrap_or(0.0),
+                    height: h,
+                    inner_height: (h
+                        - num(c, "baseheight").unwrap_or(0.0)
+                        - num(c, "flangeheight").unwrap_or(0.0))
+                    .max(0.0),
+                }
+            }
             _ => Geometry::Other,
         }
     }
