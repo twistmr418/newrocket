@@ -571,3 +571,87 @@ fn cone_under_external_pressure() {
     }
     assert!(checked > 0);
 }
+
+/// Fully clamped plate with a linear temperature difference ΔT through its
+/// thickness and no mean change: bending is fully restrained, so the faces
+/// carry ±E α ΔT / (2 (1 − ν)) (Timoshenko and Goodier, Theory of
+/// Elasticity, thermal stress in a restrained plate). Checks the units of
+/// the gradient in `*TEMPERATURE` (K/m) and the face-stress extrapolation.
+#[test]
+fn clamped_plate_through_thickness_gradient() {
+    if skip() {
+        return;
+    }
+    let (a, t, dt): (f64, f64, f64) = (0.1, 0.002, 50.0);
+    let mesh = Mesh::trapezoid(a, a, 0.0, a, 10, 10);
+    let n = mesh.nodes.len();
+    let mut m = model(
+        mesh.clone(),
+        t,
+        vec![
+            fix("v0", 1, 6),
+            fix("v1", 1, 6),
+            fix("u0", 1, 6),
+            fix("u1", 1, 6),
+            Load::NodeTemperatureGradients(vec![(300.0, dt / t); n]),
+        ],
+        Analysis::Static,
+    );
+    m.initial_temperature = Some(300.0);
+    let r = m.solve().unwrap();
+    let want = E * 23e-6 * dt / (2.0 * (1.0 - NU));
+    // The clamped edges of the expanded shells over-restrain slightly:
+    // the centre reads 5–8 % high (the free cylinder below is within
+    // 0.2 %), so this only checks units and sign.
+    let mut checked = 0;
+    for (e, s) in r.face_stress() {
+        let c = mesh.elements[e][..4].iter().fold([0.0; 2], |c, &k| {
+            [c[0] + mesh.nodes[k][0] / 4.0, c[1] + mesh.nodes[k][1] / 4.0]
+        });
+        if (c[0] - 0.5 * a).abs() < 0.2 * a && (c[1] - 0.5 * a).abs() < 0.2 * a {
+            let vm = ccx::von_mises(&s);
+            assert!((vm / want - 1.0).abs() < 0.10, "{vm} vs {want}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// Long free cylinder with a linear temperature difference ΔT through its
+/// wall: away from the ends the axial and hoop stresses are
+/// ±E α ΔT / (2 (1 − ν)) on the faces (Timoshenko and Goodier, thermal
+/// stresses in a long hollow cylinder, thin-wall limit). Checks the
+/// gradient on revolved meshes, where the ring keeps the hoop curvature.
+#[test]
+fn cylinder_through_wall_gradient() {
+    if skip() {
+        return;
+    }
+    let (r, l, t, dt): (f64, f64, f64, f64) = (0.05, 0.5, 0.001, 40.0);
+    let mesh = Mesh::tube(r, l, 48, 60);
+    let n = mesh.nodes.len();
+    // A clamped end disturbs only about 2.5 √(r t) ≈ 18 mm; mid-length is
+    // far from it and from the free end.
+    let mut m = model(
+        mesh.clone(),
+        t,
+        vec![
+            fix("v0", 1, 6),
+            Load::NodeTemperatureGradients(vec![(300.0, dt / t); n]),
+        ],
+        Analysis::Static,
+    );
+    m.initial_temperature = Some(300.0);
+    let res = m.solve().expect("solve");
+    let want = E * 23e-6 * dt / (2.0 * (1.0 - NU));
+    let mut checked = 0;
+    for (e, s) in res.face_stress() {
+        let x = mesh.nodes[mesh.elements[e][0]][0];
+        if (x - 0.5 * l).abs() < 0.05 * l {
+            let vm = ccx::von_mises(&s);
+            assert!((vm / want - 1.0).abs() < 0.06, "{vm} vs {want}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}

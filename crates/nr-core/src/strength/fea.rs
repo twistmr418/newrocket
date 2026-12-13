@@ -62,6 +62,78 @@ fn shell(
     }
 }
 
+/// A temperature field for thermal stress: at `time`, each node (in the
+/// part's own mesh coordinates) gets a mid-surface temperature and a
+/// gradient along the shell normal (K/m), relative to `reference`.
+pub(super) struct ThermalField<'a> {
+    pub time: f64,
+    pub reference: f64,
+    pub at: &'a dyn Fn([f64; 3]) -> (f64, f64),
+    /// Thermal expansion, 1/K, and where it came from.
+    pub alpha: f64,
+}
+
+/// Thermal stress in `mesh` held by `fixes`, under `field`.
+#[allow(clippy::too_many_arguments)]
+fn thermal_check(
+    name: &str,
+    mesh: &Mesh,
+    fixes: Vec<Load>,
+    field: &ThermalField,
+    e: f64,
+    nu: f64,
+    t: f64,
+    allow: Option<f64>,
+    fs: f64,
+    elastic: Option<&dyn Fn(&mut Model)>,
+) -> Check {
+    let temps: Vec<(f64, f64)> = mesh.nodes.iter().map(|p| (field.at)(*p)).collect();
+    let (lo, hi) = temps.iter().fold((f64::MAX, f64::MIN), |(a, b), (t, _)| {
+        (a.min(*t), b.max(*t))
+    });
+    let g_max = temps.iter().map(|x| x.1.abs()).fold(0.0, f64::max);
+    let mut loads = fixes;
+    loads.push(Load::NodeTemperatureGradients(temps));
+    let mut model = shell(mesh.clone(), e, nu, 1000.0, t, loads, Analysis::Static);
+    model.initial_temperature = Some(field.reference);
+    for m in &mut model.materials {
+        m.expansion = Some(field.alpha);
+    }
+    if let Some(f) = elastic {
+        f(&mut model);
+    }
+    match model.solve() {
+        Ok(res) => {
+            let peak = res.max_von_mises();
+            let what = format!(
+                "FE thermal stress {} at {:.1} s (mid-surface {:.0}–{:.0} °C, through-wall gradient up to {:.1} K/mm, α {:.1e}/K; linear through the wall)",
+                mpa(peak),
+                field.time,
+                lo - 273.15,
+                hi - 273.15,
+                g_max / 1000.0,
+                field.alpha
+            );
+            match allow {
+                Some(a) => verdict_check(
+                    name,
+                    a,
+                    peak,
+                    fs,
+                    format!("{what} vs {}", mpa(a)),
+                    field.time,
+                ),
+                None => no_data(
+                    name,
+                    format!("{what}; no allowable stress"),
+                    Some(field.time),
+                ),
+            }
+        }
+        Err(err) => no_data(name, err, Some(field.time)),
+    }
+}
+
 /// Body tube clamped at its aft end, with the worst axial compression `n`
 /// and bending moment `m` applied as end stresses at the front.
 #[allow(clippy::too_many_arguments)]
@@ -75,6 +147,7 @@ pub(super) fn tube(
     nu: f64,
     allow: Option<f64>,
     fs: f64,
+    thermal: Option<&ThermalField>,
 ) -> (Vec<Check>, Vec<[f64; 3]>) {
     let r = 0.5 * (tube.outer_diameter - tube.wall);
     let t = tube.wall.min(r);
@@ -92,6 +165,7 @@ pub(super) fn tube(
         nu,
         allow,
         fs,
+        thermal,
     )
 }
 
@@ -125,6 +199,7 @@ pub(super) fn revolved(
     nu: f64,
     allow: Option<f64>,
     fs: f64,
+    thermal: Option<&ThermalField>,
 ) -> (Vec<Check>, Vec<[f64; 3]>) {
     let (stress_name, buckle_name) = (format!("FE {kind} stress"), format!("FE {kind} buckling"));
     if let Some(c) = missing_solver(&stress_name) {
@@ -209,10 +284,10 @@ pub(super) fn revolved(
             let r_aft = radius(length);
             let keep = length - r_aft.min(0.5 * (length - x0));
             let peak = res
-                .stress
+                .face_stress()
                 .iter()
-                .filter(|(el, _, _)| mesh.nodes[mesh.elements[*el][0]][0] < keep)
-                .map(|(_, _, s)| ccx::von_mises(s))
+                .filter(|(el, _)| mesh.nodes[mesh.elements[*el][0]][0] < keep)
+                .map(|(_, s)| ccx::von_mises(s))
                 .fold(0.0, f64::max);
             let what = format!(
                 "FE von Mises stress {} ({n:.0} N, {:.1} N·m{}; {n_circ}×{n_ax} shell elements, clamped end excluded)",
@@ -238,6 +313,24 @@ pub(super) fn revolved(
         }
         Err(err) => out.push(no_data(&stress_name, err, Some(time))),
     }
+    if let Some(field) = thermal {
+        out.push(thermal_check(
+            &format!("FE {kind} thermal stress"),
+            &mesh,
+            vec![Load::Fix {
+                set: "v1".into(),
+                first: 1,
+                last: 3,
+            }],
+            field,
+            e,
+            nu,
+            t,
+            allow,
+            fs,
+            None,
+        ));
+    }
     let buckle = shell(mesh, e, nu, 1000.0, t, loads, Analysis::Buckle(1));
     match buckle.solve() {
         Ok(res) => {
@@ -259,7 +352,7 @@ pub(super) fn revolved(
     (out, map)
 }
 
-/// Mean von Mises stress of each element at its centre, placed by `at`
+/// Largest face von Mises stress of each element at its centre, placed by `at`
 /// (which maps the centre to the first two map coordinates).
 fn element_map(
     mesh: &Mesh,
@@ -267,9 +360,10 @@ fn element_map(
     at: impl Fn([f64; 3]) -> [f64; 3],
 ) -> Vec<[f64; 3]> {
     let mut sum = vec![(0.0, 0usize); mesh.elements.len()];
-    for (e, _, s) in &res.stress {
-        if let Some(x) = sum.get_mut(*e) {
-            x.0 += ccx::von_mises(s);
+    // Largest face stress of each element: means would hide bending.
+    for (e, s) in res.face_stress() {
+        if let Some(x) = sum.get_mut(e) {
+            x.0 = f64::max(x.0, ccx::von_mises(&s));
             x.1 += 1;
         }
     }
@@ -277,7 +371,7 @@ fn element_map(
         .iter()
         .zip(sum)
         .filter(|(_, (_, n))| *n > 0)
-        .map(|(el, (s, n))| {
+        .map(|(el, (s, _))| {
             let mut c = [0.0; 3];
             for k in &el[..4] {
                 for (ci, n) in c.iter_mut().zip(mesh.nodes[*k]) {
@@ -285,7 +379,7 @@ fn element_map(
                 }
             }
             let mut p = at(c);
-            p[2] = s / n as f64;
+            p[2] = s;
             p
         })
         .collect()
@@ -303,6 +397,7 @@ pub(super) fn fin(
     allow: Option<(f64, String)>,
     fs: f64,
     flutter_ratio: f64,
+    thermal: Option<&ThermalField>,
 ) -> (Vec<Check>, Vec<[f64; 3]>) {
     if let Some(c) = missing_solver("FE fin") {
         return (vec![c], Vec::new());
@@ -383,13 +478,13 @@ pub(super) fn fin(
                     mpa(peak),
                     force.abs()
                 );
-                out.push(match allow {
+                out.push(match &allow {
                     Some((a, label)) => verdict_check(
                         "FE fin stress",
-                        a,
+                        *a,
                         peak,
                         fs,
-                        format!("{what} vs {label} {}", mpa(a)),
+                        format!("{what} vs {label} {}", mpa(*a)),
                         time,
                     ),
                     None => no_data(
@@ -401,6 +496,25 @@ pub(super) fn fin(
             }
             Err(err) => out.push(no_data("FE fin stress", err, Some(time))),
         }
+    }
+    if let Some(field) = thermal {
+        let mesh = Mesh::trapezoid(fin.root_chord, fin.tip_chord, fin.sweep, fin.span, 12, 12);
+        out.push(thermal_check(
+            "FE fin thermal stress",
+            &mesh,
+            vec![Load::Fix {
+                set: "v0".into(),
+                first: 1,
+                last: 6,
+            }],
+            field,
+            fin.youngs_modulus,
+            fin.poisson,
+            fin.thickness,
+            allow.as_ref().map(|a| a.0),
+            fs,
+            Some(&|m: &mut Model| fin.apply_shear_modulus(m)),
+        ));
     }
     (out, map)
 }
