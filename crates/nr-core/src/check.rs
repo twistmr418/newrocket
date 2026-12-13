@@ -102,6 +102,7 @@ pub fn run(
         sim_notes = crate::sim::fill_flights(design, o.simulate);
     }
     let mut aliases = aliases.clone();
+    aliases.know_library(lib);
     for (part, id) in &o.assign {
         lib.get(id)
             .ok_or(format!("'{id}' is not in the materials library"))?;

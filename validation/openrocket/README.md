@@ -49,3 +49,13 @@ as C_N/α and the aerodynamics test compares only at angles of 2–10°, where
 that ratio is clean. For one- and two-fin sets the lift depends on which
 roll direction the wind comes from, which the file does not store, so the
 test checks that OpenRocket's value lies within our range over roll angle.
+
+To regenerate `edited_mass_2309.csv` (checks that OpenRocket opens files
+our `.ork` editor saves):
+
+```sh
+for f in 3D_printable_nose_cone_and_fins ARC_payload_rocket Chute_release Deployable_payload; do
+  cargo run -p nr-core --example orkedit_demo -- or2309/$f.ork /tmp/$f.ork
+done
+java -Djava.awt.headless=true -cp OpenRocket-23.09.jar:. DumpMass /tmp/*.ork
+```

@@ -1,0 +1,9 @@
+# Structure mass (kg), CG (m), longitudinal and roll inertia (kg m²) that OpenRocket 23.09
+# computes for or2309 designs after `cargo run -p nr-core --example orkedit_demo` edited them
+# (fins: 4 of them, 100 mm high, aluminium 2700 kg/m³; first body tube 100 mm longer),
+# printed by DumpMass.java. Checks that OpenRocket opens files we save and agrees on the result.
+design,mass,cg,i_long,i_roll
+3D_printable_nose_cone_and_fins,0.157004,0.360481,0.00229449,0.00051847
+ARC_payload_rocket,0.435837,0.767725,0.06753755,0.00100754
+Chute_release,1.604206,0.723074,0.28260880,0.00636369
+Deployable_payload,0.139236,0.417551,0.00530072,0.00022698
