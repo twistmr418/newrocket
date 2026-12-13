@@ -1,0 +1,161 @@
+/** Shapes of what the Rust side sends (see app/src-tauri/src/main.rs). */
+
+export interface GeoPart {
+  index: number;
+  id: string;
+  name: string;
+  kind: string;
+  parent: number | null;
+  stage: number;
+  x: number;
+  length: number;
+  mass: number;
+  material: string | null;
+  library_id: string | null;
+  shape: "body" | "fins" | "tubefins" | "tube" | "lug" | "ring" | "recovery" | "railbutton" | "other";
+  profile?: [number, number][];
+  thickness?: number;
+  count?: number;
+  outline?: [number, number][];
+  cant?: number;
+  roll?: number;
+  cross_section?: string;
+  root_radius?: number;
+  outer_radius?: number;
+  inner_radius?: number;
+  canopy_radius?: number;
+  height?: number;
+}
+
+export interface GeoMotor {
+  mount: number;
+  name: string;
+  x: number;
+  length: number;
+  radius: number;
+  count: number;
+}
+
+export interface Geometry {
+  name: string;
+  designer: string | null;
+  length: number;
+  max_radius: number;
+  parts: GeoPart[];
+  motors: GeoMotor[];
+}
+
+export interface PartInfo {
+  index: number;
+  id: string;
+  name: string;
+  kind: string;
+  depth: number;
+  stage: number;
+  material: string | null;
+  library_id: string | null;
+  properties: [string, string][];
+  mass: number;
+}
+
+export interface SimulationInfo {
+  index: number;
+  name: string;
+  max_mach: number | null;
+  apogee: number | null;
+  has_data: boolean;
+}
+
+export interface Stability {
+  mass: number;
+  structure_mass: number;
+  cg: number;
+  cp: number;
+  cna: number;
+  margin_calibers: number;
+  motors: string[];
+}
+
+export interface Workspace {
+  path: string;
+  file_name: string;
+  name: string;
+  designer: string | null;
+  length: number;
+  max_diameter: number;
+  parts: PartInfo[];
+  simulations: SimulationInfo[];
+  stability: Stability;
+  geometry: Geometry;
+  warnings: string[];
+  dirty: boolean;
+  can_undo: boolean;
+  can_redo: boolean;
+}
+
+export interface MaterialInfo {
+  id: string;
+  name: string;
+  category: string;
+  description: string | null;
+  density: number | null;
+}
+
+export type Status = "pass" | "marginal" | "fail" | "no_data";
+
+export interface Station {
+  x: number;
+  chord: number;
+  span: number | null;
+  peak: number;
+  history: [number, number][];
+}
+
+export interface ScenePart {
+  component: number;
+  name: string;
+  status: Status;
+  material: string | null;
+  peak_temperature: number | null;
+  peak_stress: number | null;
+  utilisation: number | null;
+  checks: { name: string; status: Status; detail: string }[];
+  stations: Station[];
+  util_profile: [number, number][];
+}
+
+export interface SceneData {
+  design: string;
+  simulation: string;
+  max_mach: number;
+  status: Status;
+  assumptions: string[];
+  warnings: string[];
+  factor_of_safety: number;
+  temperature_range: [number, number];
+  peak_range: [number, number];
+  flight_end: number;
+  parts: ScenePart[];
+}
+
+export interface FlightBranch {
+  name: string;
+  columns: Partial<Record<
+    "time" | "altitude" | "east" | "north" | "zenith" | "azimuth" | "speed" | "mach" | "thrust" | "acceleration" | "aoa",
+    number[]
+  >>;
+  events: { time: number; kind: string; part: number | null }[];
+}
+
+export interface Flight {
+  name: string;
+  summary: Record<string, number>;
+  branches: FlightBranch[];
+}
+
+export interface CheckReply {
+  scene: SceneData;
+  report: { status: Status; simulation: string; max_mach: number };
+  flight: Flight | null;
+  notes: string[];
+}

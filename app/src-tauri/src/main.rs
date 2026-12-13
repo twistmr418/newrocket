@@ -10,9 +10,11 @@
 use nr_core::check::{self, CheckOptions};
 use nr_core::design::Design;
 use nr_core::materials::{Aliases, Library};
+use nr_core::orkedit::OrkFile;
 use serde::Serialize;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 /// The materials library and name rules, loaded once.
@@ -22,11 +24,25 @@ struct Materials {
     aliases: Aliases,
 }
 
-type State = Arc<Materials>;
+/// The open design, with undo and redo.
+struct Session {
+    path: PathBuf,
+    file: OrkFile,
+    design: Design,
+    undo: Vec<OrkFile>,
+    redo: Vec<OrkFile>,
+    dirty: bool,
+}
+
+struct AppState {
+    materials: Arc<Materials>,
+    session: Mutex<Option<Session>>,
+}
 
 #[derive(Serialize)]
 struct PartInfo {
     index: usize,
+    id: String,
     name: String,
     kind: String,
     depth: usize,
@@ -35,6 +51,9 @@ struct PartInfo {
     material: Option<String>,
     /// Library material it resolves to, if any.
     library_id: Option<String>,
+    /// Editable properties as (OpenRocket element name, value as written).
+    properties: Vec<(String, String)>,
+    mass: f64,
 }
 
 #[derive(Serialize)]
@@ -47,16 +66,24 @@ struct SimulationInfo {
     has_data: bool,
 }
 
+/// Everything the window shows about the open design.
 #[derive(Serialize)]
-struct DesignInfo {
+struct Workspace {
     path: String,
+    file_name: String,
     name: String,
     designer: Option<String>,
     length: f64,
     max_diameter: f64,
     parts: Vec<PartInfo>,
     simulations: Vec<SimulationInfo>,
+    stability: nr_core::stability::Stability,
+    /// Shapes for the 3D scene (see `nr_core::viewer::geometry`).
+    geometry: Value,
     warnings: Vec<String>,
+    dirty: bool,
+    can_undo: bool,
+    can_redo: bool,
 }
 
 #[derive(Serialize)]
@@ -65,25 +92,34 @@ struct MaterialInfo {
     name: String,
     category: String,
     description: Option<String>,
+    density: Option<f64>,
 }
 
 #[derive(Serialize)]
 struct CheckReply {
-    /// The self-contained 3D viewer page.
-    viewer: String,
+    /// Per-part results for the 3D scene (see `nr_core::viewer::data`).
+    scene: Value,
     report: nr_core::report::Report,
-    /// Full results, as `nr check --json` writes them.
-    results: serde_json::Value,
+    /// The flight that was checked, for the replay.
+    flight: Value,
     notes: Vec<String>,
 }
 
-fn read(path: &str) -> Result<(Design, Vec<String>), String> {
-    let mut design = nr_core::ork::read_file(Path::new(path)).map_err(|e| e.to_string())?;
-    let notes = nr_core::motordb::fill_missing(&mut design, &[]);
-    Ok((design, notes))
+fn aliases(m: &Materials) -> Aliases {
+    let mut a = m.aliases.clone();
+    a.know_library(&m.lib);
+    a
 }
 
-fn info(path: &str, design: &Design, m: &Materials) -> DesignInfo {
+fn load(file: &OrkFile) -> Result<Design, String> {
+    let mut design = file.design().map_err(|e| e.to_string())?;
+    nr_core::motordb::fill_missing(&mut design, &[]);
+    Ok(design)
+}
+
+fn workspace(s: &Session, m: &Materials) -> Workspace {
+    let design = &s.design;
+    let al = aliases(m);
     let parts = design
         .components
         .iter()
@@ -98,15 +134,17 @@ fn info(path: &str, design: &Design, m: &Materials) -> DesignInfo {
             let material = c.material.as_ref().map(|x| x.name.clone());
             PartInfo {
                 index,
+                id: c.id.clone(),
                 name: c.name.clone(),
                 kind: c.kind.clone(),
                 depth,
                 stage: c.stage,
-                library_id: m
-                    .aliases
+                library_id: al
                     .resolve_part(&c.name, material.as_deref())
                     .map(str::to_string),
                 material,
+                properties: s.file.properties(&c.id).unwrap_or_default(),
+                mass: c.mass,
             }
         })
         .collect();
@@ -122,28 +160,140 @@ fn info(path: &str, design: &Design, m: &Materials) -> DesignInfo {
             has_data: s.branches.first().is_some_and(|b| !b.is_empty()),
         })
         .collect();
-    DesignInfo {
-        path: path.to_string(),
+    Workspace {
+        path: s.path.display().to_string(),
+        file_name: s
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         name: design.name.clone(),
         designer: design.designer.clone(),
         length: design.length(),
         max_diameter: 2.0 * design.max_radius(),
         parts,
         simulations,
+        stability: nr_core::stability::at_launch(design, None, 0.3),
+        geometry: nr_core::viewer::geometry(design, Some(&al)),
         warnings: design.warnings.clone(),
+        dirty: s.dirty,
+        can_undo: !s.undo.is_empty(),
+        can_redo: !s.redo.is_empty(),
     }
 }
 
-#[tauri::command]
-fn open_design(path: String, state: tauri::State<State>) -> Result<DesignInfo, String> {
-    let (design, _) = read(&path)?;
-    Ok(info(&path, &design, &state))
+type St<'a> = tauri::State<'a, AppState>;
+
+fn with_session<T>(
+    state: &St,
+    f: impl FnOnce(&mut Session, &Materials) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut guard = state.session.lock().map_err(|e| e.to_string())?;
+    let s = guard.as_mut().ok_or("no design is open")?;
+    f(s, &state.materials)
+}
+
+/// Apply an edit with undo: keep the old file, re-read the design.
+fn edit(
+    state: &St,
+    f: impl FnOnce(&mut OrkFile, &Materials) -> Result<(), String>,
+) -> Result<Workspace, String> {
+    with_session(state, |s, m| {
+        let mut next = s.file.clone();
+        f(&mut next, m)?;
+        let design = load(&next)?;
+        s.undo.push(std::mem::replace(&mut s.file, next));
+        s.redo.clear();
+        s.design = design;
+        s.dirty = true;
+        Ok(workspace(s, m))
+    })
 }
 
 #[tauri::command]
-fn library(state: tauri::State<State>) -> Vec<MaterialInfo> {
-    state
-        .lib
+fn open_design(path: String, state: St) -> Result<Workspace, String> {
+    let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
+    let design = load(&file)?;
+    let s = Session {
+        path: PathBuf::from(&path),
+        file,
+        design,
+        undo: Vec::new(),
+        redo: Vec::new(),
+        dirty: false,
+    };
+    let w = workspace(&s, &state.materials);
+    *state.session.lock().map_err(|e| e.to_string())? = Some(s);
+    Ok(w)
+}
+
+#[tauri::command]
+fn edit_part(id: String, property: String, value: String, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set(&id, &property, &value))
+}
+
+#[tauri::command]
+fn rename_part(id: String, name: String, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.rename(&id, &name))
+}
+
+/// Give a part a library material; it is written into the design as
+/// "Name [id]" with the library density, so it survives saving.
+#[tauri::command]
+fn set_part_material(id: String, library_id: String, state: St) -> Result<Workspace, String> {
+    edit(&state, |f, m| {
+        let mat = m
+            .lib
+            .get(&library_id)
+            .ok_or(format!("'{library_id}' is not in the materials library"))?;
+        // Without a library density (generic laminates vary), the part
+        // keeps the density in the file and only the material changes.
+        let density = mat.property_at("density", 293.15).ok();
+        f.set_material(&id, &format!("{} [{}]", mat.name, mat.id), density)
+    })
+}
+
+#[tauri::command]
+fn undo(state: St) -> Result<Workspace, String> {
+    with_session(&state, |s, m| {
+        let prev = s.undo.pop().ok_or("nothing to undo")?;
+        s.design = load(&prev)?;
+        s.redo.push(std::mem::replace(&mut s.file, prev));
+        s.dirty = true;
+        Ok(workspace(s, m))
+    })
+}
+
+#[tauri::command]
+fn redo(state: St) -> Result<Workspace, String> {
+    with_session(&state, |s, m| {
+        let next = s.redo.pop().ok_or("nothing to redo")?;
+        s.design = load(&next)?;
+        s.undo.push(std::mem::replace(&mut s.file, next));
+        s.dirty = true;
+        Ok(workspace(s, m))
+    })
+}
+
+/// Save to `path`, or over the open file when `None`.
+#[tauri::command]
+fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
+    with_session(&state, |s, m| {
+        let to = path.map(PathBuf::from).unwrap_or_else(|| s.path.clone());
+        std::fs::write(&to, s.file.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
+        s.path = to;
+        s.dirty = false;
+        Ok(workspace(s, m))
+    })
+}
+
+#[tauri::command]
+fn library(state: St) -> Vec<MaterialInfo> {
+    library_of(&state.materials)
+}
+
+fn library_of(m: &Materials) -> Vec<MaterialInfo> {
+    m.lib
         .materials
         .values()
         .map(|m| MaterialInfo {
@@ -151,8 +301,14 @@ fn library(state: tauri::State<State>) -> Vec<MaterialInfo> {
             name: m.name.clone(),
             category: m.category.clone(),
             description: m.description.clone(),
+            density: m.property_at("density", 293.15).ok(),
         })
         .collect()
+}
+
+#[tauri::command]
+fn materials_dir(state: St) -> String {
+    state.materials.dir.display().to_string()
 }
 
 /// A design named on the command line (`nr-app rocket.ork`, or "Open with").
@@ -163,43 +319,39 @@ fn startup_file() -> Option<String> {
         .find(|a| !a.starts_with('-') && Path::new(a).is_file())
 }
 
+/// A flight for the replay without a check; flights OpenRocket left
+/// without data are flown by our simulator.
 #[tauri::command]
-fn materials_dir(state: tauri::State<State>) -> String {
-    state.dir.display().to_string()
+async fn flight(sim: usize, state: St<'_>) -> Result<Value, String> {
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        nr_core::sim::fill_flights(&mut design, false);
+        Ok(nr_core::viewer::flight(&design, sim, 800))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-/// Run the check off the UI thread: with FE models it takes a minute.
+/// Run the check on the design as edited, off the UI thread: with FE
+/// models it takes a minute.
 #[tauri::command]
-async fn run_check(
-    path: String,
-    options: CheckOptions,
-    state: tauri::State<'_, State>,
-) -> Result<CheckReply, String> {
-    let m = Arc::clone(&state);
+async fn run_check(options: CheckOptions, state: St<'_>) -> Result<CheckReply, String> {
+    let m = Arc::clone(&state.materials);
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut design, motor_notes) = read(&path)?;
-        let mut options = options;
-        options.notes.extend(
-            motor_notes
-                .iter()
-                .filter(|n| n.contains("thrust curve from"))
-                .cloned(),
-        );
         let out = check::run(&mut design, &m.lib, &m.aliases, &options)?;
-        let viewer = nr_core::viewer::render(
+        let scene = nr_core::viewer::data(
             &design,
             &out.report,
             &out.heating,
             out.strength.as_ref(),
             options.fs,
         );
-        let mut notes = motor_notes;
-        notes.extend(out.sim_notes.iter().cloned());
         Ok(CheckReply {
-            viewer,
-            results: out.to_json(),
+            scene,
+            flight: nr_core::viewer::flight(&design, out.sim, 800),
             report: out.report,
-            notes,
+            notes: out.sim_notes,
         })
     })
     .await
@@ -235,14 +387,24 @@ fn main() {
             let dir = find_materials(app)?;
             let lib = Library::load_dir(&dir.join("library")).map_err(|e| e.to_string())?;
             let aliases = Aliases::load(&dir.join("aliases.toml")).map_err(|e| e.to_string())?;
-            app.manage::<State>(Arc::new(Materials { dir, lib, aliases }));
+            app.manage(AppState {
+                materials: Arc::new(Materials { dir, lib, aliases }),
+                session: Mutex::new(None),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            edit_part,
+            rename_part,
+            set_part_material,
+            undo,
+            redo,
+            save_design,
             library,
             materials_dir,
             startup_file,
+            flight,
             run_check
         ])
         .run(tauri::generate_context!())
@@ -253,41 +415,138 @@ fn main() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn example_design_lists_parts_flights_and_materials() {
+    pub(super) fn materials() -> Materials {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let m = Materials {
+        Materials {
             lib: Library::load_dir(&root.join("materials/library")).unwrap(),
             aliases: Aliases::load(&root.join("materials/aliases.toml")).unwrap(),
             dir: root.join("materials"),
-        };
-        let path = root.join("validation/openrocket/examples/Dual parachute deployment.ork");
-        let path = path.to_str().unwrap();
-        let (design, _) = read(path).unwrap();
-        let i = info(path, &design, &m);
-        assert_eq!(i.parts.len(), 18);
-        assert_eq!(i.simulations.len(), 6);
-        let nose = &i.parts[0];
+        }
+    }
+
+    pub(super) fn session() -> Session {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/openrocket/examples/Dual parachute deployment.ork");
+        let file = OrkFile::open_path(&path).unwrap();
+        Session {
+            design: load(&file).unwrap(),
+            path,
+            file,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dirty: false,
+        }
+    }
+
+    #[test]
+    fn workspace_lists_parts_flights_materials_and_shapes() {
+        let m = materials();
+        let w = workspace(&session(), &m);
+        assert_eq!(w.parts.len(), 18);
+        assert_eq!(w.simulations.len(), 6);
+        let nose = &w.parts[0];
         assert_eq!(nose.kind, "nosecone");
         assert_eq!(nose.library_id.as_deref(), Some("generic-glass-epoxy"));
-        assert!(i.parts.iter().any(|p| p.depth == 2));
-        // The check the Run button makes, with a material picked for the fins.
-        let (mut d, _) = read(path).unwrap();
-        let opts = CheckOptions {
-            sim: Some(2),
-            assign: vec![("Trapezoidal fin set".into(), "al-6061-t6".into())],
-            ..Default::default()
-        };
-        let out = check::run(&mut d, &m.lib, &m.aliases, &opts).unwrap();
-        let fins = out
+        assert!(nose.properties.iter().any(|(k, _)| k == "length"));
+        assert!(w.parts.iter().any(|p| p.depth == 2));
+        assert!(w.stability.margin_calibers > 1.0);
+        assert_eq!(w.geometry["parts"].as_array().unwrap().len(), 18);
+        assert_eq!(w.geometry["motors"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn library_material_survives_save_and_check() {
+        let m = materials();
+        let mut s = session();
+        let fins = s
+            .design
+            .components
+            .iter()
+            .find(|c| c.kind == "trapezoidfinset")
+            .unwrap()
+            .id
+            .clone();
+        let al = m.lib.get("al-6061-t6").unwrap();
+        s.file
+            .set_material(&fins, &format!("{} [{}]", al.name, al.id), Some(2700.0))
+            .unwrap();
+        let mut d = nr_core::ork::read_bytes(&s.file.to_bytes()).unwrap();
+        let out = check::run(
+            &mut d,
+            &m.lib,
+            &m.aliases,
+            &CheckOptions {
+                sim: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let p = out
             .report
             .parts
             .iter()
             .find(|p| p.name == "Trapezoidal fin set")
             .unwrap();
-        assert_eq!(fins.library_id.as_deref(), Some("al-6061-t6"));
-        let page =
-            nr_core::viewer::render(&d, &out.report, &out.heating, out.strength.as_ref(), 1.5);
-        assert!(page.contains("Trapezoidal fin set"));
+        assert_eq!(p.library_id.as_deref(), Some("al-6061-t6"));
+        let f = nr_core::viewer::flight(&d, out.sim, 800);
+        let alt = f["branches"][0]["columns"]["altitude"].as_array().unwrap();
+        assert!(alt.len() <= 801 && alt.len() > 100);
+    }
+}
+
+/// Writes the replies the front end gets for the example design, so the UI
+/// can be previewed in a plain browser with a mocked backend:
+/// `NR_FIXTURES=/tmp/fx cargo test -p nr-app dump_fixtures -- --ignored`.
+#[cfg(test)]
+mod fixtures {
+    use super::tests::{materials, session};
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn dump_fixtures() {
+        let dir = PathBuf::from(std::env::var("NR_FIXTURES").unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = materials();
+        let s = session();
+        let write = |name: &str, v: &dyn erased::Ser| {
+            std::fs::write(dir.join(name), v.json()).unwrap();
+        };
+        write("workspace.json", &workspace(&s, &m));
+        let lib: Vec<MaterialInfo> = library_of(&m);
+        write("library.json", &lib);
+        let mut d = s.design.clone();
+        nr_core::sim::fill_flights(&mut d, false);
+        write("flight.json", &nr_core::viewer::flight(&d, 2, 800));
+        let options = CheckOptions {
+            sim: Some(2),
+            ..Default::default()
+        };
+        let mut d = s.design.clone();
+        let out = check::run(&mut d, &m.lib, &m.aliases, &options).unwrap();
+        let reply = CheckReply {
+            scene: nr_core::viewer::data(
+                &d,
+                &out.report,
+                &out.heating,
+                out.strength.as_ref(),
+                options.fs,
+            ),
+            flight: nr_core::viewer::flight(&d, out.sim, 800),
+            report: out.report,
+            notes: out.sim_notes,
+        };
+        write("check.json", &reply);
+    }
+
+    mod erased {
+        pub trait Ser {
+            fn json(&self) -> String;
+        }
+        impl<T: serde::Serialize> Ser for T {
+            fn json(&self) -> String {
+                serde_json::to_string(self).unwrap()
+            }
+        }
     }
 }

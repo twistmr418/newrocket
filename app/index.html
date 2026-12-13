@@ -4,32 +4,81 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>newrocket</title>
-  <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-  <header>
-    <h1>newrocket</h1>
-    <button id="open" class="primary">Open design…</button>
-    <span id="file" class="sub">No design open</span>
-    <span class="spacer"></span>
-    <label>Flight <select id="sim" disabled></select></label>
-    <label title="Finite-element models of tubes, noses and fins (needs CalculiX)"><input type="checkbox" id="fea"> FE models</label>
-    <label title="3D heat conduction in fins and nose cones, and thermal stress with FE models"><input type="checkbox" id="conduction"> Heat conduction</label>
-    <label title="Factor of safety on stresses">FS <input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
-    <button id="run" class="primary" disabled>Run check</button>
-  </header>
-  <aside id="parts">
-    <h2>Parts and materials</h2>
-    <p class="sub">Open an OpenRocket <code>.ork</code> file to list its parts. Pick a library material for any part to check it with that material.</p>
-  </aside>
-  <main id="main">
-    <div id="empty">
-      <h2>Will it survive?</h2>
-      <p>Open an OpenRocket design, choose a flight and run the check. You get every part's peak temperature, stresses and verdict, on a 3D model you can colour by heat, stress or margin.</p>
+  <div id="stage" aria-label="3D view of the rocket"></div>
+
+  <header class="bar">
+    <div class="brand" aria-label="newrocket">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2c3 2.6 4.4 6.2 4.4 10.4V17h-8.8v-4.6C7.6 8.2 9 4.6 12 2z" fill="currentColor"/><path d="M7.6 13.5 4.5 17.5v2.2l3.1-1.6zM16.4 13.5l3.1 4v2.2l-3.1-1.6z" fill="#e3a83c"/><path d="M10 18.2h4l-.9 3.4h-2.2z" fill="#ed6925"/></svg>
+      <span>newrocket</span>
     </div>
-    <iframe id="viewer" title="3D results viewer" hidden></iframe>
-  </main>
-  <footer id="status" role="status" aria-live="polite"></footer>
+    <div class="file" id="file" hidden>
+      <span id="fileName"></span><span id="dirty" class="dirty" title="Unsaved changes" hidden></span>
+    </div>
+    <div class="tools">
+      <button id="open" class="ghost" title="Open an OpenRocket design (Ctrl+O)">Open</button>
+      <button id="save" class="ghost" title="Save (Ctrl+S)" disabled>Save</button>
+      <button id="saveAs" class="ghost" title="Save as a new file" disabled>Save as</button>
+      <button id="undo" class="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 7 4 12l5 5M4.5 12H14a6 6 0 0 1 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="m15 7 5 5-5 5M19.5 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <span class="spacer"></span>
+    <label class="flight" title="The flight the check follows">
+      <span>Flight</span>
+      <select id="sim" disabled></select>
+    </label>
+    <details class="options" id="options">
+      <summary title="Check settings">Settings</summary>
+      <div class="pop">
+        <label class="switch"><input type="checkbox" id="fea"><span>Finite-element models</span><small>Tubes, noses and fins in CalculiX: stress maps, buckling, fin modes. Up to a minute.</small></label>
+        <label class="switch"><input type="checkbox" id="conduction"><span>3D heat conduction</span><small>Heat spreading through fins and nose tips, and thermal stress with FE models.</small></label>
+        <label class="num"><span>Factor of safety</span><input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
+      </div>
+    </details>
+    <button id="run" class="primary" disabled>Run check</button>
+    <span id="verdict" class="verdict" hidden></span>
+  </header>
+
+  <nav id="tree" class="panel left" aria-label="Parts" hidden>
+    <div class="panel-head"><h2>Parts</h2><span id="partCount" class="muted"></span></div>
+    <ul id="partList" role="tree"></ul>
+  </nav>
+
+  <aside id="inspector" class="panel right" aria-live="polite" hidden></aside>
+
+  <div id="dock" class="dock" hidden>
+    <div class="modes" role="radiogroup" aria-label="View">
+      <button role="radio" data-mode="model" aria-checked="true">Model</button>
+      <button role="radio" data-mode="xray" aria-checked="false">Cut-away</button>
+      <button role="radio" data-mode="heat" aria-checked="false" disabled>Heat</button>
+      <button role="radio" data-mode="stress" aria-checked="false" disabled>Stress</button>
+      <button role="radio" data-mode="verdict" aria-checked="false" disabled>Verdict</button>
+      <button role="radio" data-mode="flight" aria-checked="false">Flight</button>
+    </div>
+    <div class="timeline" id="timeline" hidden>
+      <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 24 24" width="16" height="16"><path id="playIcon" d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Flight time">
+      <div class="modes cams" role="radiogroup" aria-label="Camera">
+        <button role="radio" data-cam="range" aria-checked="true" title="A tracking camera out on the range (C)">Range</button>
+        <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C)">Chase</button>
+      </div>
+      <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
+    </div>
+    <div class="telemetry" id="telemetry" hidden></div>
+  </div>
+
+  <div id="legend" class="legend" hidden></div>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+
+  <section id="welcome" class="welcome">
+    <h1>Will it survive?</h1>
+    <p>Open an OpenRocket design to see it on the pad. Change parts and materials, then run the check: every part's heating, stress and flutter margin, and the flight replayed in 3D.</p>
+    <button id="welcomeOpen" class="primary big">Open a design</button>
+    <p class="muted small">Or drop a <code>.ork</code> path on the command line: <code>nr-app rocket.ork</code></p>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

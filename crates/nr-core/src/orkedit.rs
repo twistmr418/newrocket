@@ -252,27 +252,48 @@ impl OrkFile {
 
     /// Give a part a material by name and density (kg/m³ for bulk, kg/m²
     /// for surface, kg/m for line materials), keeping its material type.
-    pub fn set_material(&mut self, part_id: &str, name: &str, density: f64) -> Result<(), String> {
-        if !(density.is_finite() && density > 0.0) {
-            return Err(format!("material density {density} is not valid"));
+    /// Sets a part's material. `density` (kg/m³) applies to bulk
+    /// materials only: with `None`, or for surface and line materials
+    /// (parachute cloth, cords) whose density is per area or length, the
+    /// file's own density is kept and only the name changes.
+    pub fn set_material(
+        &mut self,
+        part_id: &str,
+        name: &str,
+        density: Option<f64>,
+    ) -> Result<(), String> {
+        if let Some(d) = density {
+            if !(d.is_finite() && d > 0.0) {
+                return Err(format!("material density {d} is not valid"));
+            }
         }
-        let kind = {
+        let (kind, existing) = {
             let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
             let range = self.part(&doc, part_id)?;
             let node = doc
                 .descendants()
                 .find(|n| n.range() == range)
                 .expect("found above");
-            node.children()
-                .find(|c| c.has_tag_name("material"))
-                .and_then(|m| m.attribute("type"))
-                .unwrap_or("bulk")
-                .to_string()
+            let mat = node.children().find(|c| c.has_tag_name("material"));
+            (
+                mat.and_then(|m| m.attribute("type"))
+                    .unwrap_or("bulk")
+                    .to_string(),
+                mat.and_then(|m| m.attribute("density")).map(str::to_string),
+            )
+        };
+        let density = match (kind.as_str(), density) {
+            ("bulk", Some(d)) => d.to_string(),
+            _ => existing.ok_or(format!("part {part_id} has no material density to keep"))?,
         };
         self.put(
             part_id,
             "material",
-            &format!(" type=\"{}\" density=\"{density}\"", escape(&kind)),
+            &format!(
+                " type=\"{}\" density=\"{}\"",
+                escape(&kind),
+                escape(&density)
+            ),
             &escape(name),
         )
     }
@@ -343,6 +364,28 @@ mod tests {
     }
 
     #[test]
+    fn material_without_density_keeps_the_file_density() {
+        let mut f = OrkFile::open_path(&example()).unwrap();
+        let d = f.design().unwrap();
+        let chute = d.components.iter().find(|c| c.kind == "parachute").unwrap();
+        let nose = &d.components[0];
+        let (chute_d, nose_d) = (
+            chute.material.as_ref().unwrap().density,
+            nose.material.as_ref().unwrap().density,
+        );
+        // Cloth is per area: a bulk density must not overwrite it.
+        f.set_material(&chute.id, "Nylon [generic-nylon]", Some(1140.0))
+            .unwrap();
+        f.set_material(&nose.id, "Glass/epoxy [generic-glass-epoxy]", None)
+            .unwrap();
+        let d2 = ork::read_bytes(&f.to_bytes()).unwrap();
+        let c2 = d2.components.iter().find(|c| c.id == chute.id).unwrap();
+        assert_eq!(c2.material.as_ref().unwrap().density, chute_d);
+        assert_eq!(c2.material.as_ref().unwrap().name, "Nylon [generic-nylon]");
+        assert_eq!(d2.components[0].material.as_ref().unwrap().density, nose_d);
+    }
+
+    #[test]
     fn fin_and_material_edits_round_trip() {
         let mut f = OrkFile::open_path(&example()).unwrap();
         let d = f.design().unwrap();
@@ -354,7 +397,8 @@ mod tests {
         let id = d.components[fins].id.clone();
         f.set(&id, "fincount", "4").unwrap();
         f.set(&id, "height", "0.1").unwrap();
-        f.set_material(&id, "Aluminium 6061-T6", 2700.0).unwrap();
+        f.set_material(&id, "Aluminium 6061-T6", Some(2700.0))
+            .unwrap();
         f.rename(&id, "Fins <new>").unwrap();
         let props = f.properties(&id).unwrap();
         assert!(
