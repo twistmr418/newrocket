@@ -1,7 +1,7 @@
 id = "generic-phenolic"
 name = "Phenolic tubing (generic)"
 category = "composite"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry for paper-based phenolic (kraft phenolic tubing). Strengths are the lowest of NEMA paper grades X, XX and XXX sheet; wound tubes may differ."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -24,3 +24,41 @@ unit = "J/(kg*K)"
 value = 1380.0
 source = "et-c"
 note = "Phenolic (Bakelite), wood filler, 1.38 kJ/(kg·K)."
+
+[sources.engineersedge-phenolic]
+title = "Engineers Edge, Phenolic Plastics Specifications and Engineering Data (NEMA grades)"
+url = "https://www.engineersedge.com/materials/phenolic_plastics_engineering_data_table_13470.htm"
+accessed = "2026-12-13"
+
+[properties.compressive_strength]
+unit = "Pa"
+value = 1.31e+08
+basis = "minimum"
+source = "engineersedge-phenolic"
+note = "Edgewise (in-plane, as a tube wall is loaded), lowest of grades X/XX/XXX: 19,000 psi (grade X)."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 8.274e+07
+basis = "minimum"
+source = "engineersedge-phenolic"
+note = "Crosswise, lowest grade: 12,000 psi (XXX)."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 8.136e+07
+basis = "minimum"
+source = "engineersedge-phenolic"
+note = "Crosswise, lowest grade: 11,800 psi (XXX)."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 6.895e+09
+basis = "minimum"
+source = "engineersedge-phenolic"
+note = "Crosswise, lowest grade: listed as 1,000 PSI, read as 1,000 ksi (1.0e6 psi), the usual magnitude for paper phenolic."
+
+[limits.max_service]
+value = 413.71
+source = "engineersedge-phenolic"
+note = "285 °F maximum continuous operating temperature, all paper grades."

@@ -1,7 +1,7 @@
 id = "generic-petg"
 name = "PETG, 3D printed (generic)"
 category = "plastic"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry for 3D-printed PETG. Strengths are from printed test bars of one commercial filament; the weaker of the two print directions is used where both are given."
 
 [sources.all3dp]
 title = "All3DP, PLA and PETG glass transition temperature"
@@ -23,3 +23,26 @@ note = "PET value used for PETG."
 value = 353.15
 source = "all3dp"
 note = "Lower end of the 80–85 °C range given by the source."
+
+[sources.polylite-petg]
+title = "Polymaker, PolyLite PETG Technical Data Sheet V5.4"
+url = "https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_PETG_TDS_EN_V5.4.pdf"
+accessed = "2026-12-13"
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 4.28e+07
+source = "polylite-petg"
+note = "Printed, Z direction, ISO 527: 42.8 MPa. X-Y is 50.8 MPa."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 6.96e+07
+source = "polylite-petg"
+note = "Printed, X-Y, ISO 178: 69.6 MPa. No Z value given."
+
+[properties.youngs_modulus]
+unit = "Pa"
+value = 1.8987e+09
+source = "polylite-petg"
+note = "Printed, Z direction, ISO 527: 1899 MPa (X-Y 2117 MPa)."

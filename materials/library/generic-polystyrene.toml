@@ -1,7 +1,7 @@
 id = "generic-polystyrene"
 name = "Polystyrene, solid (generic)"
 category = "plastic"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry for solid (general-purpose) polystyrene, e.g. moulded nose cones. Strengths are typical values for crystal polystyrene sheet."
 
 [sources.et-k]
 title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
@@ -34,3 +34,26 @@ note = "Polystyrene."
 value = 373.15
 source = "protolabs"
 note = "100 °C, general-purpose polystyrene."
+
+[sources.perspex-ps]
+title = "Perspex Distribution, Polystyrene Typical Physical Properties"
+url = "https://www.perspex.co.uk/Perspex/media/General/technical-library/Typical%20Physical%20Properties/Polystyrene-Typical-Physical-Properties.pdf"
+accessed = "2026-12-13"
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 5.5e+07
+source = "perspex-ps"
+note = "General-purpose polystyrene, tensile strength at break, ISO 527."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 8.0e+07
+source = "perspex-ps"
+note = "Flexural strength at yield, 80 MPa."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 3.3e+09
+source = "perspex-ps"
+note = "ISO 178."
