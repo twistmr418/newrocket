@@ -289,3 +289,17 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .verdicts ol li .part-jump { justify-self: start; font-weight: 600; font-size: 13px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--c); text-underline-offset: 3px; }
 .verdicts ol li span { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .verdicts details > summary span::before { transition: none; } }
+
+/* Part guide: what a part is, beside the parts panel. */
+.part-guide { position: fixed; z-index: 9; width: 300px; padding: 14px 16px; border-radius: var(--r-md, 10px);
+  background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop);
+  border: 1px solid var(--line, rgba(22, 24, 29, 0.08)); backdrop-filter: blur(14px); pointer-events: none;
+  animation: guide-in 0.16s ease-out; }
+.part-guide h4 { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.part-guide h4 small { font-weight: 500; font-size: 12px; color: var(--accent); }
+.part-guide dl { margin: 0; display: grid; gap: 2px; }
+.part-guide dt { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+.part-guide dd { margin: 0; font-size: 13px; line-height: 1.45; }
+.part-guide .facts { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line, rgba(22, 24, 29, 0.08)); font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+@keyframes guide-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .part-guide { animation: none; } }

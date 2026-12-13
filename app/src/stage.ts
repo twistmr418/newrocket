@@ -55,12 +55,32 @@ function skyDome(): THREE.Mesh {
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
       uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
+      float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x){
+        vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p){ float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
       void main(){
         float h = clamp(vDir.y, -0.2, 1.0);
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.3, h));
         c = mix(c, top, smoothstep(0.25, 1.0, h));
         float sun = max(dot(normalize(vDir), sunDir), 0.0);
         c += vec3(1.0, 0.95, 0.85) * pow(sun, 24.0) * 0.33 + vec3(1.0, 0.9, 0.8) * pow(sun, 900.0) * 1.2;
+        // Fair-weather cumulus and high cirrus, projected onto a cloud deck
+        // so they flatten and crowd towards the horizon.
+        if (vDir.y > 0.02) {
+          vec2 deck = vDir.xz / (vDir.y + 0.08);
+          float cu = fbm(vec3(deck * 1.6, 3.1));
+          cu = smoothstep(0.56, 0.78, cu);
+          float ci = fbm(vec3(deck.x * 0.6, deck.y * 4.0, 9.7));
+          ci = smoothstep(0.55, 0.9, ci) * 0.35;
+          float fade = smoothstep(0.02, 0.18, vDir.y);
+          float lit = 0.82 + 0.18 * max(dot(normalize(vDir), sunDir), 0.0);
+          vec3 cloud = mix(vec3(0.80, 0.82, 0.86), vec3(1.0, 0.99, 0.96), lit);
+          c = mix(c, cloud, (cu * 0.9 + ci) * fade);
+        }
         if (vDir.y < 0.0) c = mix(c, horizon * 0.35, smoothstep(0.0, -0.2, vDir.y));
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -242,6 +262,11 @@ export class Stage {
    */
   camMode: "range" | "chase" = "range";
   private rangeCam = new THREE.Vector3();
+  /** The tracking camera's aim and zoom, eased like a person on a tripod. */
+  private aim: THREE.Vector3 | null = null;
+  private zoom = 0;
+  private lastTick = 0;
+  private frameDt = 0;
 
   constructor(readonly host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -510,6 +535,7 @@ export class Stage {
     const az = THREE.MathUtils.degToRad(this.heroAzimuth);
     const d = THREE.MathUtils.clamp(apogee * 0.45, 40, 1500);
     this.rangeCam.set(Math.sin(az) * d, 1.6, Math.cos(az) * d);
+    this.aim = null;
     this.applyCamMode();
   }
 
@@ -641,6 +667,9 @@ export class Stage {
   }
 
   private tick(now: number) {
+    // Frame time, capped so a pause doesn't make the camera jump.
+    this.frameDt = Math.min(0.1, Math.max(0, (now - this.lastTick) / 1000));
+    this.lastTick = now;
     if (this.flyTo) {
       const k = Math.min(1, (now - this.flyTo.start) / this.flyTo.dur);
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -660,13 +689,35 @@ export class Stage {
         this.camera.position.add(delta);
       } else {
         // Tracking camera: pan to the rocket and zoom so it fills about a
-        // tenth of the frame, never wider than a normal lens.
-        this.camera.position.copy(this.rangeCam);
-        this.controls.target.copy(at);
-        this.camera.lookAt(at);
+        // quarter of the frame, never wider than a normal lens. Aim and
+        // zoom ease towards the rocket, so the shot lags a little behind
+        // fast moves (lift-off, ejection) the way a camera operator's does.
+        const ease = reduceMotion ? 1 : 1 - Math.exp(-this.frameDt / 0.18);
         const d = this.rangeCam.distanceTo(at);
-        const fov = THREE.MathUtils.radToDeg(2 * Math.atan((Math.max(L * 7, 3) / 2) / d));
-        this.camera.fov = THREE.MathUtils.clamp(fov, 0.2, 40);
+        const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan((Math.max(L * 4, 2.2) / 2) / d)), 0.2, 40);
+        if (!this.aim) {
+          this.aim = at.clone();
+          this.zoom = fov;
+        } else {
+          this.aim.lerp(at, ease);
+          // Never let the rocket fall out of the shot: cap the lag at a
+          // third of the half-frame.
+          const want = at.clone().sub(this.rangeCam);
+          const have = this.aim.clone().sub(this.rangeCam);
+          const lag = have.angleTo(want);
+          const cap = THREE.MathUtils.degToRad(this.zoom || fov) / 6;
+          if (lag > cap) {
+            const q = new THREE.Quaternion().setFromUnitVectors(want.clone().normalize(), have.clone().normalize());
+            const part = new THREE.Quaternion().slerp(q, cap / lag);
+            this.aim.copy(this.rangeCam).add(want.applyQuaternion(part));
+          }
+          // Zoom in log space so wide and tele moves feel the same.
+          this.zoom = Math.exp(Math.log(this.zoom) + (Math.log(fov) - Math.log(this.zoom)) * ease * 0.6);
+        }
+        this.camera.position.copy(this.rangeCam);
+        this.controls.target.copy(this.aim);
+        this.camera.lookAt(this.aim);
+        this.camera.fov = this.zoom;
         this.camera.updateProjectionMatrix();
       }
       this.sun.target.position.copy(at);

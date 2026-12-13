@@ -35,6 +35,7 @@
         <label class="switch"><input type="checkbox" id="fea"><span>Finite-element models</span><small>Tubes, noses and fins in CalculiX: stress maps, buckling, fin modes. Up to a minute.</small></label>
         <label class="switch"><input type="checkbox" id="conduction"><span>3D heat conduction</span><small>Heat spreading through fins and nose tips, and thermal stress with FE models.</small></label>
         <label class="switch"><input type="checkbox" id="usePlugins" checked><span>Plugins</span><small id="pluginInfo">Your own Python checks, run after these.</small></label>
+        <button id="addMotors" class="ghost" title="RASP .eng, RockSim .rse or OpenRocket's motors.db">Add motor thrust curves…</button>
         <label class="num"><span>Factor of safety</span><input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
       </div>
     </details>
@@ -73,6 +74,7 @@
 
   <div id="legend" class="legend" hidden></div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="partGuide" class="part-guide" role="tooltip" hidden></div>
 
   <section id="welcome" class="welcome">
     <h1>Will it survive?</h1>
