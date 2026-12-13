@@ -35,7 +35,8 @@ Durations assume about two developers working half-time.
 - [ ] Strength data for cardboard fins and polycarbonate
 - [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
 - [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
-- [ ] Shock-layer edge conditions for surface heating above Mach 1
+- [x] Shock-layer edge conditions for surface heating above Mach 1: tangent-cone (exact Taylor–Maccoll, checked against NASA's NPARC 10° cone case) on noses and flares, Prandtl–Meyer on boat tails, nose-shock total-pressure loss on the body and fins
+- [ ] Angle-of-attack (windward) heating and shock–fin interaction
 - [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)
 - [x] Shock cord, shroud line and bulkhead checks at deployment (rated lines from the library or the rating in the material name; bulkheads as centrally loaded plates, Roark)
 - [ ] Breaking loads for common rocketry cords (Kevlar, elastic, Spectra) from a citable source; eye bolts and glue joints

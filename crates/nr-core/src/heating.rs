@@ -6,9 +6,11 @@
 //! through the flight's Mach, altitude and air-temperature history.
 
 use crate::aerothermal::{self, Blunt, LocalFlow, Regime};
+use crate::constants::{GAMMA_AIR, R_AIR};
 use crate::design::{Component, Design, FinShape, FlightBranch, Geometry};
 use crate::materials::{Aliases, Library};
 use crate::thermal::{Layer, Wall};
+use crate::{shapes, shock};
 use serde::Serialize;
 
 /// Analysis options.
@@ -167,6 +169,44 @@ struct StationSpec {
     span_fraction: f64,
     kind: StationKind,
     thickness: f64,
+    /// How the boundary-layer edge state follows from the free stream
+    /// above Mach 1.
+    edge: Edge,
+}
+
+/// Supersonic edge model for a surface station.
+#[derive(Debug, Clone, Copy)]
+enum Edge {
+    /// Tangent cone (compression) or Prandtl–Meyer expansion at this
+    /// surface angle to the flow, rad.
+    Surface(f64),
+    /// Behind the nose shock: free-stream pressure, less total pressure.
+    BehindNose,
+}
+
+/// Slope angle of a nose or transition profile at `x` from its fore end.
+fn profile_angle(c: &Component, x: f64) -> f64 {
+    let r = |x: f64| match &c.geometry {
+        Geometry::NoseCone {
+            shape,
+            shape_parameter,
+            aft_radius,
+            ..
+        } => shapes::radius(shape, x, *aft_radius, c.length, *shape_parameter),
+        Geometry::Transition {
+            shape,
+            fore_radius,
+            aft_radius,
+            ..
+        } => shapes::transition_radius(shape, x, *fore_radius, *aft_radius, c.length, 1.0),
+        _ => 0.0,
+    };
+    let h = (1e-3 * c.length).max(1e-6);
+    let (a, b) = ((x - h).max(0.0), (x + h).min(c.length));
+    if b <= a {
+        return 0.0;
+    }
+    ((r(b) - r(a)) / (b - a)).atan()
 }
 
 fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
@@ -180,6 +220,7 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
             cone,
         },
         thickness: t,
+        edge: Edge::BehindNose,
     };
     match &c.geometry {
         Geometry::NoseCone { thickness, .. } if *thickness > 0.0 => {
@@ -193,16 +234,19 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
                     sweep: 0.0,
                 },
                 thickness: *thickness,
+                edge: Edge::BehindNose,
             });
             for f in [0.1, 0.3, 0.5, 0.7, 0.9] {
                 let s = f * c.length;
-                v.push(surf(
+                let mut st = surf(
                     format!("{:.0}% length", f * 100.0),
                     c.x + s,
                     s,
                     true,
                     *thickness,
-                ));
+                );
+                st.edge = Edge::Surface(profile_angle(c, s));
+                v.push(st);
             }
         }
         Geometry::Transition { thickness, .. } | Geometry::Tube { thickness, .. }
@@ -210,13 +254,11 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
         {
             for f in [0.1, 0.5, 0.9] {
                 let x = c.x + f * c.length;
-                v.push(surf(
-                    format!("{:.0}% length", f * 100.0),
-                    x,
-                    x,
-                    false,
-                    *thickness,
-                ));
+                let mut st = surf(format!("{:.0}% length", f * 100.0), x, x, false, *thickness);
+                if c.kind == "transition" {
+                    st.edge = Edge::Surface(profile_angle(c, f * c.length));
+                }
+                v.push(st);
             }
         }
         Geometry::FinSet {
@@ -254,6 +296,7 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
                         sweep: le_sweep,
                     },
                     thickness: half,
+                    edge: Edge::BehindNose,
                 });
                 for f in [0.25, 0.75] {
                     let run = f * chord.max(1e-3);
@@ -266,6 +309,7 @@ fn stations_for(c: &Component, opts: &HeatingOptions) -> Vec<StationSpec> {
                             cone: false,
                         },
                         thickness: half,
+                        edge: Edge::BehindNose,
                     });
                 }
             }
@@ -346,9 +390,22 @@ pub fn analyse(
     let mut warnings = Vec::new();
     if max_mach > 1.0 {
         warnings.push(format!(
-            "max Mach {max_mach:.2}: surface stations use free-stream edge conditions (no shock-layer correction yet); stagnation stations account for the bow shock"
+            "max Mach {max_mach:.2}: above Mach 1, nose and transition surfaces use tangent-cone (Taylor–Maccoll) or Prandtl–Meyer edge conditions, the body and fins the flow behind the nose shock at free-stream pressure; stagnation stations account for the bow shock"
         ));
     }
+    // Equivalent cone of the nose, for the total pressure its shock takes
+    // from the flow along the body.
+    let nose_angle = design
+        .components
+        .iter()
+        .find(|c| c.kind == "nosecone")
+        .and_then(|c| match c.geometry {
+            Geometry::NoseCone { aft_radius, .. } if c.length > 0.0 => {
+                Some((aft_radius / c.length).atan())
+            }
+            _ => None,
+        })
+        .unwrap_or(0.0);
     let mut parts = Vec::new();
     for (ci, c) in design.components.iter().enumerate() {
         let specs = stations_for(c, opts);
@@ -373,7 +430,8 @@ pub fn analyse(
         };
         let history = stage_history(design, branches, c.stage);
         for spec in specs {
-            part.stations.push(run_station(&spec, &mat, &history, opts));
+            part.stations
+                .push(run_station(&spec, &mat, &history, opts, nose_angle));
         }
         part.material = Some(mat);
         parts.push(part);
@@ -390,7 +448,10 @@ fn run_station(
     mat: &WallMaterial,
     hist: &[(&FlightBranch, usize)],
     opts: &HeatingOptions,
+    nose_angle: f64,
 ) -> StationResult {
+    // Edge ratios depend only on Mach number here: cache them.
+    let mut edges: std::collections::HashMap<i64, shock::EdgeRatios> = Default::default();
     let layer = Layer {
         thickness: spec.thickness,
         conductivity: mat.conductivity,
@@ -444,12 +505,31 @@ fn run_station(
         let (h, tr) = if v > 1.0 && m.is_finite() && ta.is_finite() && pa.is_finite() {
             match spec.kind {
                 StationKind::Surface { run_length, cone } => {
-                    let flow = LocalFlow {
-                        x: run_length,
-                        velocity: v,
-                        pressure: pa,
-                        temperature: ta,
-                        mach: m,
+                    let flow = if m > 1.0 {
+                        let key = (m * 500.0).round() as i64;
+                        let e = *edges.entry(key).or_insert_with(|| {
+                            let mk = key as f64 / 500.0;
+                            match spec.edge {
+                                Edge::Surface(angle) => shock::tangent_cone(mk, angle),
+                                Edge::BehindNose => shock::behind_nose(mk, nose_angle),
+                            }
+                        });
+                        let te = ta * e.temperature;
+                        LocalFlow {
+                            x: run_length,
+                            velocity: e.mach * (GAMMA_AIR * R_AIR * te).sqrt(),
+                            pressure: pa * e.pressure,
+                            temperature: te,
+                            mach: e.mach,
+                        }
+                    } else {
+                        LocalFlow {
+                            x: run_length,
+                            velocity: v,
+                            pressure: pa,
+                            temperature: ta,
+                            mach: m,
+                        }
                     };
                     let tw = wall.temperature[0];
                     let lam = aerothermal::flat_plate(&flow, tw, Regime::Laminar);
