@@ -34,7 +34,8 @@ Durations assume about two developers working half-time.
 - [x] Strength data for PLA, PETG, polystyrene and paper phenolic
 - [x] Strength data for cardboard fins (paperboard compression as the bending lower bound) and polycarbonate (Lexan 9034)
 - [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
-- [ ] Hot strength of wood and paper (no accessible source yet; hot wood and paper parts still show NO DATA)
+- [x] Hot strength of wood to 50 °C (USDA Wood Handbook table 5-15 middle trends: bending −20 %, compression −25 %, stiffness −7 % at 50 °C)
+- [ ] Hot strength of paper and of wood above 50 °C (no source found; those parts still show NO DATA)
 - [x] Shock-layer edge conditions for surface heating above Mach 1: tangent-cone (exact Taylor–Maccoll, checked against NASA's NPARC 10° cone case) on noses and flares, Prandtl–Meyer on boat tails, nose-shock total-pressure loss on the body and fins
 - [ ] Angle-of-attack (windward) heating and shock–fin interaction
 - [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)
