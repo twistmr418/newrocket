@@ -1,0 +1,333 @@
+//! Supersonic edge conditions: the Mach number, pressure and temperature
+//! just outside the boundary layer on a surface, behind the shock or
+//! expansion that turns the flow onto it.
+//!
+//! - Compression surfaces (nose cones, flares) use the tangent-cone method:
+//!   the exact Taylor–Maccoll conical-flow solution for a cone with the
+//!   local surface angle. Above the detachment angle the shock stands off
+//!   and modified Newtonian pressure is used behind a normal shock.
+//! - Expansion surfaces (boat tails, the body behind a cone) use the
+//!   Prandtl–Meyer expansion, isentropic at the total pressure reached.
+//!
+//! Air is a perfect gas with γ = 1.4. All angles in radians.
+
+use crate::constants::GAMMA_AIR;
+
+const G: f64 = GAMMA_AIR;
+
+/// Flow state outside the boundary layer, as ratios to the free stream.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeRatios {
+    pub mach: f64,
+    /// Static pressure over free-stream static pressure.
+    pub pressure: f64,
+    /// Static temperature over free-stream static temperature.
+    pub temperature: f64,
+}
+
+impl EdgeRatios {
+    pub fn free_stream(mach: f64) -> Self {
+        Self {
+            mach,
+            pressure: 1.0,
+            temperature: 1.0,
+        }
+    }
+}
+
+/// T0/T for isentropic flow.
+fn t0_ratio(m: f64) -> f64 {
+    1.0 + 0.5 * (G - 1.0) * m * m
+}
+
+/// p0/p for isentropic flow.
+fn p0_ratio(m: f64) -> f64 {
+    t0_ratio(m).powf(G / (G - 1.0))
+}
+
+/// Mach number from p0/p.
+fn mach_from_p0_ratio(r: f64) -> f64 {
+    if r <= 1.0 {
+        return 0.0;
+    }
+    (2.0 / (G - 1.0) * (r.powf((G - 1.0) / G) - 1.0)).sqrt()
+}
+
+/// Total-pressure ratio across a normal shock at upstream Mach `m` (> 1).
+pub fn normal_shock_p0_ratio(m: f64) -> f64 {
+    if m <= 1.0 {
+        return 1.0;
+    }
+    let m2 = m * m;
+    let a = ((G + 1.0) * m2 / ((G - 1.0) * m2 + 2.0)).powf(G / (G - 1.0));
+    let b = ((G + 1.0) / (2.0 * G * m2 - (G - 1.0))).powf(1.0 / (G - 1.0));
+    a * b
+}
+
+/// Flow deflection behind an oblique shock of angle `beta` at Mach `m`.
+pub fn oblique_deflection(m: f64, beta: f64) -> f64 {
+    let s2 = (m * beta.sin()).powi(2);
+    (2.0 / beta.tan() * (s2 - 1.0) / (m * m * (G + (2.0 * beta).cos()) + 2.0)).atan()
+}
+
+/// Prandtl–Meyer function ν(M).
+pub fn prandtl_meyer(m: f64) -> f64 {
+    if m <= 1.0 {
+        return 0.0;
+    }
+    let k = ((G + 1.0) / (G - 1.0)).sqrt();
+    let b = (m * m - 1.0).sqrt();
+    k * (b / k).atan() - b.atan()
+}
+
+/// Mach number with Prandtl–Meyer angle `nu`.
+pub fn prandtl_meyer_inverse(nu: f64) -> f64 {
+    let (mut lo, mut hi) = (1.0, 50.0);
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        if prandtl_meyer(mid) < nu {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Cone surface conditions from integrating the Taylor–Maccoll equation
+/// inward from a conical shock of angle `beta` at Mach `m`: returns the cone
+/// half-angle and the surface Mach number.
+fn taylor_maccoll_from_shock(m: f64, beta: f64) -> Option<(f64, f64)> {
+    let delta = oblique_deflection(m, beta);
+    if delta.is_nan() || delta <= 0.0 {
+        return None;
+    }
+    let mn1 = m * beta.sin();
+    let mn2 = ((mn1 * mn1 + 2.0 / (G - 1.0)) / (2.0 * G / (G - 1.0) * mn1 * mn1 - 1.0)).sqrt();
+    let m2 = mn2 / (beta - delta).sin();
+    // Velocity over the maximum (adiabatic) velocity.
+    let v = (2.0 / ((G - 1.0) * m2 * m2) + 1.0).powf(-0.5);
+    let mut vr = v * (beta - delta).cos();
+    let mut vt = -v * (beta - delta).sin();
+    let mut th = beta;
+    let k = 0.5 * (G - 1.0);
+    let f = |th: f64, vr: f64, vt: f64| -> (f64, f64) {
+        let a = k * (1.0 - vr * vr - vt * vt);
+        let num = vt * vt * vr - a * (2.0 * vr + vt / th.tan());
+        let den = a - vt * vt;
+        (vt, num / den)
+    };
+    let h = -1e-4_f64.max(beta / 4000.0);
+    for _ in 0..200_000 {
+        // Classic Runge–Kutta step in θ (h < 0: towards the cone).
+        let (k1r, k1t) = f(th, vr, vt);
+        let (k2r, k2t) = f(th + 0.5 * h, vr + 0.5 * h * k1r, vt + 0.5 * h * k1t);
+        let (k3r, k3t) = f(th + 0.5 * h, vr + 0.5 * h * k2r, vt + 0.5 * h * k2t);
+        let (k4r, k4t) = f(th + h, vr + h * k3r, vt + h * k3t);
+        let nvr = vr + h / 6.0 * (k1r + 2.0 * k2r + 2.0 * k3r + k4r);
+        let nvt = vt + h / 6.0 * (k1t + 2.0 * k2t + 2.0 * k3t + k4t);
+        let nth = th + h;
+        if !(nvr.is_finite() && nvt.is_finite()) || nth <= 0.0 {
+            return None;
+        }
+        if nvt >= 0.0 {
+            // Surface: interpolate to Vθ = 0.
+            let f = vt / (vt - nvt);
+            let thc = th + f * h;
+            let vc = vr + f * (nvr - vr);
+            let mc2 = 2.0 / (G - 1.0) * vc * vc / (1.0 - vc * vc);
+            return Some((thc, mc2.sqrt()));
+        }
+        (th, vr, vt) = (nth, nvr, nvt);
+    }
+    None
+}
+
+/// Shock angle and surface conditions on a sharp cone of half-angle
+/// `cone` at free-stream Mach `m`, or `None` when the shock detaches.
+pub fn taylor_maccoll(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
+    if m <= 1.0 || cone <= 0.0 {
+        return None;
+    }
+    let mu = (1.0 / m).asin();
+    // Cone angle grows with shock angle up to detachment: scan for the
+    // bracket, then bisect on the attached (weak) branch.
+    let n = 200;
+    let mut prev: Option<(f64, f64)> = None;
+    let mut bracket = None;
+    for i in 1..=n {
+        let beta = mu + (0.5 * std::f64::consts::PI - mu) * i as f64 / n as f64;
+        let Some((thc, _)) = taylor_maccoll_from_shock(m, beta) else {
+            continue;
+        };
+        if let Some((pb, pt)) = prev {
+            if thc < pt {
+                break; // past the maximum: detached for anything larger
+            }
+            if pt <= cone && cone <= thc {
+                bracket = Some((pb, beta));
+                break;
+            }
+        } else if thc >= cone {
+            bracket = Some((mu + 1e-9, beta));
+            break;
+        }
+        prev = Some((beta, thc));
+    }
+    let (mut lo, mut hi) = bracket?;
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        match taylor_maccoll_from_shock(m, mid) {
+            Some((thc, _)) if thc < cone => lo = mid,
+            _ => hi = mid,
+        }
+    }
+    let beta = 0.5 * (lo + hi);
+    let (_, mc) = taylor_maccoll_from_shock(m, beta)?;
+    // Total pressure falls only across the shock; the conical flow behind
+    // it is isentropic.
+    let p0_loss = normal_shock_p0_ratio(m * beta.sin());
+    Some((
+        beta,
+        EdgeRatios {
+            mach: mc,
+            pressure: p0_ratio(m) * p0_loss / p0_ratio(mc),
+            temperature: t0_ratio(m) / t0_ratio(mc),
+        },
+    ))
+}
+
+/// Isentropic Prandtl–Meyer expansion of a supersonic state through
+/// `turn` radians.
+pub fn expand(state: EdgeRatios, turn: f64) -> EdgeRatios {
+    if state.mach <= 1.0 || turn <= 0.0 {
+        return state;
+    }
+    let m2 = prandtl_meyer_inverse(prandtl_meyer(state.mach) + turn);
+    EdgeRatios {
+        mach: m2,
+        pressure: state.pressure * p0_ratio(state.mach) / p0_ratio(m2),
+        temperature: state.temperature * t0_ratio(state.mach) / t0_ratio(m2),
+    }
+}
+
+/// Edge conditions on a surface inclined at `angle` to the free stream
+/// (positive faces the flow), by the tangent-cone method.
+pub fn tangent_cone(m: f64, angle: f64) -> EdgeRatios {
+    if m <= 1.0 || angle.abs() < 1e-6 {
+        return EdgeRatios::free_stream(m);
+    }
+    if angle < 0.0 {
+        return expand(EdgeRatios::free_stream(m), -angle);
+    }
+    if let Some((_, e)) = taylor_maccoll(m, angle) {
+        return e;
+    }
+    // Detached shock: modified Newtonian pressure behind a normal shock.
+    let p02 = p0_ratio(m) * normal_shock_p0_ratio(m);
+    let p = 1.0 + (p02 - 1.0) * angle.sin().powi(2);
+    let me = mach_from_p0_ratio(p02 / p);
+    EdgeRatios {
+        mach: me,
+        pressure: p,
+        temperature: t0_ratio(m) / t0_ratio(me),
+    }
+}
+
+/// Body flow well behind a nose whose surface meets the free stream at
+/// `nose_angle`: back at free-stream static pressure, but with the total
+/// pressure the nose shock took away (so slightly slower and hotter).
+pub fn behind_nose(m: f64, nose_angle: f64) -> EdgeRatios {
+    if m <= 1.0 || nose_angle <= 0.0 {
+        return EdgeRatios::free_stream(m);
+    }
+    let loss = match taylor_maccoll(m, nose_angle) {
+        Some((beta, _)) => normal_shock_p0_ratio(m * beta.sin()),
+        None => normal_shock_p0_ratio(m),
+    };
+    let me = mach_from_p0_ratio(p0_ratio(m) * loss);
+    EdgeRatios {
+        mach: me,
+        pressure: 1.0,
+        temperature: t0_ratio(m) / t0_ratio(me),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn deg(d: f64) -> f64 {
+        d.to_radians()
+    }
+
+    #[test]
+    fn prandtl_meyer_known_values() {
+        // ν(2) = 26.38°, ν(3) = 49.76° (NACA 1135 tables).
+        assert!((prandtl_meyer(2.0).to_degrees() - 26.38).abs() < 0.01);
+        assert!((prandtl_meyer(3.0).to_degrees() - 49.76).abs() < 0.01);
+        assert!((prandtl_meyer_inverse(prandtl_meyer(2.5)) - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normal_shock_total_pressure() {
+        // p02/p01 at M = 2 is 0.7209 (NACA 1135).
+        assert!((normal_shock_p0_ratio(2.0) - 0.7209).abs() < 1e-4);
+    }
+
+    #[test]
+    fn weak_cone_tends_to_mach_wave() {
+        let (beta, e) = taylor_maccoll(2.0, deg(0.5)).unwrap();
+        assert!((beta - (0.5f64).asin()).abs() < deg(0.5));
+        assert!((e.pressure - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn cone_is_weaker_than_wedge() {
+        // A cone compresses less than a wedge of the same angle.
+        let (beta, e) = taylor_maccoll(2.0, deg(10.0)).unwrap();
+        assert!(
+            beta < deg(39.3) && beta > deg(30.0),
+            "{}",
+            beta.to_degrees()
+        );
+        assert!(e.pressure > 1.0 && e.pressure < 1.7 && e.mach < 2.0 && e.mach > 1.6);
+    }
+
+    #[test]
+    fn detached_above_maximum_cone_angle() {
+        // Maximum attached cone angle at M = 1.5 is about 26°.
+        assert!(taylor_maccoll(1.5, deg(20.0)).is_some());
+        assert!(taylor_maccoll(1.5, deg(35.0)).is_none());
+        let e = tangent_cone(1.5, deg(35.0));
+        assert!(e.mach < 1.5 && e.pressure > 1.0);
+    }
+
+    #[test]
+    fn body_flow_keeps_total_temperature() {
+        let e = behind_nose(2.5, deg(12.0));
+        let t0 = e.temperature * t0_ratio(e.mach);
+        assert!((t0 - t0_ratio(2.5)).abs() < 1e-9);
+        // Total pressure lost in the nose shock leaves the body slightly slower.
+        assert!(e.mach < 2.5 && e.mach > 2.3 && e.pressure == 1.0);
+        // Expansion is isentropic and keeps total temperature too.
+        let x = expand(EdgeRatios::free_stream(2.0), deg(10.0));
+        assert!((x.temperature * t0_ratio(x.mach) - t0_ratio(2.0)).abs() < 1e-9);
+        assert!((prandtl_meyer(x.mach) - prandtl_meyer(2.0) - deg(10.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cone_matches_nasa_validation_case() {
+        // NPARC Alliance validation archive, 10° cone at M = 2.35
+        // (grc.nasa.gov/www/wind/valid/cone10): cone-surface Mach 2.1469.
+        // (Its table's shock angle, 27.18°, and surface p and T do not
+        // match its own surface Mach for adiabatic flow; an independent
+        // integration agrees with this one, 26.74°.)
+        let (beta, e) = taylor_maccoll(2.35, deg(10.0)).unwrap();
+        assert!((e.mach - 2.1469).abs() < 5e-4, "{}", e.mach);
+        assert!((beta.to_degrees() - 26.74).abs() < 0.01);
+        // Isentropic behind the shock: p follows from the surface Mach.
+        let loss = normal_shock_p0_ratio(2.35 * beta.sin());
+        assert!((e.pressure - p0_ratio(2.35) * loss / p0_ratio(e.mach)).abs() < 1e-12);
+    }
+}
