@@ -154,6 +154,12 @@ trail, the canopies opening, and the skin heating up as it flies.
 
 ![Flight replay under the main parachute](docs/images/app-flight.png)
 
+**Landings** flies the design 100 times with the Monte Carlo spreads from
+the file (or typical club-launch spreads, said so on screen) and maps where
+it comes down.
+
+![Monte Carlo landing map](docs/images/app-landings.png)
+
 Needs Node.js 22 and, on Linux, the WebKitGTK 4.1 development packages
 (`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
 
