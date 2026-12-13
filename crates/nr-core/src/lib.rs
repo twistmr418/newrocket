@@ -7,10 +7,13 @@ pub mod aerothermal;
 pub mod atmosphere;
 pub mod design;
 pub mod flightcsv;
+pub mod heating;
 pub mod materials;
 pub mod ork;
+pub mod report;
 pub mod safety;
 pub mod structures;
+pub mod thermal;
 pub mod validation;
 
 /// Physical constants used across modules.

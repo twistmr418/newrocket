@@ -32,10 +32,13 @@ separately from the Rust code so one mistake is not copied into both.
 | `.ork` reader: part positions and lengths | 311 parts in 16 OpenRocket examples | cross-code (OpenRocket) |
 | `.ork` reader: stored flight data | 16 examples | cross-code (OpenRocket summary) |
 | CSV flight reader, SI and imperial | 1 flight, 10 columns | cross-code (OpenRocket exporter) |
+| Layered-wall conduction | semi-infinite slab; thin metal wall; energy conservation | analytic |
+| Stagnation heating (sphere, swept cylinder) | Mach 2 tip, Mach 3 leading edge | hand calculation |
+| Heating along stored flights | every station of every OpenRocket example stays between the coldest air and the hottest total temperature; faster flight heats more | physical bounds |
 
 ## Next cases (Phase 1)
 
-- Flat-plate and cone heating against published NASA/NACA wind-tunnel or flight heating data.
+- Flat-plate, cone and stagnation heating against published NASA/NACA wind-tunnel or flight heating data (the most important missing validation).
 - Flutter against documented fin failures and NACA TN 4197 test points.
 - Flight-data cases from user flights with known outcomes (survived, fin
   flutter, softened fillets).

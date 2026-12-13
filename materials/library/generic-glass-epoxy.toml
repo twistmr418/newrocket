@@ -1,0 +1,26 @@
+id = "generic-glass-epoxy"
+name = "Fiberglass laminate (generic glass/epoxy)"
+category = "composite"
+description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data. Uses cured epoxy values as a proxy: the glass raises conductivity and lowers specific heat, so surface temperatures come out somewhat high (conservative)."
+
+[sources.et-k]
+title = "Engineering ToolBox, Thermal Conductivity of Common Materials"
+url = "https://engineeringtoolbox.com/thermal-conductivity-d_429.html"
+accessed = "2026-12-13"
+
+[sources.et-cp]
+title = "Engineering ToolBox, Polymers - Specific Heats"
+url = "https://engineeringtoolbox.com/amp/specific-heat-polymers-d_1862.html"
+accessed = "2026-12-13"
+
+[properties.conductivity]
+unit = "W/(m*K)"
+value = 0.35
+source = "et-k"
+note = "Epoxy, as a proxy for the laminate."
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 1110.0
+source = "et-cp"
+note = "Epoxy resin, cured, as a proxy for the laminate."

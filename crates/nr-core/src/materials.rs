@@ -329,3 +329,72 @@ source = "s"
         assert!(Material::from_toml(&bad, "t").is_err());
     }
 }
+
+/// Name rules mapping design-file material names to library ids.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Aliases {
+    #[serde(default)]
+    pub alias: Vec<Alias>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alias {
+    pub pattern: String,
+    pub material: String,
+}
+
+impl Aliases {
+    pub fn load(path: &Path) -> Result<Self, MaterialError> {
+        let file = path.display().to_string();
+        let text = std::fs::read_to_string(path).map_err(|e| MaterialError::Io {
+            file: file.clone(),
+            source: e,
+        })?;
+        toml::from_str(&text).map_err(|e| MaterialError::Parse { file, source: e })
+    }
+
+    /// Library id for a material name: the first rule whose pattern occurs in
+    /// the lower-cased name as a whole word (not inside a longer word, so
+    /// "pla" does not match "plastic").
+    pub fn resolve(&self, name: &str) -> Option<&str> {
+        let lower = name.to_lowercase();
+        self.alias
+            .iter()
+            .find(|a| contains_word(&lower, &a.pattern.to_lowercase()))
+            .map(|a| a.material.as_str())
+    }
+}
+
+fn contains_word(haystack: &str, needle: &str) -> bool {
+    haystack.match_indices(needle).any(|(i, _)| {
+        let before = haystack[..i].chars().next_back();
+        let after = haystack[i + needle.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+
+    #[test]
+    fn whole_word_matching() {
+        let a = Aliases {
+            alias: vec![
+                Alias {
+                    pattern: "pla".into(),
+                    material: "generic-pla".into(),
+                },
+                Alias {
+                    pattern: "paper".into(),
+                    material: "generic-paper".into(),
+                },
+            ],
+        };
+        assert_eq!(a.resolve("PLA - 100% infill"), Some("generic-pla"));
+        assert_eq!(a.resolve("Plastic"), None);
+        assert_eq!(a.resolve("Paper, kraft glassine"), Some("generic-paper"));
+    }
+}

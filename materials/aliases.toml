@@ -1,0 +1,99 @@
+# Maps material names used in OpenRocket designs to library entries.
+# Rules are checked in order; the first whose pattern appears in the
+# lower-cased material name wins. Specific entries come before generic ones.
+
+[[alias]]
+pattern = "105/205"
+material = "west-105-205"
+
+[[alias]]
+pattern = "105/206"
+material = "west-105-206"
+
+[[alias]]
+pattern = "g10"
+material = "g10-fr4"
+
+[[alias]]
+pattern = "fr4"
+material = "g10-fr4"
+
+[[alias]]
+pattern = "6061"
+material = "al-6061-t6"
+
+[[alias]]
+pattern = "phenolic"
+material = "generic-phenolic"
+
+[[alias]]
+pattern = "fiberglass"
+material = "generic-glass-epoxy"
+
+[[alias]]
+pattern = "fibreglass"
+material = "generic-glass-epoxy"
+
+[[alias]]
+pattern = "balsa"
+material = "generic-balsa"
+
+[[alias]]
+pattern = "birch"
+material = "generic-hardwood"
+
+[[alias]]
+pattern = "plywood"
+material = "generic-hardwood"
+
+[[alias]]
+pattern = "basswood"
+material = "generic-hardwood"
+
+[[alias]]
+pattern = "polystyrene"
+material = "generic-polystyrene"
+
+[[alias]]
+pattern = "petg"
+material = "generic-petg"
+
+[[alias]]
+pattern = "pla"
+material = "generic-pla"
+
+[[alias]]
+pattern = "abs"
+material = "generic-abs"
+
+[[alias]]
+pattern = "nylon"
+material = "generic-nylon"
+
+[[alias]]
+pattern = "delrin"
+material = "generic-acetal"
+
+[[alias]]
+pattern = "acetal"
+material = "generic-acetal"
+
+[[alias]]
+pattern = "polycarbonate"
+material = "generic-polycarbonate"
+
+[[alias]]
+pattern = "cardboard"
+material = "generic-paper"
+
+[[alias]]
+pattern = "paper"
+material = "generic-paper"
+
+[[alias]]
+pattern = "vulcanized fiber"
+material = "generic-paper"
+
+[[alias]]
+pattern = "fiber, bulk"
+material = "generic-paper"

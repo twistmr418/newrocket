@@ -1,0 +1,25 @@
+id = "generic-polycarbonate"
+name = "Polycarbonate (generic)"
+category = "plastic"
+description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+
+[sources.et-cp]
+title = "Engineering ToolBox, Polymers - Specific Heats"
+url = "https://engineeringtoolbox.com/amp/specific-heat-polymers-d_1862.html"
+accessed = "2026-12-13"
+
+[sources.protolabs]
+title = "Protolabs, Glass transition temperature of polymers"
+url = "https://www.protolabs.com/resources/design-tips/glass-transition-temperature-of-polymers/"
+accessed = "2026-12-13"
+
+[properties.specific_heat]
+unit = "J/(kg*K)"
+value = 1100.0
+source = "et-cp"
+note = "Polycarbonate."
+
+[limits.glass_transition]
+value = 418.15
+source = "protolabs"
+note = "145 °C."

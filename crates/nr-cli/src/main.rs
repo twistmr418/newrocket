@@ -2,15 +2,200 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
+//! nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID]
+//!          [--transition-re RE] [--tip-radius M] [--json OUT]
+//!                             heat every part along a stored flight and
+//!                             report per-part verdicts
 //! ```
 
 use nr_core::design::{Design, Geometry};
-use std::path::Path;
+use nr_core::heating::{self, HeatingOptions};
+use nr_core::materials::{Aliases, Library};
+use nr_core::report::{self, ReportOptions};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
+    eprintln!("       nr check <design.ork> [--sim N] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--json OUT]");
     ExitCode::from(2)
+}
+
+struct CheckArgs {
+    file: String,
+    sim: Option<usize>,
+    materials: PathBuf,
+    adhesive: Option<String>,
+    resin: Option<String>,
+    transition_re: Option<f64>,
+    tip_radius: Option<f64>,
+    json: Option<PathBuf>,
+}
+
+fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
+    let mut it = args.iter();
+    let file = it.next().ok_or("missing design file")?.clone();
+    let default_materials = std::env::var("NR_MATERIALS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("materials"));
+    let mut a = CheckArgs {
+        file,
+        sim: None,
+        materials: default_materials,
+        adhesive: None,
+        resin: None,
+        transition_re: None,
+        tip_radius: None,
+        json: None,
+    };
+    while let Some(flag) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--sim" => a.sim = Some(val()?.parse().map_err(|_| "--sim takes a number")?),
+            "--materials" => a.materials = PathBuf::from(val()?),
+            "--adhesive" => a.adhesive = Some(val()?),
+            "--resin" => a.resin = Some(val()?),
+            "--transition-re" => {
+                a.transition_re = Some(
+                    val()?
+                        .parse()
+                        .map_err(|_| "--transition-re takes a number")?,
+                )
+            }
+            "--tip-radius" => {
+                a.tip_radius = Some(val()?.parse().map_err(|_| "--tip-radius takes metres")?)
+            }
+            "--json" => a.json = Some(PathBuf::from(val()?)),
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    Ok(a)
+}
+
+fn check(a: CheckArgs) -> Result<report::Status, String> {
+    let design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let lib = Library::load_dir(&a.materials.join("library")).map_err(|e| e.to_string())?;
+    let aliases = Aliases::load(&a.materials.join("aliases.toml")).map_err(|e| e.to_string())?;
+    for id in a.adhesive.iter().chain(a.resin.iter()) {
+        lib.get(id)
+            .ok_or(format!("'{id}' is not in the materials library"))?;
+    }
+    // Default: the stored simulation with the highest Mach number.
+    let sim = match a.sim {
+        Some(s) => s,
+        None => (0..design.simulations.len())
+            .filter(|&i| {
+                design.simulations[i]
+                    .branches
+                    .first()
+                    .is_some_and(|b| !b.is_empty())
+            })
+            .max_by(|&x, &y| {
+                let m = |i: usize| {
+                    design.simulations[i]
+                        .summary
+                        .get("maxmach")
+                        .copied()
+                        .unwrap_or(0.0)
+                };
+                m(x).total_cmp(&m(y))
+            })
+            .ok_or("the design has no stored flights; simulate it in OpenRocket and save")?,
+    };
+    let mut hopts = HeatingOptions {
+        transition_reynolds: a.transition_re,
+        ..Default::default()
+    };
+    if let Some(r) = a.tip_radius {
+        hopts.nose_tip_radius = r;
+    }
+    let heating = heating::analyse(&design, sim, &lib, &aliases, &hopts)?;
+    let assumptions = vec![
+        match hopts.transition_reynolds {
+            None => "boundary layers fully turbulent (conservative)".to_string(),
+            Some(re) => format!("boundary-layer transition at Re = {re:.0}"),
+        },
+        format!(
+            "nose tip radius {:.1} mm for stagnation heating",
+            hopts.nose_tip_radius * 1000.0
+        ),
+        format!(
+            "surface emissivity {:.2}; inner wall faces insulated (no heat lost inwards)",
+            hopts.emissivity
+        ),
+        "fins heated equally on both faces; leading edges are semicircles of the fin thickness"
+            .to_string(),
+    ];
+    let ropts = ReportOptions {
+        adhesive: a.adhesive.clone(),
+        resin: a.resin.clone(),
+        ..Default::default()
+    };
+    let rep = report::build(&design, sim, &heating, &lib, &aliases, &ropts, assumptions);
+    print_report(&rep);
+    if let Some(path) = &a.json {
+        let json = serde_json::json!({ "report": rep, "heating": heating });
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        println!("\nfull results written to {}", path.display());
+    }
+    Ok(rep.status)
+}
+
+fn print_report(r: &report::Report) {
+    println!(
+        "{} — {} (max Mach {:.2})\n",
+        r.design, r.simulation, r.max_mach
+    );
+    println!(
+        "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10}",
+        "verdict", "part", "material", "peak skin", "at s", "inner"
+    );
+    for p in &r.parts {
+        let name: String = p.name.chars().take(26).collect();
+        let mat: String = p
+            .library_id
+            .clone()
+            .or(p.material.clone())
+            .unwrap_or_default()
+            .chars()
+            .take(24)
+            .collect();
+        let t = |v: Option<f64>| {
+            v.map(|k| format!("{:.0} °C", k - 273.15))
+                .unwrap_or_else(|| "-".into())
+        };
+        println!(
+            "{:<9} {:<26} {:<24} {:>10} {:>8} {:>10}",
+            p.status.label(),
+            name,
+            mat,
+            t(p.peak_surface_temperature),
+            p.peak_surface_time
+                .map(|v| format!("{v:.1}"))
+                .unwrap_or_else(|| "-".into()),
+            t(p.peak_inner_temperature)
+        );
+        for c in &p.checks {
+            if c.status != report::Status::Pass {
+                println!("          {}: {} — {}", c.name, c.status.label(), c.detail);
+            }
+        }
+    }
+    println!("\nassumptions:");
+    for a in &r.assumptions {
+        println!("  - {a}");
+    }
+    for w in &r.warnings {
+        println!("warning: {w}");
+    }
+    println!(
+        "\noverall: {}  (engineering estimate, not a certification)",
+        r.status.label()
+    );
 }
 
 fn mm(v: f64) -> String {
@@ -120,6 +305,14 @@ fn main() -> ExitCode {
                 print_design(&d);
                 ExitCode::SUCCESS
             }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        [cmd, rest @ ..] if cmd == "check" => match parse_check(rest).and_then(check) {
+            Ok(report::Status::Fail) => ExitCode::from(3),
+            Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
                 ExitCode::FAILURE

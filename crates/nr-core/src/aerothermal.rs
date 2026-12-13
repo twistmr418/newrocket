@@ -195,3 +195,74 @@ mod tests {
         );
     }
 }
+
+/// Conditions at a stagnation point: behind a normal shock when supersonic.
+#[derive(Debug, Clone, Copy)]
+pub struct Stagnation {
+    /// Total temperature, K.
+    pub temperature: f64,
+    /// Stagnation pressure at the body (pitot pressure when supersonic), Pa.
+    pub pressure: f64,
+    pub density: f64,
+    pub viscosity: f64,
+}
+
+/// Stagnation conditions from free-stream static T (K), p (Pa) and Mach.
+pub fn stagnation(t_inf: f64, p_inf: f64, mach: f64) -> Stagnation {
+    let g = GAMMA_AIR;
+    let t0 = stagnation_temperature(t_inf, mach);
+    let p0 = if mach <= 1.0 {
+        p_inf * (1.0 + 0.5 * (g - 1.0) * mach * mach).powf(g / (g - 1.0))
+    } else {
+        // Rayleigh pitot formula.
+        let m2 = mach * mach;
+        p_inf
+            * ((g + 1.0) * m2 / 2.0).powf(g / (g - 1.0))
+            * ((g + 1.0) / (2.0 * g * m2 - (g - 1.0))).powf(1.0 / (g - 1.0))
+    };
+    Stagnation {
+        temperature: t0,
+        pressure: p0,
+        density: p0 / (R_AIR * t0),
+        viscosity: viscosity(t0),
+    }
+}
+
+/// Shape of a blunt stagnation region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blunt {
+    /// Rounded nose tip (axisymmetric).
+    Sphere,
+    /// Rounded fin leading edge (two-dimensional).
+    Cylinder,
+}
+
+/// Stagnation-point heat transfer coefficient, W/(m²·K), on (T_0 − T_w):
+///
+/// h = C Pr^−0.6 √(ρ₀ μ₀ du/dx) c_p, with C = 0.763 (sphere) or 0.570
+/// (cylinder) and the Newtonian velocity gradient
+/// du/dx = (1/R) √(2 (p₀ − p∞) / ρ₀).
+///
+/// Swept leading edges are reduced by cos^1.5 Λ, a common engineering
+/// approximation. Wall-property corrections are neglected.
+pub fn stagnation_h(
+    t_inf: f64,
+    p_inf: f64,
+    mach: f64,
+    radius: f64,
+    shape: Blunt,
+    sweep: f64,
+) -> f64 {
+    if mach <= 0.0 || radius <= 0.0 {
+        return 0.0;
+    }
+    let s = stagnation(t_inf, p_inf, mach);
+    let dudx = (2.0 * (s.pressure - p_inf).max(0.0) / s.density).sqrt() / radius;
+    let c = match shape {
+        Blunt::Sphere => 0.763,
+        Blunt::Cylinder => 0.570,
+    };
+    let h =
+        c * PRANDTL.powf(-0.6) * (s.density * s.viscosity * dudx).sqrt() * crate::constants::CP_AIR;
+    h * sweep.cos().max(0.0).powf(1.5)
+}

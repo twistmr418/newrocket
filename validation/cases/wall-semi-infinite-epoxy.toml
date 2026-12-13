@@ -1,0 +1,21 @@
+id = "wall-semi-infinite-epoxy"
+model = "thermal.wall_semi_infinite"
+description = "50 mm epoxy-like slab (k 0.35, rho 1200, c 1110) heated by h = 200 W/m²K towards 600 K for 20 s; heat penetrates about 9 mm, so the slab behaves as semi-infinite."
+reference = "Semi-infinite solid with convective surface (Carslaw & Jaeger; Incropera eq. 5.60), validation/hand_calcs/hand_calcs.py"
+reference_kind = "analytic"
+
+[inputs]
+thickness_m = 0.05
+conductivity_W_mK = 0.35
+density_kg_m3 = 1200.0
+specific_heat_J_kgK = 1110.0
+cells = 200
+initial_K = 290.0
+h_W_m2K = 200.0
+recovery_temperature_K = 600.0
+dt_s = 0.01
+duration_s = 20.0
+
+[expected]
+surface_temperature_K = { value = 489.741, abs_tol = 1.0 }
+inner_temperature_K = { value = 290.0, abs_tol = 0.01 }
