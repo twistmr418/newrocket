@@ -1,0 +1,15 @@
+id = "estes-aramid-100"
+name = "Aramid (Kevlar) cord, Estes, 100 lb test"
+category = "line"
+description = "Thin aramid cord used to anchor model-rocket shock cords. Assign it with --assign."
+
+[sources.estes-aramid]
+title = "Estes, Aramid Cord (product page, test ratings)"
+url = "https://estesrockets.com/products/aramid-cord"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 444.8
+source = "estes-aramid"
+note = "100 lb test as stated by Estes."

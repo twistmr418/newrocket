@@ -3,8 +3,89 @@
 //! at which it leaves.
 
 use crate::constants::{G0, R_AIR};
-use crate::design::{Design, FlightBranch};
+use crate::design::{Design, FlightBranch, Geometry};
+use crate::materials::Library;
+use crate::report::{Check, Status};
+use crate::safety;
 use serde::Serialize;
+use std::f64::consts::PI;
+
+/// Library entry used for rail-button screws of unknown grade.
+pub const DEFAULT_SCREW: &str = "steel-sae-j429-grade-1";
+
+/// Screw a rail button of this outer diameter (m) is usually fixed with:
+/// name, tensile stress area (m², ASME B1.1). 1010-rail buttons take #8-32,
+/// 1515-rail buttons 1/4-20.
+pub fn screw_for(outer_diameter: f64) -> (&'static str, f64) {
+    const IN2: f64 = 0.0254 * 0.0254;
+    if outer_diameter < 0.0145 {
+        ("#8-32", 0.0140 * IN2)
+    } else {
+        ("1/4-20", 0.0318 * IN2)
+    }
+}
+
+/// Strength checks on the screw holding each rail button: the button's side
+/// load, taken at the middle of the button where the rail lips bear on its
+/// neck, bends the screw as a cantilever from the tube wall and shears it, combined by von Mises against the yield strength.
+pub fn screw_checks(
+    design: &Design,
+    r: &RailResult,
+    lib: &Library,
+    factor_of_safety: f64,
+) -> Vec<(usize, Check)> {
+    let steel = lib.get(DEFAULT_SCREW);
+    let yield_ = steel.and_then(|m| m.property_at("yield_strength", 293.15).ok());
+    r.supports
+        .iter()
+        .filter_map(|s| {
+            let Geometry::RailButton {
+                outer_diameter,
+                height,
+                ..
+            } = design.components[s.component].geometry
+            else {
+                return None;
+            };
+            let (screw, area) = screw_for(outer_diameter);
+            let d = (4.0 * area / PI).sqrt();
+            let arm = 0.5 * height;
+            let sigma = 32.0 * s.peak_force * arm / (PI * d.powi(3));
+            let tau = s.peak_force / area;
+            let applied = (sigma * sigma + 3.0 * tau * tau).sqrt();
+            let what = format!(
+                "{screw} screw under '{}' ({:.0} N side load {:.1} mm out from the tube): {:.1} MPa bending, {:.1} MPa shear, {:.1} MPa combined",
+                s.name,
+                s.peak_force,
+                arm * 1000.0,
+                sigma / 1e6,
+                tau / 1e6,
+                applied / 1e6
+            );
+            let check = match (yield_, steel) {
+                (Some(y), Some(m)) => Check {
+                    name: "rail-button screw".into(),
+                    status: safety::load_verdict(y, applied, factor_of_safety).into(),
+                    detail: format!(
+                        "{what} vs {} yield {:.0} MPa; margin of safety {:+.2} at FS {}",
+                        m.name,
+                        y / 1e6,
+                        safety::margin_of_safety(y, applied, factor_of_safety),
+                        factor_of_safety
+                    ),
+                    time: Some(s.time),
+                },
+                _ => Check {
+                    name: "rail-button screw".into(),
+                    status: Status::NoData,
+                    detail: format!("{what}; '{DEFAULT_SCREW}' is not in the materials library"),
+                    time: Some(s.time),
+                },
+            };
+            Some((s.component, check))
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone)]
 pub struct RailOptions {
@@ -104,6 +185,11 @@ pub fn analyse(design: &Design, sim: usize, opts: &RailOptions) -> Option<RailRe
     let a_ref = std::f64::consts::PI * design.max_radius().powi(2);
     let fwd = supports.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1));
     let aft = supports.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1));
+    // OpenRocket leaves the CP empty at zero angle of attack, which is most
+    // of the rail phase: use the first CP it stores once it has one.
+    let first_cp = main
+        .column("cp_location")
+        .and_then(|c| c.iter().copied().find(|x| x.is_finite()));
     let mut peaks: Vec<(f64, f64)> = vec![(0.0, 0.0); 2];
     let (mut exit_speed, mut have_cg) = (0.0, true);
     for (i, &t) in times.iter().enumerate() {
@@ -121,7 +207,10 @@ pub fn analyse(design: &Design, sim: usize, opts: &RailOptions) -> Option<RailRe
         }
         exit_speed = v;
         let x_cg = col(main, "cg_location", i);
-        let x_cp = col(main, "cp_location", i);
+        let x_cp = Some(col(main, "cp_location", i))
+            .filter(|x| x.is_finite())
+            .or(first_cp)
+            .unwrap_or(f64::NAN);
         let cna = col(main, "cna", i);
         if !x_cg.is_finite() {
             have_cg = false;
@@ -195,6 +284,19 @@ pub fn analyse(design: &Design, sim: usize, opts: &RailOptions) -> Option<RailRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screw_stress_matches_hand_calculation() {
+        // 100 N on a #8-32 screw 5 mm out: the stress-area diameter is
+        // 3.40 mm, section modulus π d³/32 = 3.86 mm³, so 0.5 N·m gives 130 MPa.
+        let (name, a) = screw_for(0.011);
+        assert_eq!(name, "#8-32");
+        let d = (4.0 * a / PI).sqrt();
+        assert!((d * 1000.0 - 3.40).abs() < 0.01, "{}", d * 1000.0);
+        let sigma = 32.0 * 100.0 * 0.005 / (PI * d.powi(3));
+        assert!((sigma / 1e6 - 130.0).abs() < 1.0, "{}", sigma / 1e6);
+        assert_eq!(screw_for(0.016).0, "1/4-20");
+    }
 
     #[test]
     fn reactions_balance() {

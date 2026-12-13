@@ -21,6 +21,8 @@ pub struct RecoveryOptions {
     /// Radius over which an eye bolt or U-bolt spreads its load on a
     /// bulkhead (its washer or plate), m.
     pub anchor_radius: f64,
+    /// Library id of the glue holding bulkheads in their tubes, if known.
+    pub adhesive: Option<String>,
 }
 
 impl Default for RecoveryOptions {
@@ -30,6 +32,7 @@ impl Default for RecoveryOptions {
             factor_of_safety: 1.5,
             // A 1/2 in washer.
             anchor_radius: 0.00635,
+            adhesive: None,
         }
     }
 }
@@ -119,6 +122,22 @@ impl<'a> Ctx<'a> {
         };
         PartCheck { component, check }
     }
+}
+
+/// Eye bolts, U-bolts, quick links and swivels, recognised by name (in
+/// OpenRocket they are mass components).
+fn is_anchor_hardware(name: &str) -> bool {
+    let n = name.to_lowercase().replace(['-', ' ', '_'], "");
+    [
+        "eyebolt",
+        "ubolt",
+        "quicklink",
+        "swivel",
+        "screweye",
+        "eyenut",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
 }
 
 /// A rating written in a line's name, such as "Nylon Paracord, 110 lb", in N.
@@ -447,6 +466,31 @@ pub fn analyse(
                                         })
                                 })
                         });
+                        // The glue line round the bulkhead's edge carries the
+                        // same load in shear.
+                        if let Some(glue) = opts.adhesive.as_deref().and_then(|id| lib.get(id)) {
+                            let area = 2.0 * PI * outer_radius * k.length;
+                            let tau = peak / area;
+                            let allowable = glue
+                                .property_at("shear_strength", 293.15)
+                                .ok()
+                                .map(|v| (v, format!("{} shear strength", glue.name)));
+                            checks.push(ctx.check(
+                                ki,
+                                "glue joint at deployment",
+                                format!(
+                                    "the glue round '{}' ({:.0} mm² of bond) takes the {:.0} N opening load in shear: {:.2} MPa",
+                                    k.name,
+                                    area * 1e6,
+                                    peak,
+                                    tau / 1e6
+                                ),
+                                tau,
+                                allowable,
+                                Unit::MPa,
+                                "no shear strength in the library for the adhesive",
+                            ));
+                        }
                         checks.push(ctx.check(
                             ki,
                             "bulkhead bending at deployment",
@@ -462,6 +506,21 @@ pub fn analyse(
                             allowable,
                             Unit::MPa,
                             "no bending strength in the library for its material",
+                        ));
+                    }
+                    _ if is_anchor_hardware(&k.name) => {
+                        let mat = k.material.as_ref().map(|m| m.name.as_str());
+                        checks.push(ctx.check(
+                            ki,
+                            "anchor at deployment",
+                            format!("'{}' carries the {:.0} N opening load", k.name, peak),
+                            peak,
+                            ctx.line_rating(Some(&k.name), mat),
+                            Unit::N,
+                            &format!(
+                                "no rating known; assign one from the library (for example --assign \"{}=eye-bolt-forged-1-4\") or name its rating (\"... 500 lb\")",
+                                k.name
+                            ),
                         ));
                     }
                     _ => {}

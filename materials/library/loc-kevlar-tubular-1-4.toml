@@ -1,0 +1,15 @@
+id = "loc-kevlar-tubular-1-4"
+name = "Tubular Kevlar shock cord, LOC Precision, 1/4 in"
+category = "line"
+description = "Tubular aramid shock cord sold for model and high-power rocketry. Assign it to your shock cord: --assign \"Shock cord=loc-kevlar-tubular-1-4\"."
+
+[sources.loc-kevlar]
+title = "LOC Precision, Shock Cords - Tubular Kevlar (product page, test ratings)"
+url = "https://locprecision.com/product/tubular-kevlar-shock-cord"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 8451.6
+source = "loc-kevlar"
+note = "1900 lb test as stated by the seller. Knots lower it; sewn end loops keep most of it."

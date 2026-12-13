@@ -1,0 +1,15 @@
+id = "rocketman-kevlar-1200"
+name = "Braided Kevlar shock cord, The Rocketman, 1200 lb"
+category = "line"
+description = "Braided aramid shock cord. Assign it to your shock cord with --assign."
+
+[sources.rocketman-kevlar]
+title = "The Rocketman, Braided Kevlar Shock Cord (product page, ratings)"
+url = "https://www.the-rocketman.com/products/braided-kevlar-shock-cord"
+accessed = "2026-12-13"
+
+[properties.breaking_load]
+unit = "N"
+value = 5337.9
+source = "rocketman-kevlar"
+note = "1200 lb rating as stated by the seller."

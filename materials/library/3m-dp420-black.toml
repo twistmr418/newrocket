@@ -1,0 +1,23 @@
+id = "3m-dp420-black"
+name = "3M Scotch-Weld DP420 epoxy (black)"
+category = "adhesive"
+description = "Toughened two-part structural epoxy. Shear strength is the overlap shear on etched aluminium, cured 7 days at 23 °C (ASTM D1002). On plastics, phenolic and fibreglass the same data sheet gives 2.5–9 MPa, often with the part itself failing, and paper tubes tear long before the glue does. Typical values, not for specification."
+
+[sources.3m-dp420]
+title = "3M Scotch-Weld Epoxy Adhesive DP420 technical data sheet"
+url = "https://multimedia.3m.com/mws/media/1235389O/dp420-technical-data-sheet.pdf"
+accessed = "2026-12-13"
+
+[properties.shear_strength]
+unit = "Pa"
+source = "3m-dp420"
+basis = "typical"
+note = "Overlap shear on etched aluminium: 4,500 psi at -55 and 23 °C, 570 psi at 121 °C after 15 min in the oven. The 82 °C values depend on time in the oven (1,260 to 2,980 psi) because the heat post-cures it, so the lowest one is used."
+curve = [[218.15, 3.1026e+07], [296.15, 3.1026e+07], [355.15, 8.6874e+06], [394.15, 3.9300e+06]]
+
+[properties.thermal_expansion]
+unit = "1/K"
+value = 8.0e-05
+source = "3m-dp420"
+basis = "typical"
+note = "Below Tg. 194e-6 /K above Tg."

@@ -1,0 +1,23 @@
+id = "steel-sae-j429-grade-1"
+name = "Low-carbon steel screw, SAE J429 Grade 1 minimums"
+category = "metal"
+description = "The lowest strength grade for inch screws and bolts, used as the default for rail-button screws whose grade is unknown. J429 Grade 1 formally covers 1/4 in and up; hardware-store machine screws smaller than that (#6, #8, #10) have no strength grade, so using these minimums for them is an assumption."
+
+[sources.portland-j429]
+title = "Portland Bolt, SAE J429 specification"
+url = "https://www.portlandbolt.com/technical/specifications/sae-j429/"
+accessed = "2026-12-13"
+
+[properties.yield_strength]
+unit = "Pa"
+value = 2.4821e+08
+basis = "minimum"
+source = "portland-j429"
+note = "36,000 psi minimum yield, Grade 1."
+
+[properties.tensile_strength]
+unit = "Pa"
+value = 4.1369e+08
+basis = "minimum"
+source = "portland-j429"
+note = "60,000 psi minimum tensile, Grade 1."
