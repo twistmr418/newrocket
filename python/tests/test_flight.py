@@ -69,6 +69,32 @@ def test_disperse():
         d.disperse(vary={"cg_axial": ("log_normal", 0.1)})
 
 
+def test_motor_files_fill_missing_curves(tmp_path):
+    # An OpenRocket 23.09-style file names its motor but carries no curve.
+    import zipfile
+
+    src = EXAMPLES / "A simple model rocket.ork"
+    with zipfile.ZipFile(src) as z:
+        names = z.namelist()
+        xml = z.read("rocket.ork").decode()
+        eng = [n for n in names if n.endswith((".eng", ".rse"))]
+        curves = {n: z.read(n) for n in eng}
+    if not curves:
+        pytest.skip("example carries no separate curve files")
+    stripped = tmp_path / "bare.ork"
+    with zipfile.ZipFile(stripped, "w") as z:
+        z.writestr("rocket.ork", xml)
+    motors = tmp_path / "motors"
+    motors.mkdir()
+    for n, b in curves.items():
+        (motors / pathlib.Path(n).name).write_bytes(b)
+    with pytest.raises(ValueError):
+        nr.load(str(stripped), motors=[str(tmp_path / "empty")]).simulate()
+    d = nr.load(str(stripped), motors=[str(motors)])
+    assert any("thrust curve from" in w for w in d.warnings)
+    assert d.simulate()[0].apogee == pytest.approx(design("A simple model rocket").simulate()[0].apogee, rel=1e-6)
+
+
 def test_compare_log(tmp_path):
     d = design("A simple model rocket")
     f = d.simulate(drag_factor=1.25)[0]

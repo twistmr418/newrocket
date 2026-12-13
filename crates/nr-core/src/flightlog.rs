@@ -386,7 +386,9 @@ pub struct Comparison {
     /// Drag multiplier that makes the simulated apogee match, if one in
     /// 0.2–10 does. It also soaks up any shortfall in motor thrust.
     pub drag_factor: Option<f64>,
-    /// Recovery-drag multiplier that matches the main descent speed.
+    /// Change in parachute drag over the nominal model that matches the
+    /// main descent speed. The drag factor also acts under canopy, so the
+    /// recovery multiplier in `calibrated_options` is this over it.
     pub recovery_factor: Option<f64>,
     /// Options with both factors applied, and the flight they give.
     pub calibrated_options: SimOptions,
@@ -435,12 +437,13 @@ pub fn compare(design: &Design, opts: &SimOptions, log: &FlightLog) -> Result<Co
         calibrated_options.variation.drag *= f;
     }
     let after_drag = simulate(design, &calibrated_options)?.summary();
-    let recovery_factor =
+    let extra =
         (measured.descent.is_finite() && after_drag.descent.is_finite() && measured.descent > 0.5)
             .then(|| (after_drag.descent / measured.descent).powi(2));
-    if let Some(r) = recovery_factor {
+    if let Some(r) = extra {
         calibrated_options.variation.recovery_drag *= r;
     }
+    let recovery_factor = extra.map(|r| r * drag_factor.unwrap_or(1.0));
     let calibrated = simulate(design, &calibrated_options)?.summary();
     if (calibrated.time_to_apogee - measured.time_to_apogee).abs() > 0.15 * measured.time_to_apogee
     {

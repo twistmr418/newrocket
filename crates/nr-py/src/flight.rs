@@ -47,12 +47,22 @@ pub struct Flight {
     branch: nr_core::design::FlightBranch,
 }
 
-/// Reads an OpenRocket `.ork` file (zip, gzip or plain XML).
+/// Reads an OpenRocket `.ork` file (zip, gzip or plain XML). Motors the
+/// file names without a thrust curve are looked up in `motors` (.eng,
+/// .rse, OpenRocket's motors.db, or folders of them), `NR_MOTORS` and
+/// OpenRocket's own database; see `Design.warnings` for what was used.
 #[pyfunction]
-fn load(path: &str) -> PyResult<Design> {
-    nr_core::ork::read_file(std::path::Path::new(path))
-        .map(|inner| Design { inner })
-        .map_err(err)
+#[pyo3(signature = (path, motors=None))]
+fn load(path: &str, motors: Option<Vec<String>>) -> PyResult<Design> {
+    let mut inner = nr_core::ork::read_file(std::path::Path::new(path)).map_err(err)?;
+    let extra: Vec<std::path::PathBuf> = motors
+        .unwrap_or_default()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let notes = nr_core::motordb::fill_missing(&mut inner, &extra);
+    inner.warnings.extend(notes);
+    Ok(Design { inner })
 }
 
 impl Design {
@@ -157,6 +167,13 @@ impl Design {
             .iter()
             .map(|s| s.name.clone())
             .collect()
+    }
+
+    /// What the reader could not represent exactly, and where motor
+    /// curves came from.
+    #[getter]
+    fn warnings(&self) -> Vec<String> {
+        self.inner.warnings.clone()
     }
 
     #[getter]

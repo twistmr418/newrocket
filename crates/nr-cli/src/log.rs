@@ -5,7 +5,7 @@ use nr_core::flightlog::{self, Comparison, Summary};
 use nr_core::sim::SimOptions;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "nr log <design.ork> <altimeter.csv> [--sim N]";
+pub const USAGE: &str = "nr log <design.ork> <altimeter.csv> [--sim N] [--motors PATH]...";
 
 fn read_log(path: &Path) -> Result<flightlog::FlightLog, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -77,8 +77,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let file = it.next().ok_or("missing design file")?;
     let log = PathBuf::from(it.next().ok_or("missing altimeter log")?);
     let mut sim = 0;
+    let mut motors = Vec::new();
     while let Some(flag) = it.next() {
         match flag.as_str() {
+            "--motors" => motors.push(PathBuf::from(it.next().ok_or("--motors needs a path")?)),
             "--sim" => {
                 sim = it
                     .next()
@@ -89,6 +91,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     let mut design = nr_core::ork::read_file(Path::new(file)).map_err(|e| e.to_string())?;
+    for n in nr_core::motordb::fill_missing(&mut design, &motors) {
+        eprintln!("note: {n}");
+    }
     let c = compare(&mut design, sim, &log)?;
     println!(
         "{} — {} against {}",

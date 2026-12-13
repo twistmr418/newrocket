@@ -220,6 +220,46 @@ fn parse_delays(s: &str) -> Vec<f64> {
     v
 }
 
+/// A motor from a thrust curve and its loaded and propellant masses (kg),
+/// burning propellant in proportion to impulse, the centre of mass held
+/// at mid-length (as OpenRocket does for RASP curves).
+#[allow(clippy::too_many_arguments)]
+pub fn from_curve(
+    manufacturer: &str,
+    designation: &str,
+    diameter: f64,
+    length: f64,
+    delays: &str,
+    mut time: Vec<f64>,
+    mut thrust: Vec<f64>,
+    total_mass: f64,
+    propellant_mass: f64,
+) -> Result<Motor, String> {
+    if time.len() < 2 || time.len() != thrust.len() {
+        return Err(format!(
+            "{manufacturer} {designation}: thrust curve too short"
+        ));
+    }
+    let mut idx: Vec<usize> = (0..time.len()).collect();
+    idx.sort_by(|&i, &j| time[i].total_cmp(&time[j]));
+    let (t0, f0) = (time.clone(), thrust.clone());
+    time = idx.iter().map(|&i| t0[i]).collect();
+    thrust = idx.iter().map(|&i| f0[i]).collect();
+    finalize(&mut time, &mut thrust, &mut []);
+    let mass = mass_from_impulse(&time, &thrust, total_mass, propellant_mass);
+    Ok(Motor {
+        manufacturer: manufacturer.into(),
+        designation: designation.into(),
+        diameter,
+        length,
+        delays: parse_delays(delays),
+        cg: vec![length / 2.0; time.len()],
+        time,
+        thrust,
+        mass,
+    })
+}
+
 /// Parse a RockSim `.rse` engine file (one or more `<engine>`).
 pub fn parse_rse(text: &str) -> Result<Vec<Motor>, String> {
     let doc = roxmltree::Document::parse(text).map_err(|e| e.to_string())?;

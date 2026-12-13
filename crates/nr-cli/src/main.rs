@@ -2,13 +2,13 @@
 //!
 //! ```text
 //! nr inspect <design.ork>     list parts, materials and stored flights
-//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID]
+//! nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID]
 //!          [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F]
 //!          [--opening-shock X] [--assign "PART=ID"]... [--json OUT] [--html OUT]
 //!                             heat and load every part along a stored flight
 //!                             (flown by our simulator when the file has none,
 //!                             or always with --simulate) and report verdicts
-//! nr log <design.ork> <altimeter.csv> [--sim N]
+//! nr log <design.ork> <altimeter.csv> [--sim N] [--motors PATH]...
 //!                             compare a flight log with the simulation and fit
 //!                             drag and parachute factors (nr check --log uses them)
 //! nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=DIST:SPREAD]... [--csv OUT]
@@ -34,7 +34,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--motors PATH]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     ExitCode::from(2)
@@ -46,6 +46,7 @@ struct CheckArgs {
     flight: Option<PathBuf>,
     log: Option<PathBuf>,
     simulate: bool,
+    motors: Vec<PathBuf>,
     materials: PathBuf,
     adhesive: Option<String>,
     resin: Option<String>,
@@ -71,6 +72,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         flight: None,
         log: None,
         simulate: false,
+        motors: Vec::new(),
         materials: default_materials,
         adhesive: None,
         resin: None,
@@ -91,6 +93,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             "--flight" => a.flight = Some(PathBuf::from(val()?)),
             "--log" => a.log = Some(PathBuf::from(val()?)),
             "--simulate" => a.simulate = true,
+            "--motors" => a.motors.push(PathBuf::from(val()?)),
             "--adhesive" => a.adhesive = Some(val()?),
             "--resin" => a.resin = Some(val()?),
             "--transition-re" => {
@@ -128,6 +131,14 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
 
 fn check(mut a: CheckArgs) -> Result<report::Status, String> {
     let mut design = nr_core::ork::read_file(Path::new(&a.file)).map_err(|e| e.to_string())?;
+    let motor_notes = if a.flight.is_none() {
+        nr_core::motordb::fill_missing(&mut design, &a.motors)
+    } else {
+        Vec::new()
+    };
+    for n in &motor_notes {
+        eprintln!("note: {n}");
+    }
     if a.flight.is_some() && a.log.is_some() {
         return Err("--flight and --log both give the flight: use one".into());
     }
@@ -232,6 +243,12 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         sim_notes
             .iter()
             .filter(|n| n.starts_with(&format!("'{}'", design.simulations[sim].name)))
+            .cloned(),
+    );
+    assumptions.extend(
+        motor_notes
+            .iter()
+            .filter(|n| n.contains("thrust curve from"))
             .cloned(),
     );
     assumptions.extend(log_notes);
