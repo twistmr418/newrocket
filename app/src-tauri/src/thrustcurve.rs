@@ -272,7 +272,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nr-tc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("x.eng"), &text).unwrap();
-        let db = nr_core::motordb::MotorDb::discover(&[dir.clone()]);
+        let db = nr_core::motordb::MotorDb::discover(std::slice::from_ref(&dir));
         assert!(db.find(&m).is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
