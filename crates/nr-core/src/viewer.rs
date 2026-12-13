@@ -88,6 +88,11 @@ pub fn data(
                     "span": s.span_fraction,
                     "peak": s.peak_surface_temperature,
                     "history": history,
+                    "around": s.around.iter().map(|a| json!({
+                        "azimuth": a.azimuth,
+                        "peak": a.peak_surface_temperature,
+                        "surface": a.surface,
+                    })).collect::<Vec<_>>(),
                 }),
             ));
         }

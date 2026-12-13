@@ -32,6 +32,8 @@ pub struct CheckOptions {
     pub transition_re: Option<f64>,
     pub tip_radius: Option<f64>,
     pub gust: f64,
+    /// Heat body surfaces at this many angles round the rocket (0 = windward only).
+    pub around: usize,
     pub fs: f64,
     pub opening_shock: f64,
     /// (part name, library id) material assignments.
@@ -54,6 +56,7 @@ impl Default for CheckOptions {
             transition_re: None,
             tip_radius: None,
             gust: LoadOptions::default().gust_speed,
+            around: 0,
             fs: StrengthOptions::default().factor_of_safety,
             opening_shock: RecoveryOptions::default().opening_shock_factor,
             assign: Vec::new(),
@@ -148,6 +151,7 @@ pub fn run(
         fin_conduction: o.conduction,
         nose_conduction: o.conduction,
         gust_speed: o.gust,
+        around: o.around,
         ..Default::default()
     };
     if let Some(r) = o.tip_radius {
@@ -180,6 +184,9 @@ pub fn run(
             .cloned(),
     );
     assumptions.push("joints: a coupler is checked in bending (σ = M·r/I) where its body tube ends inside it, taking the whole flight bending moment there and ignoring the glue; with --adhesive the fin root glue line (fin thickness plus both fillets wide) is checked in peel (6·F·y/(c·w²)) and shear (F/(c·w)) at the hottest temperature near the root; centering rings are annular plates clamped to the body tube and guided by the motor tube, sharing the motor's peak thrust equally, and with --adhesive their bond to the motor tube and the engine block's bond (carrying all the thrust) are checked in shear".to_string());
+    if o.around >= 2 {
+        assumptions.push(format!("heat map round the body: body, nose and transition surfaces are also heated at {} angles from windward to leeward, each turned into the flow by the angle of attack × cos(angle round); the leeward side expands (Prandtl–Meyer), and flow separation there is not modelled", o.around));
+    }
     assumptions.extend(o.notes.iter().cloned());
     let ropts = ReportOptions {
         adhesive: o.adhesive.clone(),

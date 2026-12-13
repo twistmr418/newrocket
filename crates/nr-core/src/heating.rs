@@ -41,6 +41,10 @@ pub struct HeatingOptions {
     /// Steady crosswind the windward side is heated in, m/s: the angle of
     /// attack used is at least atan(crosswind / speed).
     pub gust_speed: f64,
+    /// Also heat each body, nose and transition surface station at this
+    /// many angles round the rocket, from windward (0°) to leeward (180°),
+    /// for a heat map all the way round. 0 heats the windward side only.
+    pub around: usize,
 }
 
 impl Default for HeatingOptions {
@@ -55,6 +59,7 @@ impl Default for HeatingOptions {
             nose_conduction: false,
             windward: true,
             gust_speed: 0.0,
+            around: 0,
         }
     }
 }
@@ -102,6 +107,21 @@ pub struct StationResult {
     pub peak_heat_flux: f64,
     /// Down-sampled history: time (s), surface T (K), inner T (K).
     pub history: Vec<[f64; 3]>,
+    /// The same station round the rocket (`HeatingOptions::around`), from
+    /// windward to leeward. Empty when not computed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub around: Vec<AroundResult>,
+}
+
+/// One station at one angle round the rocket.
+#[derive(Debug, Clone, Serialize)]
+pub struct AroundResult {
+    /// Angle from the windward side, rad (0 windward, π leeward).
+    pub azimuth: f64,
+    pub peak_surface_temperature: f64,
+    pub peak_inner_temperature: f64,
+    /// Surface temperature at the times of the station's `history`, K.
+    pub surface: Vec<f64>,
 }
 
 /// Heating of one part.
@@ -534,8 +554,30 @@ pub fn analyse(
             }
         }
         for spec in specs {
-            part.stations
-                .push(run_station(&spec, &mat, &history, opts, nose_angle));
+            let mut st = run_station(&spec, &mat, &history, opts, nose_angle, 1.0);
+            let round_body = matches!(spec.kind, StationKind::Surface { .. })
+                && !matches!(spec.edge, Edge::Fin)
+                && opts.windward;
+            if opts.around >= 2 && round_body {
+                let n = opts.around;
+                st.around = (0..n)
+                    .map(|k| {
+                        let phi = std::f64::consts::PI * k as f64 / (n - 1) as f64;
+                        let r = if k == 0 {
+                            st.clone()
+                        } else {
+                            run_station(&spec, &mat, &history, opts, nose_angle, phi.cos())
+                        };
+                        AroundResult {
+                            azimuth: phi,
+                            peak_surface_temperature: r.peak_surface_temperature,
+                            peak_inner_temperature: r.peak_inner_temperature,
+                            surface: r.history.iter().map(|h| h[1]).collect(),
+                        }
+                    })
+                    .collect();
+            }
+            part.stations.push(st);
         }
         part.material = Some(mat);
         parts.push(part);
@@ -645,6 +687,7 @@ fn run_fin_3d(
                 peak_inner_time: 0.0,
                 peak_heat_flux: 0.0,
                 history: Vec::new(),
+                around: Vec::new(),
             }
         })
         .collect();
@@ -694,6 +737,7 @@ fn run_fin_3d(
                     opts,
                     nose_angle,
                     &mut edges,
+                    1.0,
                 );
             }
         }
@@ -710,6 +754,7 @@ fn run_fin_3d(
             opts,
             nose_angle,
             &mut edges,
+            1.0,
         );
         let n = (span / slow_step(max_dt, flow.1)).ceil().max(1.0) as usize;
         let dt = span / n as f64;
@@ -836,6 +881,7 @@ fn run_nose_2d(
             peak_inner_time: 0.0,
             peak_heat_flux: 0.0,
             history: Vec::new(),
+            around: Vec::new(),
         })
         .collect();
     let mut edges: std::collections::HashMap<
@@ -892,6 +938,7 @@ fn run_nose_2d(
                     opts,
                     0.0,
                     edges.entry(angle_key[i]).or_default(),
+                    1.0,
                 )
             })
             .collect();
@@ -928,6 +975,7 @@ fn run_nose_2d(
 /// Heat transfer coefficient and recovery temperature at a station for one
 /// flight sample (speed, Mach, air temperature, air pressure, angle of
 /// attack) and wall temperature `tw`.
+#[allow(clippy::too_many_arguments)]
 fn film(
     kind: &StationKind,
     edge: Edge,
@@ -936,6 +984,7 @@ fn film(
     opts: &HeatingOptions,
     nose_angle: f64,
     edges: &mut std::collections::HashMap<i64, shock::EdgeRatios>,
+    side: f64,
 ) -> (f64, f64) {
     if !(v > 1.0 && m.is_finite() && ta.is_finite() && pa.is_finite()) {
         return (0.0, ta);
@@ -947,14 +996,16 @@ fn film(
                 let a_key = if opts.windward {
                     let flight = if aoa.is_finite() { aoa.abs() } else { 0.0 };
                     let a = flight.max((opts.gust_speed / v).atan());
-                    (a.to_degrees().min(30.0) * 4.0).round() as i64
+                    // `side` is cos(azimuth): 1 windward, −1 leeward.
+                    (a.to_degrees().min(30.0) * 4.0 * side).round() as i64
                 } else {
                     0
                 };
-                let key = (m * 500.0).round() as i64 * 1024 + a_key;
+                let key = (m * 500.0).round() as i64 * 1024 + a_key + 512;
                 let e = *edges.entry(key).or_insert_with(|| {
-                    let mk = (key / 1024) as f64 / 500.0;
-                    windward_edge(edge, mk, (a_key as f64 / 4.0).to_radians(), nose_angle)
+                    let mk = key.div_euclid(1024) as f64 / 500.0;
+                    let ak = key.rem_euclid(1024) - 512;
+                    windward_edge(edge, mk, (ak as f64 / 4.0).to_radians(), nose_angle)
                 });
                 let te = ta * e.temperature;
                 LocalFlow {
@@ -1030,6 +1081,7 @@ fn run_station(
     hist: &[(&FlightBranch, usize)],
     opts: &HeatingOptions,
     nose_angle: f64,
+    side: f64,
 ) -> StationResult {
     // Edge ratios depend only on Mach number here: cache them.
     let mut edges: std::collections::HashMap<i64, shock::EdgeRatios> = Default::default();
@@ -1057,6 +1109,7 @@ fn run_station(
         peak_inner_time: 0.0,
         peak_heat_flux: 0.0,
         history: Vec::new(),
+        around: Vec::new(),
     };
     let sample_every = (hist.len() / 300).max(1);
     for w in 1..hist.len() {
@@ -1093,6 +1146,7 @@ fn run_station(
             opts,
             nose_angle,
             &mut edges,
+            side,
         );
         let n = (span / opts.max_dt).ceil().max(1.0) as usize;
         let dt = span / n as f64;
