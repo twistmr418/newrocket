@@ -301,6 +301,9 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
             "material": material,
             "library_id": library_id,
         });
+        if let Some(a) = &c.appearance {
+            v["appearance"] = json!(a);
+        }
         let offsets = design.offsets(i);
         if offsets != [[0.0, 0.0]] {
             v["offsets"] = json!(offsets);

@@ -19,7 +19,7 @@ try:
     print("motor heading:", js(d, "return [...document.querySelectorAll('h3')].map(h=>h.textContent).find(t=>t.startsWith('Motor'))"))
     m = js(d, f"const p={W}.parts.find(p=>p.name==='{mount}'); return [p.id, {W}.simulations[{len(sims)-1}].config]")
     r = invoke(d, "set_motor", {"mount": m[0], "manufacturer": "Estes", "designation": "C6", "diameter": 0.018, "length": 0.07, "delay": 5, "config": m[1]})
-    print("motors:", r[0], [p['motors'] for p in r[1]['parts'] if p['name']==mount] if r[0] else r[1])
+    print("motors:", r[0], [p['motors'] for p in r[1]['workspace']['parts'] if p['name']==mount] if r[0] else r[1])
     r = invoke(d, "rename_flight", {"index": len(sims)-1, "name": "C6 flight"})
     print("renamed:", r[0], [s['name'] for s in r[1]['simulations']] if r[0] else r[1])
     r = invoke(d, "remove_flight", {"index": 0})

@@ -65,6 +65,8 @@ struct AppState {
     session: Mutex<Option<Session>>,
     /// Folder of Python plugins run after each check.
     plugin_dir: Option<PathBuf>,
+    /// Set to stop a running optimization.
+    stop_optimizer: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Serialize)]
@@ -445,12 +447,24 @@ async fn import_flight_csv(path: String, state: St<'_>) -> Result<Workspace, Str
     })
 }
 
+fn is_rocksim(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rkt"))
+}
+
 #[tauri::command]
 async fn open_design(path: String, state: St<'_>) -> Result<Workspace, String> {
     let (file, design) = if nr_core::designfile::is_design_file(Path::new(&path)) {
         let mut d = nr_core::designfile::read_path(Path::new(&path))?;
         thrustcurve::fill(&mut d);
         (None, d)
+    } else if is_rocksim(Path::new(&path)) {
+        // A RockSim design opens as an OpenRocket design (Save writes a .ork).
+        let rkt = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+        let (xml, warnings) = nr_core::rocksim::to_ork_xml(&String::from_utf8_lossy(&rkt))?;
+        let file = OrkFile::open(xml.as_bytes()).map_err(|e| e.to_string())?;
+        let mut design = load(&file)?;
+        design.warnings.extend(warnings);
+        (Some(file), design)
     } else {
         let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
         let design = load(&file)?;
@@ -491,6 +505,72 @@ async fn new_design(name: Option<String>, state: St<'_>) -> Result<Workspace, St
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
     Ok(w)
+}
+
+/// A decal image stored in the open design file.
+#[tauri::command]
+fn decal_image(name: String, state: St) -> Result<tauri::ipc::Response, String> {
+    with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        f.entry(&name)
+            .map(|b| tauri::ipc::Response::new(b.to_vec()))
+            .ok_or_else(|| format!("the design file has no image {name}"))
+    })
+}
+
+/// Sets a part's paint, shine and decal placement.
+#[tauri::command]
+async fn set_appearance(
+    id: String,
+    appearance: Option<nr_core::design::Appearance>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| match &appearance {
+        Some(a) => f.set_appearance(&id, a),
+        None => f.unset_appearance(&id),
+    })
+}
+
+/// Puts an image file on a part as its decal, stored in the design file.
+#[tauri::command]
+async fn add_decal(id: String, path: String, state: St<'_>) -> Result<Workspace, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    let file = Path::new(&path)
+        .file_name()
+        .map(|n| n.to_string_lossy().replace(['/', '\\'], "_"))
+        .unwrap_or_else(|| "decal.png".into());
+    let name = format!("decals/{file}");
+    edit(&state, |f, _| {
+        let design = f.design().map_err(|e| e.to_string())?;
+        let paint = design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.appearance.as_ref())
+            .map_or([255, 255, 255, 255], |a| a.paint);
+        let shine = design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.appearance.as_ref())
+            .map_or(0.3, |a| a.shine);
+        f.add_entry(&name, bytes);
+        f.set_appearance(
+            &id,
+            &nr_core::design::Appearance {
+                paint,
+                shine,
+                decal: Some(nr_core::design::Decal {
+                    image: name.clone(),
+                    rotation: 0.0,
+                    edge: "STICKER".into(),
+                    center: [0.0, 0.0],
+                    offset: [0.0, 0.0],
+                    scale: [1.0, 1.0],
+                }),
+            },
+        )
+    })
 }
 
 /// The bytes of a STEP file, meshed in the window by OpenCascade.
@@ -573,7 +653,10 @@ async fn search_motors(
     .map_err(|e| e.to_string())
 }
 
-/// Puts a motor in a mount and fetches its thrust curve if needed.
+/// Puts a motor in a mount and fetches its thrust curve if needed. With
+/// `best_of`, the ejection delay is the one of those that fires nearest
+/// apogee in this flight (OpenRocket's optimum delay); `coast` in the
+/// reply is the time from burnout to apogee it was picked for.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn set_motor(
@@ -584,21 +667,58 @@ async fn set_motor(
     length: f64,
     delay: Option<f64>,
     config: Option<String>,
+    best_of: Option<Vec<f64>>,
     state: St<'_>,
-) -> Result<Workspace, String> {
+) -> Result<MotorSet, String> {
+    let mut coast = None;
+    let mut chosen = delay;
     let w = edit(&state, |f, _| {
-        f.set_motor_in(
-            &mount,
-            &manufacturer,
-            &designation,
-            diameter,
-            length,
-            delay,
-            config.as_deref(),
-        )
+        let put = |f: &mut OrkFile, d: Option<f64>| {
+            f.set_motor_in(
+                &mount,
+                &manufacturer,
+                &designation,
+                diameter,
+                length,
+                d,
+                config.as_deref(),
+            )
+        };
+        put(f, delay)?;
+        let Some(choices) = best_of.filter(|c| !c.is_empty()) else {
+            return Ok(());
+        };
+        let design = load(f)?;
+        let cfg = config.clone().or_else(|| design.default_config.clone());
+        let opts = design
+            .simulations
+            .iter()
+            .find(|s| s.motor_config == cfg)
+            .map(nr_core::sim::SimOptions::from_simulation)
+            .unwrap_or_else(|| nr_core::sim::SimOptions {
+                config: cfg.clone(),
+                ..Default::default()
+            });
+        // A motor without a curve can't be flown: keep the asked delay.
+        if let Ok(c) = nr_core::sim::coast_to_apogee(&design, &opts, &mount) {
+            coast = Some(c);
+            chosen = nr_core::sim::closest_delay(&choices, c);
+            put(f, chosen)?;
+        }
+        Ok(())
     })?;
-    // `edit` re-read the design, which looks the curve up (and fetches it).
-    Ok(w)
+    Ok(MotorSet {
+        workspace: w,
+        coast,
+        delay: chosen,
+    })
+}
+
+#[derive(Serialize)]
+struct MotorSet {
+    workspace: Workspace,
+    coast: Option<f64>,
+    delay: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -740,6 +860,126 @@ async fn component_analysis(
         mach.clamp(0.01, 5.0),
         max_mach.unwrap_or(2.0).clamp(0.3, 5.0),
     ))
+}
+
+/// A size or mass the optimizer can change.
+#[derive(Serialize)]
+struct Tunable {
+    part: String,
+    name: String,
+    property: String,
+    label: String,
+    value: f64,
+    /// A mass (kg) rather than a length (m).
+    mass: bool,
+}
+
+/// The sizes and masses of the design the optimizer can change.
+#[tauri::command]
+fn tunables(state: St) -> Result<Vec<Tunable>, String> {
+    with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        let mut out = Vec::new();
+        for c in &s.design.components {
+            let props: &[(&str, &str)] = match c.kind.as_str() {
+                "nosecone" | "transition" => &[("length", "Length")],
+                "bodytube" => &[("length", "Length")],
+                "trapezoidfinset" => &[
+                    ("height", "Fin span"),
+                    ("rootchord", "Fin root chord"),
+                    ("tipchord", "Fin tip chord"),
+                    ("sweeplength", "Fin sweep"),
+                ],
+                "ellipticalfinset" => &[("height", "Fin span"), ("rootchord", "Fin root chord")],
+                "masscomponent" => &[("mass", "Mass")],
+                _ => &[],
+            };
+            let Ok(have) = f.properties(&c.id) else {
+                continue;
+            };
+            for (p, label) in props {
+                let Some(v) = have
+                    .iter()
+                    .find(|(k, _)| k == p)
+                    .and_then(|(_, t)| t.parse::<f64>().ok())
+                else {
+                    continue;
+                };
+                out.push(Tunable {
+                    part: c.id.clone(),
+                    name: c.name.clone(),
+                    property: p.to_string(),
+                    label: label.to_string(),
+                    value: v,
+                    mass: *p == "mass",
+                });
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Searches for the sizes and masses that best meet a flight goal within
+/// the stability limits, keeping every part passing the check when asked.
+/// Sends each trial as an `optimize-progress` event.
+#[tauri::command]
+async fn optimize(
+    options: nr_core::optimize::Options,
+    app: tauri::AppHandle,
+    state: St<'_>,
+) -> Result<nr_core::optimize::Outcome, String> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    let m = mats(&state);
+    let file = with_session(&state, |s, _| Ok(s.file.clone().ok_or(NOT_EDITABLE)?))?;
+    let stop = state.stop_optimizer.clone();
+    stop.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let check = |d: &mut Design| {
+            let o = CheckOptions {
+                sim: Some(options.sim),
+                simulate: false,
+                fly_missing: false,
+                ..Default::default()
+            };
+            let out = check::run(d, &m.lib, &m.aliases, &o)?;
+            Ok(serde_json::to_value(out.report.status)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default())
+        };
+        let mut progress =
+            |t: &nr_core::optimize::Trial, b: &nr_core::optimize::Trial, n: usize| {
+                let _ = app.emit(
+                    "optimize-progress",
+                    serde_json::json!({ "trial": t, "best": b, "flights": n }),
+                );
+                !stop.load(Ordering::SeqCst)
+            };
+        nr_core::optimize::run(&file, &options, &load, &check, &mut progress).map(|(o, _)| o)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_optimize(state: St) {
+    state
+        .stop_optimizer
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Writes the optimizer's values into the design, as one undo step.
+#[tauri::command]
+async fn apply_values(
+    variables: Vec<nr_core::optimize::Variable>,
+    values: Vec<f64>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        *f = nr_core::optimize::apply(f, &variables, &values)?;
+        Ok(())
+    })
 }
 
 /// Scales every size and position of the design (motors keep theirs).
@@ -974,6 +1214,12 @@ async fn save_design(path: Option<String>, state: St<'_>) -> Result<Workspace, S
             .file
             .as_ref()
             .ok_or("newrocket can't write a .ork from a design file yet; save it as a .nr.toml")?;
+        if is_rocksim(&to) {
+            // A RockSim copy; the design stays open as it was.
+            let text = nr_core::rocksim::from_ork(file.xml(), &s.design)?;
+            std::fs::write(&to, text).map_err(|e| format!("{}: {e}", to.display()))?;
+            return Ok(workspace(s, m));
+        }
         std::fs::write(&to, file.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
         s.path = to;
         s.dirty = false;
@@ -1344,6 +1590,16 @@ async fn export_datasheet(path: String, state: St<'_>) -> Result<bool, String> {
     Ok(checked)
 }
 
+/// Saves the 2D drawing the window drew. Only an .svg file, so the
+/// window cannot write anything else through this.
+#[tauri::command]
+async fn save_svg(path: String, svg: String) -> Result<(), String> {
+    if !path.to_ascii_lowercase().ends_with(".svg") || !svg.starts_with("<svg") {
+        return Err("Only an SVG drawing can be saved here.".into());
+    }
+    std::fs::write(&path, svg).map_err(|e| format!("{path}: {e}"))
+}
+
 /// Where the materials library is: `NR_MATERIALS`, then the copy bundled
 /// with the app, then the repository's (when run from a checkout).
 fn find_materials(app: &tauri::App) -> Result<PathBuf, String> {
@@ -1384,14 +1640,23 @@ fn main() {
                 materials: std::sync::RwLock::new(Arc::new(m)),
                 session: Mutex::new(None),
                 plugin_dir,
+                stop_optimizer: Arc::default(),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            decal_image,
+            set_appearance,
+            add_decal,
+            tunables,
+            optimize,
+            stop_optimize,
+            apply_values,
             open_design,
             set_rating,
             set_launch_site,
             export_datasheet,
+            save_svg,
             export_step,
             export_templates,
             fit_nose,

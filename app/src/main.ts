@@ -20,10 +20,14 @@ import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
 import { editFinShape } from "./finedit";
 import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue";
+import { openOptimizer } from "./optimize";
+import { paintSection, wirePaint } from "./paint";
+import type { DecalLoader } from "./rocket";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
+import { openDrawing } from "./drawing";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
-import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, MotorSet, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -185,13 +189,14 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), fresh || first);
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
   $("welcome").hidden = true;
   for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
-  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn", "drawBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  $<HTMLButtonElement>("rktBtn").disabled = !ws.editable;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
   $("launchBtn").title = launchTitle(ws);
@@ -255,7 +260,12 @@ async function openDialog() {
   const path = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Rocket design", extensions: ["ork", "toml"] }, { name: "OpenRocket design", extensions: ["ork"] }, { name: "newrocket design", extensions: ["toml"] }],
+    filters: [
+      { name: "Rocket design", extensions: ["ork", "toml", "rkt"] },
+      { name: "OpenRocket design", extensions: ["ork"] },
+      { name: "RockSim design", extensions: ["rkt"] },
+      { name: "newrocket design", extensions: ["toml"] },
+    ],
   });
   if (typeof path === "string") await openPath(path);
 }
@@ -271,8 +281,11 @@ async function applyEdit(cmd: string, args: Record<string, unknown>) {
 async function saveDesign(as: boolean) {
   if (!state.ws) return;
   let path: string | null = null;
-  if (as || state.ws.untitled) {
-    const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml)$/i, "");
+  // A RockSim file is saved as a .ork the first time, so nothing newrocket
+  // or OpenRocket adds is lost; Export writes RockSim copies.
+  const fromRocksim = /\.rkt$/i.test(state.ws.path);
+  if (as || state.ws.untitled || fromRocksim) {
+    const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml|rkt)$/i, "");
     const filters = [
       { name: "OpenRocket design", extensions: ["ork"] },
       { name: "newrocket design (text, for version control)", extensions: ["toml"] },
@@ -473,7 +486,18 @@ function renderInspector() {
     b.addEventListener("click", () => select(Number(b.dataset.index), true));
   }
   if (part) wirePartPanel(part);
-  else document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+  else {
+    document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+    document.getElementById("dwOpen")?.addEventListener("click", showDrawing);
+    document.getElementById("opOpen")?.addEventListener("click", () => {
+      const v = $<HTMLSelectElement>("sim").value;
+      const sim = v === "" ? (ws.simulations.find((s) => s.config === ws.default_config)?.index ?? 0) : Number(v);
+      void openOptimizer($<HTMLDialogElement>("optimizeDialog"), ws, sim, async (variables, values) => {
+        await applyEdit("apply_values", { variables, values });
+        toast("Applied the optimized sizes. Undo puts them back; run the check to see the full results.");
+      });
+    });
+  }
   for (const sel of document.querySelectorAll<HTMLSelectElement>("#inspector .sep-event")) {
     sel.addEventListener("change", () => applyEdit("edit_part", { id: sel.dataset.stage, property: "separationevent", value: sel.value }));
   }
@@ -608,6 +632,9 @@ function designPanel(ws: Workspace): string {
       ${stagesSection(ws)}
       <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
       <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
+      <h3>Drawing</h3><div class="build-row"><button id="dwOpen" class="ghost">2D views with dimensions</button></div>
+      <h3>Optimize</h3><div class="build-row"><button id="opOpen" class="ghost">Optimize the design…</button></div>
+      <p class="sub small">Let newrocket size fins, tubes and ballast for an apogee or stability goal, keeping every part passing the check.</p>
       <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
       <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
   }
@@ -708,6 +735,7 @@ function partPanel(p: PartInfo): string {
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
       <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
   }
+  if (state.ws?.editable) out += paintSection(p, appearanceOf(p));
   if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   if (r) {
@@ -806,7 +834,34 @@ function materialSelect(p: PartInfo): string {
   return `<select id="pmat" aria-label="Material" ${state.ws?.editable ? "" : "disabled"}>${current}${opts}</select>`;
 }
 
+function appearanceOf(p: PartInfo) {
+  return state.ws?.geometry.parts.find((g) => g.index === p.index)?.appearance;
+}
+
+/** Decal images from the open design file, kept while it stays open. */
+const decalCache = new Map<string, Promise<ImageBitmap | null>>();
+const loadDecal: DecalLoader = (name) => {
+  const key = `${state.ws?.path ?? ""}|${name}`;
+  let hit = decalCache.get(key);
+  if (!hit) {
+    hit = invoke<ArrayBuffer>("decal_image", { name })
+      .then((b) => createImageBitmap(new Blob([b])))
+      .catch(() => null);
+    decalCache.set(key, hit);
+  }
+  return hit;
+};
+
+async function addDecal(p: PartInfo) {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] });
+  if (typeof path !== "string") return;
+  decalCache.clear();
+  await applyEdit("add_decal", { id: p.id, path });
+}
+
 function wirePartPanel(p: PartInfo) {
+  if (state.ws?.editable)
+    wirePaint(p, appearanceOf(p), (appearance) => void applyEdit("set_appearance", { id: p.id, appearance }), () => void addDecal(p));
   const name = $<HTMLInputElement>("pname");
   name.addEventListener("change", () => {
     const v = name.value.trim();
@@ -1107,7 +1162,7 @@ async function loadCad(ws: Workspace) {
     }
   }
   if (state.ws !== ws || state.replay) return;
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), false);
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
 }
@@ -1354,7 +1409,7 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
     .map((m, i) => {
       const fits = dia == null || m.diameter <= dia + 0.0005;
       const delays = m.delays.length
-        ? `<select data-delay="${i}" aria-label="Ejection delay">${m.delays.map((s) => `<option value="${s}">${s} s</option>`).join("")}<option value="">Plugged</option></select>`
+        ? `<select data-delay="${i}" aria-label="Ejection delay" title="Best delay flies the rocket and picks the listed delay that fires nearest apogee"><option value="best" selected>Best delay</option>${m.delays.map((s) => `<option value="${s}">${s} s</option>`).join("")}<option value="">Plugged</option></select>`
         : `<span class="mp-plug">Plugged</span>`;
       const facts = [
         `${(m.diameter * 1000).toFixed(0)} × ${(m.length * 1000).toFixed(0)} mm`,
@@ -1373,14 +1428,24 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
       const i = Number(b.dataset.use);
       const m = found[i];
       const sel = list.querySelector<HTMLSelectElement>(`select[data-delay="${i}"]`);
-      const delay = sel && sel.value !== "" ? Number(sel.value) : null;
+      const best = sel?.value === "best";
+      const delay = best ? m.delays[Math.floor((m.delays.length - 1) / 2)] ?? null : sel && sel.value !== "" ? Number(sel.value) : null;
       b.disabled = true;
-      b.textContent = "Getting its thrust curve…";
-      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay, config: pickedFlight().config });
+      b.textContent = best ? "Flying it to find the best delay…" : "Getting its thrust curve…";
+      const r = await call<MotorSet>("set_motor", {
+        mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length,
+        delay, config: pickedFlight().config, bestOf: best ? m.delays : null,
+      });
       $<HTMLDialogElement>("motorPicker").close();
+      if (!r) return;
+      if (state.check) state.stale = true;
+      setWorkspace(r.workspace, false);
+      const name = m.common_name ?? m.designation;
       const missing = state.ws?.warnings.find((w) => missingCurve(w));
       if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
-      else toast(`${m.common_name ?? m.designation} loaded. Run the check to fly it.`);
+      else if (best && r.coast != null && r.delay != null)
+        toast(`${name} loaded with a ${r.delay} s delay: it coasts ${r.coast.toFixed(1)} s from burnout to apogee, so that charge fires nearest the top.`, "info", 9000);
+      else toast(`${name} loaded. Run the check to fly it.`);
     });
   }
 }
@@ -1688,7 +1753,7 @@ function stopFlight() {
   stage.stopFollow();
   state.playing = false;
   if (state.ws) {
-    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws)), false);
+    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
     stage.rocket?.select(state.selected);
   }
   stage.toHero();
@@ -2017,6 +2082,29 @@ $("stepBtn").addEventListener("click", async () => {
   const skipped = await call<string[]>("export_step", { path });
   if (skipped === null) return;
   toast(skipped.length ? `3D model saved. Not included (no solid shape): ${skipped.join(", ")}.` : "3D model saved.", "info", 6500);
+});
+$("rktBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base}.rkt`, filters: [{ name: "RockSim design", extensions: ["rkt"] }] });
+  if (!path) return;
+  const ws = await call<Workspace>("save_design", { path: /\.rkt$/i.test(path) ? path : `${path}.rkt` });
+  if (ws) toast("RockSim copy saved. Your design stays open here as before.");
+});
+function showDrawing() {
+  const ws = state.ws;
+  if (!ws) return;
+  openDrawing($<HTMLDialogElement>("drawDialog"), ws, async (svg) => {
+    const base = ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+    const path = await save({ defaultPath: `${base} drawing.svg`, filters: [{ name: "SVG drawing", extensions: ["svg"] }] });
+    if (!path) return;
+    if ((await call("save_svg", { path: /\.svg$/i.test(path) ? path : `${path}.svg`, svg })) !== null) toast("Drawing saved. It opens in a browser, Inkscape or most CAD tools.");
+  });
+}
+$("drawBtn").addEventListener("click", () => {
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  showDrawing();
 });
 $("sheetBtn").addEventListener("click", async () => {
   if (!state.ws) return;

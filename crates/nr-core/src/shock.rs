@@ -97,7 +97,157 @@ pub fn prandtl_meyer_inverse(nu: f64) -> f64 {
 /// Cone surface conditions from integrating the Taylor–Maccoll equation
 /// inward from a conical shock of angle `beta` at Mach `m`: returns the cone
 /// half-angle and the surface Mach number.
+/// Integrates the Taylor–Maccoll equation inwards from a shock at `beta`
+/// to the cone surface: (cone half-angle, surface Mach). Adaptive
+/// Dormand–Prince 5(4) steps held to 1e-12 in the velocities, so the few
+/// steps it takes are small only where the flow turns; the surface
+/// (Vθ = 0) is found by secant on partial steps. Agrees with fine
+/// fixed-step RK4 to 1e-7 rad, weak shocks near the Mach wave included.
 fn taylor_maccoll_from_shock(m: f64, beta: f64) -> Option<(f64, f64)> {
+    let delta = oblique_deflection(m, beta);
+    if delta.is_nan() || delta <= 0.0 {
+        return None;
+    }
+    let mn1 = m * beta.sin();
+    let mn2 = ((mn1 * mn1 + 2.0 / (G - 1.0)) / (2.0 * G / (G - 1.0) * mn1 * mn1 - 1.0)).sqrt();
+    let m2 = mn2 / (beta - delta).sin();
+    let v = (2.0 / ((G - 1.0) * m2 * m2) + 1.0).powf(-0.5);
+    let mut y = [v * (beta - delta).cos(), -v * (beta - delta).sin()];
+    let mut th = beta;
+    let k = 0.5 * (G - 1.0);
+    let f = |th: f64, y: [f64; 2]| -> [f64; 2] {
+        let [vr, vt] = y;
+        let a = k * (1.0 - vr * vr - vt * vt);
+        let num = vt * vt * vr - a * (2.0 * vr + vt / th.tan());
+        let den = a - vt * vt;
+        [vt, num / den]
+    };
+    // One Dormand–Prince step: (5th-order result, error estimate).
+    let step = |th: f64, y: [f64; 2], h: f64| -> ([f64; 2], f64) {
+        let ax = |y: [f64; 2], ks: &[([f64; 2], f64)]| {
+            let mut o = y;
+            for (kk, c) in ks {
+                o[0] += h * c * kk[0];
+                o[1] += h * c * kk[1];
+            }
+            o
+        };
+        let k1 = f(th, y);
+        let k2 = f(th + h / 5.0, ax(y, &[(k1, 1.0 / 5.0)]));
+        let k3 = f(th + 0.3 * h, ax(y, &[(k1, 3.0 / 40.0), (k2, 9.0 / 40.0)]));
+        let k4 = f(
+            th + 0.8 * h,
+            ax(
+                y,
+                &[(k1, 44.0 / 45.0), (k2, -56.0 / 15.0), (k3, 32.0 / 9.0)],
+            ),
+        );
+        let k5 = f(
+            th + 8.0 / 9.0 * h,
+            ax(
+                y,
+                &[
+                    (k1, 19372.0 / 6561.0),
+                    (k2, -25360.0 / 2187.0),
+                    (k3, 64448.0 / 6561.0),
+                    (k4, -212.0 / 729.0),
+                ],
+            ),
+        );
+        let k6 = f(
+            th + h,
+            ax(
+                y,
+                &[
+                    (k1, 9017.0 / 3168.0),
+                    (k2, -355.0 / 33.0),
+                    (k3, 46732.0 / 5247.0),
+                    (k4, 49.0 / 176.0),
+                    (k5, -5103.0 / 18656.0),
+                ],
+            ),
+        );
+        let y5 = ax(
+            y,
+            &[
+                (k1, 35.0 / 384.0),
+                (k3, 500.0 / 1113.0),
+                (k4, 125.0 / 192.0),
+                (k5, -2187.0 / 6784.0),
+                (k6, 11.0 / 84.0),
+            ],
+        );
+        let k7 = f(th + h, y5);
+        // 5th minus 4th order weights.
+        let e = [
+            71.0 / 57600.0,
+            0.0,
+            -71.0 / 16695.0,
+            71.0 / 1920.0,
+            -17253.0 / 339200.0,
+            22.0 / 525.0,
+            -1.0 / 40.0,
+        ];
+        let ks = [k1, k2, k3, k4, k5, k6, k7];
+        let mut err = [0.0f64; 2];
+        for (kk, c) in ks.iter().zip(e) {
+            err[0] += h * c * kk[0];
+            err[1] += h * c * kk[1];
+        }
+        (y5, err[0].abs().max(err[1].abs()))
+    };
+    const TOL: f64 = 1e-12;
+    let mut h = -beta / 200.0;
+    for _ in 0..100_000 {
+        if th + h <= 1e-9 {
+            h = -0.5 * th;
+        }
+        let (yn, err) = step(th, y, h);
+        let ok = yn[0].is_finite() && yn[1].is_finite();
+        if ok && err <= TOL {
+            if yn[1] >= 0.0 {
+                // Surface inside this step: secant on partial steps.
+                let (mut h0, mut t0) = (0.0, y[1]);
+                let (mut h1, mut t1) = (h, yn[1]);
+                let mut vc = yn[0];
+                for _ in 0..8 {
+                    if (t1 - t0).abs() < 1e-300 {
+                        break;
+                    }
+                    let hn = h1 - t1 * (h1 - h0) / (t1 - t0);
+                    if !hn.is_finite() {
+                        break;
+                    }
+                    let (yp, _) = step(th, y, hn);
+                    (h0, t0, h1, t1) = (h1, t1, hn, yp[1]);
+                    vc = yp[0];
+                    if yp[1].abs() < 1e-15 {
+                        break;
+                    }
+                }
+                let mc2 = 2.0 / (G - 1.0) * vc * vc / (1.0 - vc * vc);
+                return Some((th + h1, mc2.sqrt()));
+            }
+            th += h;
+            y = yn;
+            if th <= 1e-9 {
+                return None;
+            }
+        }
+        let grow = if ok && err > 0.0 {
+            (0.9 * (TOL / err).powf(0.2)).clamp(0.2, 5.0)
+        } else if ok {
+            5.0
+        } else {
+            0.2
+        };
+        h *= grow;
+    }
+    None
+}
+
+#[cfg(test)]
+fn taylor_maccoll_steps(m: f64, beta: f64, div: f64) -> Option<(f64, f64)> {
     let delta = oblique_deflection(m, beta);
     if delta.is_nan() || delta <= 0.0 {
         return None;
@@ -117,7 +267,7 @@ fn taylor_maccoll_from_shock(m: f64, beta: f64) -> Option<(f64, f64)> {
         let den = a - vt * vt;
         (vt, num / den)
     };
-    let h = -1e-4_f64.max(beta / 4000.0);
+    let h = -1e-4_f64.max(beta / div);
     for _ in 0..200_000 {
         // Classic Runge–Kutta step in θ (h < 0: towards the cone).
         let (k1r, k1t) = f(th, vr, vt);
@@ -131,10 +281,38 @@ fn taylor_maccoll_from_shock(m: f64, beta: f64) -> Option<(f64, f64)> {
             return None;
         }
         if nvt >= 0.0 {
-            // Surface: interpolate to Vθ = 0.
-            let f = vt / (vt - nvt);
-            let thc = th + f * h;
-            let vc = vr + f * (nvr - vr);
+            // Surface (Vθ = 0) inside this step: a partial Runge–Kutta step
+            // to the crossing, refined by secant, keeps the step's order of
+            // accuracy (a straight-line interpolation would not).
+            let rk = |hp: f64| -> (f64, f64) {
+                let (k1r, k1t) = f(th, vr, vt);
+                let (k2r, k2t) = f(th + 0.5 * hp, vr + 0.5 * hp * k1r, vt + 0.5 * hp * k1t);
+                let (k3r, k3t) = f(th + 0.5 * hp, vr + 0.5 * hp * k2r, vt + 0.5 * hp * k2t);
+                let (k4r, k4t) = f(th + hp, vr + hp * k3r, vt + hp * k3t);
+                (
+                    vr + hp / 6.0 * (k1r + 2.0 * k2r + 2.0 * k3r + k4r),
+                    vt + hp / 6.0 * (k1t + 2.0 * k2t + 2.0 * k3t + k4t),
+                )
+            };
+            let (mut h0, mut t0) = (0.0, vt);
+            let (mut h1, mut t1) = (h, nvt);
+            let mut vc = nvr;
+            for _ in 0..6 {
+                if (t1 - t0).abs() < 1e-300 {
+                    break;
+                }
+                let hn = h1 - t1 * (h1 - h0) / (t1 - t0);
+                if !hn.is_finite() {
+                    break;
+                }
+                let (r, t) = rk(hn);
+                (h0, t0, h1, t1) = (h1, t1, hn, t);
+                vc = r;
+                if t.abs() < 1e-14 {
+                    break;
+                }
+            }
+            let thc = th + h1;
             let mc2 = 2.0 / (G - 1.0) * vc * vc / (1.0 - vc * vc);
             return Some((thc, mc2.sqrt()));
         }
@@ -445,6 +623,28 @@ pub fn behind_nose(m: f64, nose_angle: f64) -> EdgeRatios {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cone_solution_converges_with_step() {
+        // The working step against a much finer one.
+        for i in 0..200 {
+            let m = 1.02 + (i as f64 * 0.137) % 3.0;
+            let mu = (1.0 / m).asin();
+            let beta = mu + (0.5 * std::f64::consts::PI - mu) * ((i as f64 * 0.61) % 0.9 + 0.02);
+            if let (Some(a), Some(b)) = (
+                taylor_maccoll_steps(m, beta, 40_000.0),
+                taylor_maccoll_from_shock(m, beta),
+            ) {
+                assert!(
+                    (a.0 - b.0).abs() < 1e-6,
+                    "M{m} β{beta}: cone {} vs {}",
+                    a.0,
+                    b.0
+                );
+                assert!(((a.1 - b.1) / a.1).abs() < 1e-6);
+            }
+        }
+    }
 
     fn deg(d: f64) -> f64 {
         d.to_radians()

@@ -24,6 +24,7 @@ pub mod motor;
 pub mod motordb;
 pub mod naca1307;
 pub mod nosefit;
+pub mod optimize;
 pub mod ork;
 pub mod orkbuild;
 pub mod orkedit;
@@ -31,6 +32,7 @@ pub mod plugin;
 pub mod rail;
 pub mod recovery;
 pub mod report;
+pub mod rocksim;
 pub mod safety;
 pub mod shapes;
 pub mod shock;
@@ -41,6 +43,7 @@ pub mod strength;
 pub mod structures;
 pub mod templates;
 pub mod thermal;
+pub mod turbulence;
 pub mod validation;
 
 /// Physical constants used across modules.

@@ -308,6 +308,36 @@ pub struct Component {
     /// the tube).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shoulders: Vec<Shoulder>,
+    /// Paint and decal (OpenRocket's appearance), when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
+}
+
+/// How a part looks: OpenRocket's `<appearance>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Appearance {
+    /// Red, green, blue, alpha, 0-255.
+    pub paint: [u8; 4],
+    /// 0 (matte) to 1 (gloss).
+    pub shine: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decal: Option<Decal>,
+}
+
+/// An image on a part's surface, placed as OpenRocket places it: texture
+/// coordinates u round the part and v along it (0 at the front) are
+/// mapped by T(-center) R(rotation) T(center) S(scale) T(offset).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Decal {
+    /// Image path inside the `.ork` archive (`decals/x.png`).
+    pub image: String,
+    /// Radians.
+    pub rotation: f64,
+    /// `REPEAT`, `MIRROR`, `CLAMP` or `STICKER`.
+    pub edge: String,
+    pub center: [f64; 2],
+    pub offset: [f64; 2],
+    pub scale: [f64; 2],
 }
 
 /// A nose cone's or transition's shoulder: a short tube, with an optional

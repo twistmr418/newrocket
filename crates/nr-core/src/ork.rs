@@ -218,6 +218,48 @@ fn extract_xml(bytes: &[u8]) -> Result<String, OrkError> {
     }
 }
 
+/// A part's `<appearance>` (paint, shine, decal).
+fn appearance(c: Node) -> Option<crate::design::Appearance> {
+    let a = child(c, "appearance")?;
+    let paint = child(a, "paint").map(|p| {
+        let ch = |k: &str, d: u8| {
+            p.attribute(k)
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .map_or(d, |v| v.clamp(0.0, 255.0) as u8)
+        };
+        [
+            ch("red", 255),
+            ch("green", 255),
+            ch("blue", 255),
+            ch("alpha", 255),
+        ]
+    })?;
+    let xy = |n: Option<Node>, d: [f64; 2]| {
+        n.map_or(d, |n| {
+            let f = |k: &str, d: f64| n.attribute(k).and_then(|v| v.parse().ok()).unwrap_or(d);
+            [f("x", d[0]), f("y", d[1])]
+        })
+    };
+    let decal = child(a, "decal").and_then(|d| {
+        Some(crate::design::Decal {
+            image: d.attribute("name")?.to_string(),
+            rotation: d
+                .attribute("rotation")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0),
+            edge: d.attribute("edgemode").unwrap_or("REPEAT").to_string(),
+            center: xy(child(d, "center"), [0.0, 0.0]),
+            offset: xy(child(d, "offset"), [0.0, 0.0]),
+            scale: xy(child(d, "scale"), [1.0, 1.0]),
+        })
+    });
+    Some(crate::design::Appearance {
+        paint,
+        shine: num(a, "shine").unwrap_or(0.0).clamp(0.0, 1.0),
+        decal,
+    })
+}
+
 fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
     n.children().find(|c| c.has_tag_name(name))
 }
@@ -655,6 +697,7 @@ impl Builder {
                 deployment: config_event(c, "deploy", "deploymentconfiguration"),
                 shoulders,
                 radial: None,
+                appearance: appearance(c),
             });
             let idx = self.design.components.len() - 1;
             if matches!(kind.as_str(), "podset" | "parallelstage") {

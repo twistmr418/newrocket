@@ -190,6 +190,8 @@ impl Rng {
 #[derive(Clone, Debug, Default)]
 pub struct Sample {
     pub values: Vec<(Parameter, f64)>,
+    /// Seed of this run's wind gusts (each run meets different gusts).
+    pub gust_seed: i32,
 }
 
 impl Sample {
@@ -201,6 +203,8 @@ impl Sample {
     pub fn apply(&self, base: &SimOptions) -> SimOptions {
         use Parameter::*;
         let mut o = base.clone();
+        o.gust_seed = self.gust_seed;
+        o.gusts = None;
         let mult = |p| (1.0 + self.get(p)).max(0.01);
         o.rod_angle += self.get(LaunchGuideAngle);
         o.wind_speed = (o.wind_speed + self.get(WindSpeed)).max(0.0);
@@ -239,8 +243,10 @@ pub fn samples(settings: &Settings) -> Vec<Sample> {
         .iter()
         .map(|_| Rng::new(seeds.next_u64()))
         .collect();
+    let mut gusts = Rng::new(seeds.next_u64());
     (0..settings.runs)
         .map(|_| Sample {
+            gust_seed: gusts.next_u64() as i32,
             values: Parameter::ALL
                 .iter()
                 .zip(streams.iter_mut())

@@ -120,6 +120,13 @@ pub struct SimOptions {
     pub interference: Interference,
     /// Model uncertainties held for the whole flight (Monte Carlo).
     pub variation: Variation,
+    /// Wind turbulence intensity: the gusts' standard deviation over the
+    /// mean wind speed (OpenRocket's `windturbulence`, 0.1 by default), and
+    /// the seed of the gust sequence (see [`crate::turbulence`]).
+    pub turbulence: f64,
+    pub gust_seed: i32,
+    /// The gust sequence, drawn when the flight starts.
+    pub gusts: Option<std::sync::Arc<crate::turbulence::Gusts>>,
 }
 
 /// Uncertainties applied to one flight, as OpenRocket 26's Monte Carlo
@@ -188,6 +195,9 @@ impl Default for SimOptions {
             extensions: Vec::new(),
             interference: Interference::default(),
             variation: Variation::default(),
+            turbulence: 0.1,
+            gust_seed: 0,
+            gusts: None,
         }
     }
 }
@@ -208,6 +218,7 @@ impl SimOptions {
                 .is_none_or(|v| v == "true"),
             wind_speed: c("windaverage").unwrap_or(d.wind_speed),
             wind_direction: c("winddirection").unwrap_or(d.wind_direction),
+            turbulence: crate::orkedit::turbulence_of(sim),
             wind_levels: if sim
                 .condition_text
                 .get("windmodeltype")
@@ -248,6 +259,8 @@ impl SimOptions {
             extensions: sim.extensions.clone(),
             interference: d.interference,
             variation: d.variation,
+            gust_seed: d.gust_seed,
+            gusts: None,
         }
     }
 }
@@ -703,6 +716,49 @@ struct Sample {
     pitch_rate: f64,
 }
 
+/// Seconds from the burnout of the motor in mount `mount` (component id)
+/// to apogee, flown with every ejection charge of the configuration
+/// plugged so nothing opens early: the ejection delay that fires at the
+/// top. OpenRocket calls this the optimum delay.
+pub fn coast_to_apogee(design: &Design, opts: &SimOptions, mount: &str) -> Result<f64, String> {
+    let config = opts
+        .config
+        .clone()
+        .or_else(|| design.default_config.clone())
+        .ok_or("the design has no flight configuration")?;
+    let mut d = design.clone();
+    for m in &mut d.motor_mounts {
+        if let Some(mm) = m.motors.get_mut(&config) {
+            mm.delay = None;
+        }
+    }
+    let t = simulate(&d, opts)?;
+    let burnout = t
+        .events
+        .iter()
+        .filter(|e| e.1 == "burnout" && e.2.as_deref() == Some(mount))
+        .map(|e| e.0)
+        .fold(f64::NAN, f64::max);
+    let apogee = t.event_time("apogee").ok_or("the flight has no apogee")?;
+    if !burnout.is_finite() {
+        return Err("that motor does not burn out in this flight".into());
+    }
+    Ok((apogee - burnout).max(0.0))
+}
+
+/// The listed delay closest to `coast`, preferring the shorter of two
+/// equally close ones (a chute open just before apogee is slow too).
+pub fn closest_delay(choices: &[f64], coast: f64) -> Option<f64> {
+    choices
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .min_by(|a, b| {
+            let (da, db) = ((a - coast).abs(), (b - coast).abs());
+            da.partial_cmp(&db).unwrap().then(a.partial_cmp(b).unwrap())
+        })
+}
+
 /// Fly a design. Returns the sustainer's trajectory.
 pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String> {
     Ok(simulate_all(design, opts)?.swap_remove(0).1)
@@ -715,6 +771,18 @@ pub fn simulate_all(
     design: &Design,
     opts: &SimOptions,
 ) -> Result<Vec<(String, Trajectory)>, String> {
+    let with_gusts;
+    let opts = if opts.turbulence > 0.0 && opts.gusts.is_none() {
+        let mut o = opts.clone();
+        o.gusts = Some(std::sync::Arc::new(crate::turbulence::Gusts::new(
+            o.gust_seed,
+            o.max_time + 10.0,
+        )));
+        with_gusts = o;
+        &with_gusts
+    } else {
+        opts
+    };
     let config = opts.config.as_deref().or(design.default_config.as_deref());
 
     // Motors of this configuration.
@@ -814,6 +882,16 @@ struct Phase<'a> {
 /// The wind (m/s, the way the air moves) at a height above the launch
 /// site: the mean wind, or OpenRocket's multi-level wind interpolated
 /// between levels (as vectors) and held beyond the top and bottom ones.
+/// The wind at a height and time: the mean wind plus OpenRocket's
+/// pink-noise gust along it (turbulence intensity × mean speed).
+pub fn wind_now(opts: &SimOptions, t: f64, height: f64) -> V3 {
+    let w = wind_at(opts, height);
+    match &opts.gusts {
+        Some(g) if opts.turbulence > 0.0 => mul(w, 1.0 + opts.turbulence * g.at(t)),
+        _ => w,
+    }
+}
+
 pub fn wind_at(opts: &SimOptions, height: f64) -> V3 {
     let vec = |speed: f64, from: f64| [-speed * from.sin(), -speed * from.cos(), 0.0];
     let l = &opts.wind_levels;
@@ -1160,7 +1238,7 @@ fn fly<'a>(
                 .atmosphere
                 .at(opts.launch_altitude + st.pos[2].max(0.0))
                 .ok_or("left the atmosphere model")?;
-            let rel = sub(st.vel, wind_at(opts, st.pos[2]));
+            let rel = sub(st.vel, wind_now(opts, st.t, st.pos[2]));
             let v = norm(rel);
             let mp = opts.variation.apply(MassProps::combine(&[
                 structure_mass(design, &active),
@@ -1425,7 +1503,7 @@ fn derivative(
         .atmosphere
         .at(alt.max(-1000.0))
         .ok_or("left the atmosphere model")?;
-    let air_rel = sub(s.vel, wind_at(opts, s.pos[2]));
+    let air_rel = sub(s.vel, wind_now(opts, s.t, s.pos[2]));
     let body = s.q.inv_rotate(air_rel);
     let lat = body[0].hypot(body[1]);
     let v = norm(body);

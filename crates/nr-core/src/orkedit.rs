@@ -138,6 +138,25 @@ pub struct LaunchSite {
     /// (degrees). Empty: the average wind at every height.
     #[serde(default)]
     pub wind_levels: Vec<[f64; 3]>,
+    /// Gusts: their standard deviation over the mean wind speed
+    /// (OpenRocket's turbulence intensity; 0.1 is its default).
+    #[serde(default = "default_turbulence")]
+    pub turbulence: f64,
+}
+
+fn default_turbulence() -> f64 {
+    0.1
+}
+
+/// Turbulence intensity of a stored simulation: the average wind's standard
+/// deviation over its speed (OpenRocket 24+), else `windturbulence`.
+pub fn turbulence_of(sim: &crate::design::Simulation) -> f64 {
+    let c = |k: &str| sim.conditions.get(k).copied();
+    match (c("windstddev"), c("windaverage")) {
+        (Some(sd), Some(avg)) if avg > 0.0 => sd / avg,
+        _ => c("windturbulence").unwrap_or(0.1),
+    }
+    .max(0.0)
 }
 
 impl LaunchSite {
@@ -156,6 +175,7 @@ impl LaunchSite {
             wind_speed: c("windaverage").unwrap_or(2.0),
             rod_length: c("launchrodlength").unwrap_or(1.0),
             rod_angle: c("launchrodangle").unwrap_or(0.0),
+            turbulence: sim.map_or(0.1, turbulence_of),
             wind_levels: sim
                 .filter(|s| {
                     s.condition_text
@@ -285,6 +305,101 @@ impl OrkFile {
                 w.finish().expect("write to memory").into_inner()
             }
         }
+    }
+
+    /// A file stored beside the design in the archive (a decal image).
+    pub fn entry(&self, name: &str) -> Option<&[u8]> {
+        let name = name.trim_start_matches('/');
+        self.entries
+            .iter()
+            .enumerate()
+            .find(|(i, (n, _))| *i != self.xml_entry && n.trim_start_matches('/') == name)
+            .map(|(_, (_, d))| d.as_slice())
+    }
+
+    /// Stores a file beside the design (a decal image), replacing one of
+    /// the same name. A plain or gzip `.ork` becomes a zip archive, as
+    /// OpenRocket writes one with decals.
+    pub fn add_entry(&mut self, name: &str, data: Vec<u8>) {
+        if !matches!(self.container, Container::Zip) {
+            self.container = Container::Zip;
+            self.entries = vec![("rocket.ork".into(), Vec::new())];
+            self.xml_entry = 0;
+        }
+        match self
+            .entries
+            .iter()
+            .position(|(n, _)| n.trim_start_matches('/') == name)
+        {
+            Some(i) if i != self.xml_entry => self.entries[i].1 = data,
+            _ => self.entries.push((name.to_string(), data)),
+        }
+    }
+
+    /// Sets a part's paint, shine and decal (OpenRocket's `<appearance>`).
+    pub fn set_appearance(
+        &mut self,
+        part_id: &str,
+        a: &crate::design::Appearance,
+    ) -> Result<(), String> {
+        let [r, g, b, al] = a.paint;
+        let mut inner = format!(
+            "<paint red=\"{r}\" green=\"{g}\" blue=\"{b}\" alpha=\"{al}\"/><shine>{}</shine><opacityaffectstexture>false</opacityaffectstexture>",
+            a.shine.clamp(0.0, 1.0)
+        );
+        if let Some(d) = &a.decal {
+            let edge = match d.edge.as_str() {
+                "REPEAT" | "MIRROR" | "CLAMP" | "STICKER" => d.edge.as_str(),
+                _ => return Err(format!("'{}' is not a decal edge mode", d.edge)),
+            };
+            let finite = [
+                d.rotation,
+                d.center[0],
+                d.center[1],
+                d.offset[0],
+                d.offset[1],
+                d.scale[0],
+                d.scale[1],
+            ]
+            .iter()
+            .all(|v| v.is_finite());
+            if !finite || d.scale[0] == 0.0 || d.scale[1] == 0.0 {
+                return Err(
+                    "the decal's placement needs finite numbers and a scale that is not 0".into(),
+                );
+            }
+            inner += &format!(
+                "<decal name=\"{}\" rotation=\"{}\" edgemode=\"{edge}\"><center x=\"{}\" y=\"{}\"/><offset x=\"{}\" y=\"{}\"/><scale x=\"{}\" y=\"{}\"/></decal>",
+                escape(&d.image),
+                d.rotation,
+                d.center[0],
+                d.center[1],
+                d.offset[0],
+                d.offset[1],
+                d.scale[0],
+                d.scale[1]
+            );
+        }
+        self.put(part_id, "appearance", "", &inner)
+    }
+
+    /// Removes a part's paint and decal, so it shows its material again.
+    pub fn unset_appearance(&mut self, part_id: &str) -> Result<(), String> {
+        let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let range = self.part(&doc, part_id)?;
+        let node = doc
+            .descendants()
+            .find(|n| n.range() == range)
+            .expect("found above");
+        let r = node
+            .children()
+            .find(|c| c.has_tag_name("appearance"))
+            .map(|c| c.range());
+        drop(doc);
+        if let Some(r) = r {
+            self.xml.replace_range(r, "");
+        }
+        Ok(())
     }
 
     /// Byte range of the element of the part with OpenRocket id `part_id`.
@@ -555,7 +670,11 @@ impl OrkFile {
             ("windaverage", num(site.wind_speed)),
             ("launchrodlength", num(site.rod_length)),
             ("launchrodangle", num(site.rod_angle)),
+            ("windturbulence", num(site.turbulence)),
         ];
+        if !(site.turbulence.is_finite() && (0.0..=1.0).contains(&site.turbulence)) {
+            return Err("turbulence must be between 0 and 100 %".into());
+        }
         let atmo = match (site.temperature, site.pressure) {
             (Some(t), Some(p)) => format!(
                 "<atmosphere model=\"extendedisa\"><basetemperature>{t}</basetemperature><basepressure>{p}</basepressure><baserelativehumidity>0.0</baserelativehumidity></atmosphere>"
@@ -579,7 +698,7 @@ impl OrkFile {
                     l[0],
                     l[1],
                     l[2].to_radians(),
-                    0.1 * l[1]
+                    site.turbulence * l[1]
                 ))
                 .collect::<String>()
         );
@@ -616,7 +735,7 @@ impl OrkFile {
                 inner.push_str(&format!("<windmodeltype>{model}</windmodeltype>"));
             }
             let block = format!(
-                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><windturbulence>0.1</windturbulence><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
+                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
             );
             let close = root.range().end - format!("</{}>", root.tag_name().name()).len();
             edits.push((close..close, block));
@@ -635,6 +754,28 @@ impl OrkFile {
             match cond.children().find(|c| c.has_tag_name("atmosphere")) {
                 Some(c) => edits.push((c.range(), atmo.clone())),
                 None => add.push_str(&atmo),
+            }
+            // OpenRocket 24+ reads the average wind from its own element.
+            if let Some(c) = cond
+                .children()
+                .find(|c| c.has_tag_name("wind") && c.attribute("model") == Some("average"))
+            {
+                let dir = c
+                    .children()
+                    .find(|d| d.has_tag_name("direction"))
+                    .and_then(|d| d.text())
+                    .unwrap_or("1.5707963267948966")
+                    .trim()
+                    .to_string();
+                edits.push((
+                    c.range(),
+                    format!(
+                        "<wind model=\"average\"><speed>{}</speed><direction>{}</direction><standarddeviation>{}</standarddeviation></wind>",
+                        site.wind_speed,
+                        escape(&dir),
+                        site.turbulence * site.wind_speed
+                    ),
+                ));
             }
             // Wind by height: OpenRocket's multi-level wind element and the
             // model switch; the average wind stays for OpenRocket's other view.
@@ -804,6 +945,7 @@ mod tests {
             rod_length: 2.4,
             rod_angle: 3.0,
             wind_levels: vec![[0.0, 2.0, 270.0], [300.0, 9.0, 250.0]],
+            turbulence: 0.15,
         };
         // A new rocket has no simulation: one is added.
         let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();

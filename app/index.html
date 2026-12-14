@@ -30,6 +30,8 @@
       <div class="pop">
         <button id="sheetBtn" class="ghost" disabled>Data sheet for AI review<small>Markdown: every part, the flight and the last check's results</small></button>
         <button id="tplBtn" class="ghost" disabled>Printable templates<small>Fins, rings and a fin-line guide at actual size: open in a browser and print at 100 %</small></button>
+        <button id="rktBtn" class="ghost" disabled>RockSim design (.rkt)<small>Parts, materials, masses and motors, for RockSim and other tools that read it</small></button>
+        <button id="drawBtn" class="ghost" disabled>2D drawing (SVG)<small>Side and back views with dimensions, CG and CP</small></button>
         <button id="stepBtn" class="ghost" disabled>3D model for CAD (STEP)<small>Nose, tubes, rings, shoulders and fins as solids, in mm, nose up</small></button>
       </div>
     </details>
@@ -108,6 +110,8 @@
   <dialog id="dataDialog" class="motor-picker step-dialog data-dialog" aria-label="Flight data"></dialog>
   <dialog id="flightsDialog" class="motor-picker step-dialog" aria-label="Flights"></dialog>
   <dialog id="launchDialog" class="motor-picker step-dialog" aria-label="Launch site"></dialog>
+  <dialog id="optimizeDialog" class="motor-picker step-dialog analysis-dialog optimize-dialog" aria-label="Optimize"></dialog>
+  <dialog id="drawDialog" class="motor-picker step-dialog draw-dialog" aria-label="2D drawing"></dialog>
   <dialog id="analysisDialog" class="motor-picker step-dialog analysis-dialog" aria-label="Component analysis"></dialog>
   <dialog id="stepDialog" class="motor-picker step-dialog" aria-label="Add a 3D-printed part"></dialog>
 

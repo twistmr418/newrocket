@@ -29,6 +29,22 @@ export interface GeoPart {
   height?: number;
   /** Sideways offsets (m) of each copy, for parts in pods and boosters. */
   offsets?: [number, number][];
+  /** Paint and decal, as OpenRocket stores them. */
+  appearance?: Appearance;
+}
+
+export interface Decal {
+  image: string;
+  rotation: number;
+  edge: "REPEAT" | "MIRROR" | "CLAMP" | "STICKER";
+  center: [number, number];
+  offset: [number, number];
+  scale: [number, number];
+}
+export interface Appearance {
+  paint: [number, number, number, number];
+  shine: number;
+  decal?: Decal;
 }
 
 export interface GeoMotor {
@@ -127,6 +143,8 @@ export interface LaunchSite {
   rod_angle: number;
   /** Wind by height: [m above the site, m/s, degrees it blows from]. */
   wind_levels: [number, number, number][];
+  /** Gusts: standard deviation over the mean wind speed (0.1 = 10 %). */
+  turbulence: number;
 }
 
 export interface MotorSearch {
@@ -278,4 +296,11 @@ export interface FlightLog {
   drag_factor: number | null;
   recovery_factor: number | null;
   comparison_notes: string[];
+}
+
+/** A motor put in a mount; with the best delay, the coast it was picked for. */
+export interface MotorSet {
+  workspace: Workspace;
+  coast: number | null;
+  delay: number | null;
 }
