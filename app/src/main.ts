@@ -25,6 +25,7 @@ import { paintSection, wirePaint } from "./paint";
 import type { DecalLoader } from "./rocket";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
+import { openDrawing } from "./drawing";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, MotorSet, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
@@ -194,7 +195,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
-  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn", "drawBtn"]) $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("rktBtn").disabled = !ws.editable;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
@@ -487,6 +488,7 @@ function renderInspector() {
   if (part) wirePartPanel(part);
   else {
     document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+    document.getElementById("dwOpen")?.addEventListener("click", showDrawing);
     document.getElementById("opOpen")?.addEventListener("click", () => {
       const v = $<HTMLSelectElement>("sim").value;
       const sim = v === "" ? (ws.simulations.find((s) => s.config === ws.default_config)?.index ?? 0) : Number(v);
@@ -630,6 +632,7 @@ function designPanel(ws: Workspace): string {
       ${stagesSection(ws)}
       <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
       <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
+      <h3>Drawing</h3><div class="build-row"><button id="dwOpen" class="ghost">2D views with dimensions</button></div>
       <h3>Optimize</h3><div class="build-row"><button id="opOpen" class="ghost">Optimize the design…</button></div>
       <p class="sub small">Let newrocket size fins, tubes and ballast for an apogee or stability goal, keeping every part passing the check.</p>
       <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
@@ -2088,6 +2091,20 @@ $("rktBtn").addEventListener("click", async () => {
   if (!path) return;
   const ws = await call<Workspace>("save_design", { path: /\.rkt$/i.test(path) ? path : `${path}.rkt` });
   if (ws) toast("RockSim copy saved. Your design stays open here as before.");
+});
+function showDrawing() {
+  const ws = state.ws;
+  if (!ws) return;
+  openDrawing($<HTMLDialogElement>("drawDialog"), ws, async (svg) => {
+    const base = ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+    const path = await save({ defaultPath: `${base} drawing.svg`, filters: [{ name: "SVG drawing", extensions: ["svg"] }] });
+    if (!path) return;
+    if ((await call("save_svg", { path: /\.svg$/i.test(path) ? path : `${path}.svg`, svg })) !== null) toast("Drawing saved. It opens in a browser, Inkscape or most CAD tools.");
+  });
+}
+$("drawBtn").addEventListener("click", () => {
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  showDrawing();
 });
 $("sheetBtn").addEventListener("click", async () => {
   if (!state.ws) return;

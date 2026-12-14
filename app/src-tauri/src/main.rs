@@ -1590,6 +1590,16 @@ async fn export_datasheet(path: String, state: St<'_>) -> Result<bool, String> {
     Ok(checked)
 }
 
+/// Saves the 2D drawing the window drew. Only an .svg file, so the
+/// window cannot write anything else through this.
+#[tauri::command]
+async fn save_svg(path: String, svg: String) -> Result<(), String> {
+    if !path.to_ascii_lowercase().ends_with(".svg") || !svg.starts_with("<svg") {
+        return Err("Only an SVG drawing can be saved here.".into());
+    }
+    std::fs::write(&path, svg).map_err(|e| format!("{path}: {e}"))
+}
+
 /// Where the materials library is: `NR_MATERIALS`, then the copy bundled
 /// with the app, then the repository's (when run from a checkout).
 fn find_materials(app: &tauri::App) -> Result<PathBuf, String> {
@@ -1646,6 +1656,7 @@ fn main() {
             set_rating,
             set_launch_site,
             export_datasheet,
+            save_svg,
             export_step,
             export_templates,
             fit_nose,

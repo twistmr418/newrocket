@@ -522,3 +522,11 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .paint-shine input { flex: 1; accent-color: var(--accent); }
 .decal-row b { color: var(--ink); font-weight: 600; }
 .decal-fields .unit-input span { white-space: nowrap; }
+
+/* 2D drawing */
+.draw-dialog { width: min(1180px, 96vw); }
+.dw-tools { display: flex; align-items: center; gap: 14px; padding: 0 22px 12px; }
+.dw-tools label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.dw-tools .spacer { flex: 1; }
+.dw-sheet { margin: 0 22px 22px; border: 1px solid rgba(22,24,29,.12); border-radius: 8px; overflow: auto; max-height: 72vh; background: #fbfbf9; }
+.dw-sheet svg { display: block; width: 100%; height: auto; }
