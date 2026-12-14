@@ -16,6 +16,7 @@ import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
+import { manageFlights } from "./flights";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -352,6 +353,7 @@ function renderFlights(ws: Workspace, fresh: boolean) {
     sel.append(new Option(`${s.name}${facts.length ? `, ${facts.join(", ")}` : ""}`, String(s.index)));
   }
   sel.append(new Option("Import a flight CSV…", "import"));
+  sel.append(new Option("Manage flights…", "manage"));
   sel.disabled = false;
   if (!fresh) sel.value = keep;
 }
@@ -898,12 +900,26 @@ const PLACE_METHODS: [string, string][] = [
   ["after", "after the part above"],
 ];
 
+/** The flight picked in the toolbar and the motor configuration it flies. */
+function pickedFlight(): { name: string; config: string | null } {
+  const ws = state.ws;
+  const v = $<HTMLSelectElement>("sim").value;
+  const s = ws && /^\d+$/.test(v) ? ws.simulations[Number(v)] : undefined;
+  if (s) return { name: s.name, config: s.config ?? ws?.default_config ?? null };
+  const d = ws?.default_config ?? null;
+  const named = ws?.simulations.find((x) => x.config === d);
+  return { name: named?.name ?? "the default flight", config: d };
+}
+
 function buildSection(p: PartInfo): string {
   let out = "";
   if (MOTOR_KINDS.has(p.kind)) {
-    out += `<h3>Motor</h3><div class="build-row motor-row">
-      <span>${p.motor ? esc(p.motor) : "No motor"}</span>
-      <button id="pickMotor" class="${p.motor ? "ghost" : "primary"}">${p.motor ? "Change motor" : "Choose a motor"}</button></div>`;
+    const f = pickedFlight();
+    const motor = f.config != null ? (p.motors[f.config] ?? null) : p.motor;
+    const many = (state.ws?.simulations.length ?? 0) > 1;
+    out += `<h3>Motor${many ? ` <small>for ${esc(f.name)}</small>` : ""}</h3><div class="build-row motor-row">
+      <span>${motor ? esc(motor) : "No motor"}</span>
+      <button id="pickMotor" class="${motor ? "ghost" : "primary"}">${motor ? "Change motor" : "Choose a motor"}</button></div>${many ? `<p class="sub small">Each flight has its own motors. Pick another flight in the toolbar to set its motor.</p>` : ""}`;
   }
   const stacked = ["nosecone", "bodytube", "transition"].includes(p.kind) && !p.position;
   if (stacked) {
@@ -1301,7 +1317,7 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
       const delay = sel && sel.value !== "" ? Number(sel.value) : null;
       b.disabled = true;
       b.textContent = "Getting its thrust curve…";
-      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay });
+      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay, config: pickedFlight().config });
       $<HTMLDialogElement>("motorPicker").close();
       const missing = state.ws?.warnings.find((w) => missingCurve(w));
       if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
@@ -1845,8 +1861,20 @@ $("sim").addEventListener("change", async () => {
     await importFlightCsv();
     return;
   }
+  if (sel.value === "manage") {
+    sel.value = lastSim;
+    if (state.ws) {
+      manageFlights($<HTMLDialogElement>("flightsDialog"), state.ws, (cmd, args) => call<Workspace>(cmd, args), esc, (ws) => {
+        if (state.check) state.stale = true;
+        state.flight = null;
+        setWorkspace(ws, false);
+      });
+    }
+    return;
+  }
   lastSim = sel.value;
   state.flight = null;
+  renderInspector();
   if (state.mode === "flight") {
     applyMode("model");
     applyMode("flight");

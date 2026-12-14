@@ -60,6 +60,8 @@ export interface PartInfo {
   mass: number;
   position: [string, number] | null;
   motor: string | null;
+  /** Motor in this mount for each flight configuration id. */
+  motors: Record<string, string>;
   /** A part imported from CAD: [STEP file, CAD axis along the rocket]. */
   step: [string, string] | null;
   /** A parachute's shroud-line material. */
@@ -73,6 +75,7 @@ export interface SimulationInfo {
   name: string;
   max_mach: number | null;
   apogee: number | null;
+  config: string | null;
   has_data: boolean;
 }
 
@@ -106,6 +109,7 @@ export interface Workspace {
   stages: { id: string; name: string }[];
   hardware: [string, number][];
   launch: LaunchSite;
+  default_config: string | null;
 }
 
 /** Launch site and rail (SI: m, K, Pa, m/s, degrees). Temperature and pressure null: standard day. */

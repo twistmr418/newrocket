@@ -420,3 +420,9 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .an-key { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
 .an-key i { display: inline-block; width: 12px; height: 2px; margin-right: 5px; vertical-align: middle; }
 .an-key i.s-total { background: var(--accent); } .an-key i.s-a { background: #3b6ea8; } .an-key i.s-b { background: #7a8b33; } .an-key i.s-c { background: #8a5aa0; }
+
+/* Flights dialog */
+.flight-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.flight-list li { display: grid; grid-template-columns: minmax(160px, 1fr) 1.4fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.55); }
+.flight-list .fl-motors { font-size: 12.5px; color: var(--ink-2, #555); line-height: 1.35; }
+.fl-add { border-top: 1px solid rgba(0,0,0,.08); padding-top: 12px; }

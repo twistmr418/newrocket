@@ -607,6 +607,30 @@ impl OrkFile {
         length: f64,
         delay: Option<f64>,
     ) -> Result<(), String> {
+        self.set_motor_in(
+            mount_id,
+            manufacturer,
+            designation,
+            diameter,
+            length,
+            delay,
+            None,
+        )
+    }
+
+    /// [`OrkFile::set_motor`] for the flight configuration `config` (the
+    /// default one when `None` or unknown).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_motor_in(
+        &mut self,
+        mount_id: &str,
+        manufacturer: &str,
+        designation: &str,
+        diameter: f64,
+        length: f64,
+        delay: Option<f64>,
+        config: Option<&str>,
+    ) -> Result<(), String> {
         let (range, kind) = self.element(mount_id)?;
         if !matches!(kind.as_str(), "innertube" | "bodytube") {
             return Err("a motor goes in a motor mount tube".into());
@@ -624,7 +648,12 @@ impl OrkFile {
                 .collect();
             let default = configs
                 .iter()
-                .find(|c| c.attribute("default") == Some("true"))
+                .find(|c| config.is_some() && c.attribute("configid") == config)
+                .or_else(|| {
+                    configs
+                        .iter()
+                        .find(|c| c.attribute("default") == Some("true"))
+                })
                 .or(configs.first())
                 .and_then(|c| c.attribute("configid"))
                 .map(str::to_string);
@@ -1374,5 +1403,213 @@ mod scale_tests {
         assert_eq!(motor(&after), motor(&before));
         assert!(after.simulations.iter().all(|s| s.branches.is_empty()));
         assert!(f.scale(0.0).is_err());
+    }
+}
+
+impl OrkFile {
+    /// Adds a flight: a new flight configuration copied from simulation
+    /// `from`'s (its motors, ignition, deployment and separation settings)
+    /// and a simulation of it with the same launch site. Returns the new
+    /// configuration's id.
+    pub fn add_flight(&mut self, name: &str, from: usize) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the flight a name.".into());
+        }
+        if self
+            .design()
+            .map_err(|e| e.to_string())?
+            .simulations
+            .is_empty()
+        {
+            self.set_launch_site(&crate::orkedit::LaunchSite::of(None))?;
+        }
+        let id = new_id();
+        let mut edits: Vec<(usize, String)> = Vec::new();
+        {
+            let doc = self.doc()?;
+            let sims: Vec<_> = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .collect();
+            let sim = sims.get(from).or(sims.first()).ok_or("no flight to copy")?;
+            let rocket = doc
+                .descendants()
+                .find(|n| n.has_tag_name("rocket"))
+                .ok_or("no rocket in the file")?;
+            let src = sim
+                .descendants()
+                .find(|n| n.has_tag_name("configid"))
+                .and_then(|n| n.text())
+                .map(|t| t.trim().to_string())
+                .or_else(|| {
+                    rocket
+                        .children()
+                        .find(|c| {
+                            c.has_tag_name("motorconfiguration")
+                                && c.attribute("default") == Some("true")
+                        })
+                        .and_then(|c| c.attribute("configid"))
+                        .map(str::to_string)
+                });
+            let xml = self.xml();
+            let retag = |text: &str, src: &str| {
+                text.replace(
+                    &format!("configid=\"{src}\""),
+                    &format!("configid=\"{id}\""),
+                )
+                .replace(" default=\"true\"", "")
+            };
+            match &src {
+                Some(src) => {
+                    // Every per-configuration element of the source, copied.
+                    for n in rocket
+                        .descendants()
+                        .filter(|n| n.is_element() && n.attribute("configid") == Some(src.as_str()))
+                    {
+                        let r = n.range();
+                        edits.push((r.end, retag(&xml[r.clone()], src)));
+                    }
+                }
+                None => {
+                    let at = rocket
+                        .children()
+                        .find(|c| c.has_tag_name("id"))
+                        .map(|c| c.range().end)
+                        .ok_or("rocket without an id")?;
+                    edits.push((at, format!("<motorconfiguration configid=\"{id}\"><stage number=\"0\" active=\"true\"/></motorconfiguration>")));
+                }
+            }
+            // The simulation, renamed, on the new configuration, unflown.
+            let mut copy = xml[sim.range()].to_string();
+            if let Some(fd) = sim.children().find(|c| c.has_tag_name("flightdata")) {
+                let (a, b) = (
+                    fd.range().start - sim.range().start,
+                    fd.range().end - sim.range().start,
+                );
+                copy.replace_range(a..b, "");
+            }
+            if let Some(n) = sim.children().find(|c| c.has_tag_name("name")) {
+                let old = &xml[n.range()];
+                copy = copy.replacen(old, &format!("<name>{}</name>", escape(name)), 1);
+            }
+            copy = match &src {
+                Some(src) => copy.replacen(
+                    &format!("<configid>{src}</configid>"),
+                    &format!("<configid>{id}</configid>"),
+                    1,
+                ),
+                None => copy.replacen(
+                    "<conditions>",
+                    &format!("<conditions><configid>{id}</configid>"),
+                    1,
+                ),
+            };
+            let copy = copy
+                .replacen("status=\"loaded\"", "status=\"outdated\"", 1)
+                .replacen("status=\"uptodate\"", "status=\"outdated\"", 1);
+            edits.push((sims.last().expect("one at least").range().end, copy));
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+        let mut s = self.xml().to_string();
+        for (at, t) in edits {
+            s.insert_str(at, &t);
+        }
+        self.replace_xml(s)?;
+        Ok(id)
+    }
+
+    /// Renames simulation `index`.
+    pub fn rename_flight(&mut self, index: usize, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the flight a name.".into());
+        }
+        let r = {
+            let doc = self.doc()?;
+            let sim = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .nth(index)
+                .ok_or("no such flight")?;
+            sim.children()
+                .find(|c| c.has_tag_name("name"))
+                .map(|c| c.range())
+                .ok_or("flight without a name")?
+        };
+        let mut s = self.xml().to_string();
+        s.replace_range(r, &format!("<name>{}</name>", escape(name)));
+        self.replace_xml(s)
+    }
+
+    /// Removes simulation `index` (its flight configuration stays, as in
+    /// OpenRocket). The last flight can't be removed.
+    pub fn remove_flight(&mut self, index: usize) -> Result<(), String> {
+        let r = {
+            let doc = self.doc()?;
+            let sims: Vec<_> = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .collect();
+            if sims.len() < 2 {
+                return Err("A design keeps at least one flight.".into());
+            }
+            sims.get(index).ok_or("no such flight")?.range()
+        };
+        let mut s = self.xml().to_string();
+        s.replace_range(r, "");
+        self.replace_xml(s)
+    }
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_flight_gets_its_own_motor() {
+        let mut f = OrkFile::new_rocket("T");
+        let d = f.design().unwrap();
+        let mount = d
+            .components
+            .iter()
+            .find(|c| c.kind == "innertube")
+            .unwrap()
+            .id
+            .clone();
+        f.set_motor(&mount, "AeroTech", "H128W", 0.029, 0.194, Some(10.0))
+            .unwrap();
+        let id = f.add_flight("Big motor", 0).unwrap();
+        f.set_motor_in(
+            &mount,
+            "AeroTech",
+            "I211W",
+            0.029,
+            0.229,
+            Some(10.0),
+            Some(&id),
+        )
+        .unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.simulations.len(), 2);
+        assert_eq!(d.simulations[1].name, "Big motor");
+        assert_eq!(d.simulations[1].motor_config.as_deref(), Some(id.as_str()));
+        let m = &d.motor_mounts[0].motors;
+        assert_eq!(m[&id].designation, "I211W");
+        let first = d.simulations[0].motor_config.clone().unwrap();
+        assert_eq!(m[&first].designation, "H128W");
+        f.rename_flight(1, "I211").unwrap();
+        assert_eq!(f.design().unwrap().simulations[1].name, "I211");
+        f.remove_flight(1).unwrap();
+        assert!(f.remove_flight(0).is_err());
     }
 }

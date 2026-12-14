@@ -86,6 +86,8 @@ struct PartInfo {
     position: Option<(String, f64)>,
     /// The motor in this mount for the default configuration.
     motor: Option<String>,
+    /// The motor in this mount for each flight configuration, by its id.
+    motors: std::collections::BTreeMap<String, String>,
     /// For a part imported from CAD: the STEP file and the CAD axis along
     /// the rocket.
     step: Option<(String, String)>,
@@ -102,6 +104,8 @@ struct SimulationInfo {
     name: String,
     max_mach: Option<f64>,
     apogee: Option<f64>,
+    /// The flight configuration (motors per mount) it flies.
+    config: Option<String>,
     /// OpenRocket stored flight data for it (otherwise we fly it).
     has_data: bool,
 }
@@ -134,6 +138,8 @@ struct Workspace {
     hardware: Vec<(String, f64)>,
     /// Launch site of the first simulation (all are set together).
     launch: nr_core::orkedit::LaunchSite,
+    /// The configuration flown when no flight is picked.
+    default_config: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -228,6 +234,20 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .trim()
                             .to_string()
                     }),
+                motors: design
+                    .motor_mounts
+                    .iter()
+                    .find(|m| m.component == index)
+                    .map(|m| {
+                        m.motors
+                            .iter()
+                            .map(|(k, mm)| {
+                                let t = format!("{} {}", mm.manufacturer, mm.designation);
+                                (k.clone(), t.trim().to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
                 mass_covers_inside: c.overrides_children,
                 cd_covers_inside: c.cd_override_children,
@@ -250,6 +270,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             name: s.name.clone(),
             max_mach: s.summary.get("maxmach").copied(),
             apogee: s.summary.get("maxaltitude").copied(),
+            config: s.motor_config.clone(),
             has_data: s.branches.first().is_some_and(|b| !b.is_empty()),
         })
         .collect();
@@ -278,6 +299,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             })
             .collect(),
         launch: nr_core::orkedit::LaunchSite::of(design.simulations.first()),
+        default_config: design.default_config.clone(),
         hardware: nr_core::orkbuild::HARDWARE
             .iter()
             .map(|h| (h.0.to_string(), h.1))
@@ -529,6 +551,7 @@ async fn search_motors(
 
 /// Puts a motor in a mount and fetches its thrust curve if needed.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn set_motor(
     mount: String,
     manufacturer: String,
@@ -536,13 +559,39 @@ async fn set_motor(
     diameter: f64,
     length: f64,
     delay: Option<f64>,
+    config: Option<String>,
     state: St<'_>,
 ) -> Result<Workspace, String> {
     let w = edit(&state, |f, _| {
-        f.set_motor(&mount, &manufacturer, &designation, diameter, length, delay)
+        f.set_motor_in(
+            &mount,
+            &manufacturer,
+            &designation,
+            diameter,
+            length,
+            delay,
+            config.as_deref(),
+        )
     })?;
     // `edit` re-read the design, which looks the curve up (and fetches it).
     Ok(w)
+}
+
+/// Adds a flight (a simulation with its own motors), copied from flight
+/// `from`.
+#[tauri::command]
+async fn add_flight(name: String, from: usize, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.add_flight(&name, from).map(|_| ()))
+}
+
+#[tauri::command]
+async fn rename_flight(index: usize, name: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.rename_flight(index, &name))
+}
+
+#[tauri::command]
+async fn remove_flight(index: usize, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.remove_flight(index))
 }
 
 #[tauri::command]
@@ -1141,6 +1190,9 @@ fn main() {
             add_step_part,
             add_motor_files,
             import_flight_csv,
+            add_flight,
+            rename_flight,
+            remove_flight,
             new_design,
             add_part,
             remove_part,
