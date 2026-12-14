@@ -42,6 +42,7 @@ fn usage() -> ExitCode {
     eprintln!("       {}", disperse::USAGE);
     eprintln!("       nr convert <design.ork> <design.nr.toml>");
     eprintln!("       nr step <design.ork> <rocket.step>");
+    eprintln!("       nr templates <design.ork> <templates.html>");
     ExitCode::from(2)
 }
 
@@ -548,6 +549,21 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        [cmd, from, to] if cmd == "templates" => {
+            match nr_core::designfile::read_path(Path::new(from))
+                .and_then(|d| {
+                    nr_core::templates::html(&d)
+                        .ok_or_else(|| "nothing to cut in this design".to_string())
+                })
+                .and_then(|svg| std::fs::write(to, svg).map_err(|e| format!("{to}: {e}")))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         [cmd, from, to] if cmd == "step" => match export_step(Path::new(from), Path::new(to)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

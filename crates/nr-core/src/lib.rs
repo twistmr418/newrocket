@@ -5,6 +5,7 @@
 
 pub mod aero;
 pub mod aerothermal;
+pub mod analysis;
 pub mod atmosphere;
 pub mod datasheet;
 pub mod design;
@@ -38,12 +39,14 @@ pub mod stability;
 pub mod stepexport;
 pub mod strength;
 pub mod structures;
+pub mod templates;
 pub mod thermal;
 pub mod validation;
 
 /// Physical constants used across modules.
 pub mod check;
 pub mod conduction;
+pub mod presets;
 pub mod viewer;
 pub mod constants {
     /// Specific gas constant of dry air, J/(kg·K) (US Standard Atmosphere 1976).

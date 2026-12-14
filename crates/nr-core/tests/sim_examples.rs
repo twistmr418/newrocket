@@ -260,3 +260,64 @@ fn analyses_run_on_simulated_flights() {
             .unwrap_or_else(|e| panic!("{name}: heating: {e}"));
     }
 }
+
+/// OpenRocket's multi-level wind: read from the file, interpolated by
+/// height, and it carries the rocket further than calm air near the ground.
+#[test]
+fn wind_by_altitude_is_read_and_flown() {
+    use nr_core::sim::{simulate, wind_at, SimOptions};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/openrocket/examples/A simple model rocket.ork");
+    let xml = {
+        use std::io::Read;
+        let f = std::fs::File::open(&path).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        let mut s = String::new();
+        z.by_index(0).unwrap().read_to_string(&mut s).unwrap();
+        s
+    };
+    // Calm at the pad, 15 m/s from the west at 150 m and above.
+    let levels = r#"<wind model="multilevel" altituderef="AGL"><windlevel altitude="0.0" speed="0.0" direction="4.71238898" standarddeviation="0.0"/><windlevel altitude="150.0" speed="15.0" direction="4.71238898" standarddeviation="0.0"/></wind>"#;
+    let start = xml.find("<wind model=\"multilevel\"").unwrap();
+    let end = start + xml[start..].find("</wind>").unwrap() + "</wind>".len();
+    let xml = format!("{}{levels}{}", &xml[..start], &xml[end..]).replacen(
+        "<windmodeltype>Average</windmodeltype>",
+        "<windmodeltype>MultiLevel</windmodeltype>",
+        1,
+    );
+    let d = nr_core::ork::parse_xml(&xml).unwrap();
+    let s = &d.simulations[0];
+    assert_eq!(
+        s.wind_levels.len(),
+        2,
+        "{:?} {:?}",
+        s.wind_levels,
+        s.condition_text
+    );
+    let opts = SimOptions::from_simulation(s);
+    assert_eq!(opts.wind_levels.len(), 2);
+    let w0 = wind_at(&opts, 0.0);
+    let w = wind_at(&opts, 75.0);
+    let top = wind_at(&opts, 400.0);
+    assert!(w0[0].abs() < 1e-9);
+    // From the west: the air moves east (+x).
+    assert!(
+        (w[0] - 7.5).abs() < 1e-6 && (top[0] - 15.0).abs() < 1e-6,
+        "{w:?} {top:?}"
+    );
+    let calm = SimOptions {
+        wind_levels: vec![[0.0, 0.0, 0.0]],
+        ..opts.clone()
+    };
+    // Fly the file as read normally (it carries its thrust curves).
+    let full = read_file(&path).unwrap();
+    let windy = simulate(&full, &opts).unwrap();
+    let still = simulate(&full, &calm).unwrap();
+    let drift = |t: &nr_core::sim::Trajectory| *t.position_xy.last().unwrap();
+    assert!(
+        drift(&windy) > drift(&still) + 20.0,
+        "{} vs {}",
+        drift(&windy),
+        drift(&still)
+    );
+}

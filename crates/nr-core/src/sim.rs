@@ -101,6 +101,9 @@ pub struct SimOptions {
     /// Mean wind speed (m/s) and the azimuth it blows from (rad).
     pub wind_speed: f64,
     pub wind_direction: f64,
+    /// Wind by height above the launch site: (m, m/s, rad it blows from),
+    /// in order of height. Empty for the same wind at every height.
+    pub wind_levels: Vec<[f64; 3]>,
     /// Launch site height above sea level (m) and latitude (rad).
     pub launch_altitude: f64,
     /// Air model (standard, or anchored to launch-site temperature and pressure).
@@ -175,6 +178,7 @@ impl Default for SimOptions {
             launch_into_wind: true,
             wind_speed: 2.0,
             wind_direction: PI / 2.0,
+            wind_levels: Vec::new(),
             launch_altitude: 0.0,
             atmosphere: atmosphere::Atmosphere::Standard,
             latitude: 28.61f64.to_radians(),
@@ -204,6 +208,19 @@ impl SimOptions {
                 .is_none_or(|v| v == "true"),
             wind_speed: c("windaverage").unwrap_or(d.wind_speed),
             wind_direction: c("winddirection").unwrap_or(d.wind_direction),
+            wind_levels: if sim
+                .condition_text
+                .get("windmodeltype")
+                .is_some_and(|m| m.eq_ignore_ascii_case("multilevel"))
+            {
+                let site = c("launchaltitude").unwrap_or(d.launch_altitude);
+                sim.wind_levels
+                    .iter()
+                    .map(|l| [if sim.wind_msl { l[0] - site } else { l[0] }, l[1], l[2]])
+                    .collect()
+            } else {
+                Vec::new()
+            },
             launch_altitude: c("launchaltitude").unwrap_or(d.launch_altitude),
             atmosphere: match (
                 sim.condition_text.get("atmosphere").map(String::as_str),
@@ -794,9 +811,39 @@ struct Phase<'a> {
     last: Sample,
 }
 
+/// The wind (m/s, the way the air moves) at a height above the launch
+/// site: the mean wind, or OpenRocket's multi-level wind interpolated
+/// between levels (as vectors) and held beyond the top and bottom ones.
+pub fn wind_at(opts: &SimOptions, height: f64) -> V3 {
+    let vec = |speed: f64, from: f64| [-speed * from.sin(), -speed * from.cos(), 0.0];
+    let l = &opts.wind_levels;
+    match l.len() {
+        0 => vec(opts.wind_speed, opts.wind_direction),
+        _ if height <= l[0][0] => vec(l[0][1], l[0][2]),
+        n if height >= l[n - 1][0] => vec(l[n - 1][1], l[n - 1][2]),
+        _ => {
+            let i = l.iter().rposition(|x| x[0] <= height).unwrap_or(0);
+            let (a, b) = (l[i], l[i + 1]);
+            let f = (height - a[0]) / (b[0] - a[0]);
+            let (va, vb) = (vec(a[1], a[2]), vec(b[1], b[2]));
+            [
+                va[0] + f * (vb[0] - va[0]),
+                va[1] + f * (vb[1] - va[1]),
+                0.0,
+            ]
+        }
+    }
+}
+
 fn rod_direction(opts: &SimOptions) -> V3 {
     let az = if opts.launch_into_wind {
-        opts.wind_direction
+        // Into the wind at the pad.
+        let w = wind_at(opts, 0.0);
+        if w[0] == 0.0 && w[1] == 0.0 {
+            opts.wind_direction
+        } else {
+            (-w[0]).atan2(-w[1])
+        }
     } else {
         opts.rod_direction
     };
@@ -835,12 +882,6 @@ fn fly<'a>(
     let l_ref = 2.0 * r_ref;
 
     let rod = rod_direction(opts);
-    // Air moves away from where the wind blows from.
-    let wind = [
-        -opts.wind_speed * opts.wind_direction.sin(),
-        -opts.wind_speed * opts.wind_direction.cos(),
-        0.0,
-    ];
     let mut traj = Trajectory::default();
     let mut landed = false;
     let mut prev_t = st.t;
@@ -1119,7 +1160,7 @@ fn fly<'a>(
                 .atmosphere
                 .at(opts.launch_altitude + st.pos[2].max(0.0))
                 .ok_or("left the atmosphere model")?;
-            let rel = sub(st.vel, wind);
+            let rel = sub(st.vel, wind_at(opts, st.pos[2]));
             let v = norm(rel);
             let mp = opts.variation.apply(MassProps::combine(&[
                 structure_mass(design, &active),
@@ -1191,7 +1232,6 @@ fn fly<'a>(
                     thrust,
                     motors,
                     &active,
-                    wind,
                     rod,
                     rod_clear,
                     opts,
@@ -1373,7 +1413,6 @@ fn derivative(
     thrust: f64,
     motors: &[MotorState],
     active: &[usize],
-    wind: V3,
     rod: V3,
     rod_clear: bool,
     opts: &SimOptions,
@@ -1386,7 +1425,7 @@ fn derivative(
         .atmosphere
         .at(alt.max(-1000.0))
         .ok_or("left the atmosphere model")?;
-    let air_rel = sub(s.vel, wind);
+    let air_rel = sub(s.vel, wind_at(opts, s.pos[2]));
     let body = s.q.inv_rotate(air_rel);
     let lat = body[0].hypot(body[1]);
     let v = norm(body);

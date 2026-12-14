@@ -607,6 +607,30 @@ impl OrkFile {
         length: f64,
         delay: Option<f64>,
     ) -> Result<(), String> {
+        self.set_motor_in(
+            mount_id,
+            manufacturer,
+            designation,
+            diameter,
+            length,
+            delay,
+            None,
+        )
+    }
+
+    /// [`OrkFile::set_motor`] for the flight configuration `config` (the
+    /// default one when `None` or unknown).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_motor_in(
+        &mut self,
+        mount_id: &str,
+        manufacturer: &str,
+        designation: &str,
+        diameter: f64,
+        length: f64,
+        delay: Option<f64>,
+        config: Option<&str>,
+    ) -> Result<(), String> {
         let (range, kind) = self.element(mount_id)?;
         if !matches!(kind.as_str(), "innertube" | "bodytube") {
             return Err("a motor goes in a motor mount tube".into());
@@ -624,7 +648,12 @@ impl OrkFile {
                 .collect();
             let default = configs
                 .iter()
-                .find(|c| c.attribute("default") == Some("true"))
+                .find(|c| config.is_some() && c.attribute("configid") == config)
+                .or_else(|| {
+                    configs
+                        .iter()
+                        .find(|c| c.attribute("default") == Some("true"))
+                })
                 .or(configs.first())
                 .and_then(|c| c.attribute("configid"))
                 .map(str::to_string);
@@ -927,6 +956,246 @@ impl OrkFile {
     /// Through-the-wall fin tabs: tabs as long as the root chord that run
     /// from the body tube wall down to the motor mount tube behind the fins,
     /// as OpenRocket stores them. `on = false` removes the tabs.
+    /// Sizes, shape, material and mass of a catalogue part, as
+    /// OpenRocket applies a component preset. Returns what was set, for
+    /// the undo note and the user.
+    pub fn apply_preset(&mut self, id: &str, p: &crate::presets::Preset) -> Result<(), String> {
+        let (_, kind) = self.element(id)?;
+        if !p.fits_kind(&kind) {
+            return Err(format!("a {} preset does not fit a {kind}", p.kind));
+        }
+        let num = |v: f64| format!("{v}");
+        let half = |k: &str| p.get(k).map(|d| d / 2.0);
+        let mut set: Vec<(&str, String)> = Vec::new();
+        let wall = |od: Option<f64>, id_: Option<f64>| match (od, id_) {
+            (Some(o), Some(i)) if o > i => Some((o - i) / 2.0),
+            _ => None,
+        };
+        match kind.as_str() {
+            "bodytube" | "innertube" | "tubecoupler" | "launchlug" => {
+                let r = half("outsidediameter").ok_or("the part has no outside diameter")?;
+                let key = if matches!(kind.as_str(), "bodytube" | "launchlug") {
+                    "radius"
+                } else {
+                    "outerradius"
+                };
+                set.push((key, num(r)));
+                if let Some(t) = wall(p.get("outsidediameter"), p.get("insidediameter")) {
+                    set.push(("thickness", num(t)));
+                }
+                if let Some(l) = p.get("length") {
+                    set.push(("length", num(l)));
+                }
+            }
+            "centeringring" | "bulkhead" | "engineblock" => {
+                let r = half("outsidediameter").ok_or("the part has no outside diameter")?;
+                set.push(("outerradius", num(r)));
+                if kind != "bulkhead" {
+                    set.push(("innerradius", num(half("insidediameter").unwrap_or(0.0))));
+                }
+                if let Some(l) = p.get("length").or(p.get("thickness")) {
+                    set.push(("length", num(l)));
+                }
+            }
+            "nosecone" | "transition" => {
+                if let Some(sh) = &p.shape {
+                    if crate::orkedit::SHAPES.contains(&sh.as_str()) {
+                        set.push(("shape", sh.clone()));
+                    }
+                }
+                if kind == "nosecone" {
+                    let r = half("outsidediameter").ok_or("the nose has no outside diameter")?;
+                    set.push(("aftradius", num(r)));
+                    if let (Some(d), Some(l)) = (half("shoulderdiameter"), p.get("shoulderlength"))
+                    {
+                        set.push(("aftshoulderradius", num(d)));
+                        set.push(("aftshoulderlength", num(l)));
+                    }
+                } else {
+                    let fore =
+                        half("foreoutsidediameter").ok_or("the transition has no fore diameter")?;
+                    let aft =
+                        half("aftoutsidediameter").ok_or("the transition has no aft diameter")?;
+                    set.push(("foreradius", num(fore)));
+                    set.push(("aftradius", num(aft)));
+                    for end in ["fore", "aft"] {
+                        if let (Some(d), Some(l)) = (
+                            half(&format!("{end}shoulderdiameter")),
+                            p.get(&format!("{end}shoulderlength")),
+                        ) {
+                            set.push((
+                                if end == "fore" {
+                                    "foreshoulderradius"
+                                } else {
+                                    "aftshoulderradius"
+                                },
+                                num(d),
+                            ));
+                            set.push((
+                                if end == "fore" {
+                                    "foreshoulderlength"
+                                } else {
+                                    "aftshoulderlength"
+                                },
+                                num(l),
+                            ));
+                        }
+                    }
+                }
+                if let Some(l) = p.get("length") {
+                    set.push(("length", num(l)));
+                }
+                if p.filled {
+                    set.push(("thickness", "filled".into()));
+                } else if let Some(t) = p.get("thickness") {
+                    set.push(("thickness", num(t)));
+                }
+            }
+            "parachute" => {
+                let d = p.get("diameter").ok_or("the parachute has no diameter")?;
+                set.push(("diameter", num(d)));
+                if let Some(cd) = p.get("dragcoefficient") {
+                    set.push(("cd", num(cd)));
+                }
+                if let Some(n) = p.get("linecount") {
+                    set.push(("linecount", format!("{}", n.round() as i64)));
+                }
+                if let Some(l) = p.get("linelength") {
+                    set.push(("linelength", num(l)));
+                }
+                if let Some(l) = p.get("packedlength") {
+                    set.push(("packedlength", num(l)));
+                }
+                if let Some(d) = half("packeddiameter") {
+                    set.push(("packedradius", num(d)));
+                }
+            }
+            "streamer" => {
+                if let Some(l) = p.get("length") {
+                    set.push(("striplength", num(l)));
+                }
+                if let Some(w) = p.get("width") {
+                    set.push(("stripwidth", num(w)));
+                }
+            }
+            k => return Err(format!("no catalogue parts for a {k}")),
+        }
+        for (k, v) in &set {
+            self.put(id, k, "", v)?;
+        }
+        // Material: bulk densities are set; cloth and cord keep the file's
+        // density per area or length when the catalogue gives none of that type.
+        if let Some((name, density, ty)) = &p.material {
+            let d = if ty == "bulk" { *density } else { None };
+            let _ = self.set_material(id, name, d);
+        }
+        // The maker's weighed mass stands in for the computed one.
+        match p.get("mass") {
+            Some(m) if m > 0.0 => self.put(id, "overridemass", "", &num(m))?,
+            _ => {
+                let _ = self.unset(id, "overridemass");
+            }
+        }
+        let tag = format!(
+            " type=\"{}\" manufacturer=\"{}\" partno=\"{}\"",
+            p.kind,
+            escape_attr(&p.manufacturer),
+            escape_attr(&p.part_number)
+        );
+        self.put(id, "preset", &tag, "")?;
+        Ok(())
+    }
+
+    /// Gives a fin set a freeform outline: points (m) from the root's
+    /// leading edge (0, 0) round to the root's trailing edge (chord, 0),
+    /// y outward from the body. Trapezoidal and elliptical fin sets become
+    /// freeform fin sets, as OpenRocket's "Convert to freeform" does.
+    pub fn set_fin_points(&mut self, id: &str, points: &[[f64; 2]]) -> Result<(), String> {
+        let n = points.len();
+        if n < 3 {
+            return Err("a fin needs at least three points".into());
+        }
+        if points.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("fin points must be numbers".into());
+        }
+        if points[0] != [0.0, 0.0] {
+            return Err("the first point is the root's leading edge, at (0, 0)".into());
+        }
+        let last = points[n - 1];
+        if last[1] != 0.0 || last[0] <= 0.0 {
+            return Err(
+                "the last point is the root's trailing edge, on the body behind the first".into(),
+            );
+        }
+        if points[1..n - 1].iter().any(|p| p[1] <= 0.0) {
+            return Err("points between the root's ends must stand out from the body".into());
+        }
+        // Edges must not cross (the outline is one simple polygon).
+        let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| {
+            let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+                (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+            };
+            o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0
+        };
+        for i in 0..n {
+            for j in i + 2..n {
+                if i == 0 && j == n - 1 {
+                    continue;
+                }
+                let (a, b) = (points[i], points[(i + 1) % n]);
+                let (c, d) = (points[j], points[(j + 1) % n]);
+                if cross(a, b, c, d) {
+                    return Err("the fin's edges cross each other".into());
+                }
+            }
+        }
+        let (range, kind) = self.element(id)?;
+        if !matches!(
+            kind.as_str(),
+            "trapezoidfinset" | "ellipticalfinset" | "freeformfinset"
+        ) {
+            return Err("only fin sets have a fin outline".into());
+        }
+        if kind != "freeformfinset" {
+            // Rename the element and drop the old shape's own properties.
+            let mut el = self.xml()[range.clone()].to_string();
+            el.replace_range(1..1 + kind.len(), "freeformfinset");
+            let close = format!("</{kind}>");
+            let at = el.rfind(&close).ok_or("unclosed fin set")?;
+            el.replace_range(at..at + close.len(), "</freeformfinset>");
+            for tag in [
+                "rootchord",
+                "tipchord",
+                "sweeplength",
+                "sweepangle",
+                "height",
+                "tipshape",
+            ] {
+                let re_open = format!("<{tag}>");
+                let re_close = format!("</{tag}>");
+                // Only the fin set's own children: before its first <subcomponents>.
+                let limit = el.find("<subcomponents>").unwrap_or(el.len());
+                if let Some(a) = el[..limit].find(&re_open) {
+                    if let Some(b) = el[a..].find(&re_close) {
+                        let mut end = a + b + re_close.len();
+                        // Take the line break and indent with it.
+                        let rest = &el[end..];
+                        end += rest.len() - rest.trim_start().len();
+                        el.replace_range(a..end, "");
+                    }
+                }
+            }
+            let mut all = self.xml().to_string();
+            all.replace_range(range, &el);
+            self.replace_xml(all)?;
+        }
+        let pts: String = points
+            .iter()
+            .map(|p| format!("<point x=\"{}\" y=\"{}\"/>", p[0], p[1]))
+            .collect();
+        self.put(id, "finpoints", "", &pts)
+    }
+
     pub fn set_fin_tabs(&mut self, id: &str, on: bool) -> Result<(), String> {
         use crate::design::Geometry;
         let design = self.design().map_err(|e| e.to_string())?;
@@ -1006,6 +1275,89 @@ mod tests {
             .unwrap()
             .id
             .clone()
+    }
+
+    #[test]
+    fn catalogue_parts_set_sizes_material_and_mass() {
+        use crate::presets::catalogue;
+        let mut f = OrkFile::new_rocket("T");
+        let nose = id_of(&f, "nosecone");
+        let p = catalogue()
+            .iter()
+            .find(|p| p.part_number == "BNC-20AM")
+            .unwrap();
+        f.apply_preset(&nose, p).unwrap();
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == nose).unwrap();
+        assert!((c.mass - p.get("mass").unwrap()).abs() < 1e-9);
+        assert!((c.length - 0.0508).abs() < 1e-9);
+        assert_eq!(c.material.as_ref().unwrap().name, "Balsa");
+        assert!(f.xml().contains("partno=\"BNC-20AM\""));
+        // A body tube preset on the airframe tube.
+        let tube = id_of(&f, "bodytube");
+        let bt = catalogue()
+            .iter()
+            .find(|p| p.kind == "bodytube" && p.get("insidediameter").is_some())
+            .unwrap();
+        f.apply_preset(&tube, bt).unwrap();
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == tube).unwrap();
+        match c.geometry {
+            crate::design::Geometry::Tube {
+                outer_radius,
+                thickness,
+            } => {
+                assert!((outer_radius * 2.0 - bt.get("outsidediameter").unwrap()).abs() < 1e-9);
+                let wall =
+                    (bt.get("outsidediameter").unwrap() - bt.get("insidediameter").unwrap()) / 2.0;
+                assert!((thickness - wall).abs() < 1e-9);
+            }
+            _ => panic!(),
+        }
+        // Applied twice: one preset tag.
+        f.apply_preset(&tube, bt).unwrap();
+        assert_eq!(f.xml().matches("<preset ").count(), 2);
+        // A parachute preset does not fit a body tube.
+        let chute = catalogue().iter().find(|p| p.kind == "parachute").unwrap();
+        assert!(f.apply_preset(&tube, chute).is_err());
+    }
+
+    #[test]
+    fn trapezoid_fins_become_freeform_with_the_new_outline() {
+        let mut f = OrkFile::new_rocket("T");
+        let id = id_of(&f, "trapezoidfinset");
+        let pts = [
+            [0.0, 0.0],
+            [0.03, 0.05],
+            [0.06, 0.055],
+            [0.08, 0.02],
+            [0.07, 0.0],
+        ];
+        f.set_fin_points(&id, &pts).unwrap();
+        assert!(!f.xml().contains("<trapezoidfinset>"));
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == id).unwrap();
+        match &c.geometry {
+            crate::design::Geometry::FinSet {
+                shape: crate::design::FinShape::Freeform { points },
+                ..
+            } => {
+                assert_eq!(points.as_slice(), &pts);
+            }
+            g => panic!("not freeform: {g:?}"),
+        }
+        assert!((c.length - 0.07).abs() < 1e-12);
+        // Bad outlines are refused and change nothing.
+        let before = f.xml().to_string();
+        assert!(f
+            .set_fin_points(&id, &[[0.0, 0.0], [0.05, 0.05], [0.0, 0.05], [0.05, 0.0]])
+            .is_err());
+        assert!(f.set_fin_points(&id, &[[0.0, 0.0], [0.05, 0.0]]).is_err());
+        assert_eq!(f.xml(), before);
+        // Edited again in place.
+        f.set_fin_points(&id, &[[0.0, 0.0], [0.02, 0.04], [0.05, 0.0]])
+            .unwrap();
+        assert_eq!(f.xml().matches("<finpoints>").count(), 1);
     }
 
     #[test]
@@ -1231,4 +1583,363 @@ mod tests {
         );
         assert!(f.step_source(&body).is_none());
     }
+}
+
+/// Elements holding a length, in components (scaled by [`OrkFile::scale`]).
+const LENGTHS: &[&str] = &[
+    "length",
+    "position",
+    "axialoffset",
+    "radialposition",
+    "radiusoffset",
+    "thickness",
+    "radius",
+    "outerradius",
+    "innerradius",
+    "aftradius",
+    "foreradius",
+    "aftshoulderradius",
+    "aftshoulderlength",
+    "aftshoulderthickness",
+    "foreshoulderradius",
+    "foreshoulderlength",
+    "foreshoulderthickness",
+    "packedlength",
+    "packedradius",
+    "linelength",
+    "diameter",
+    "instanceseparation",
+    "rootchord",
+    "tipchord",
+    "sweeplength",
+    "height",
+    "filletradius",
+    "tabheight",
+    "tablength",
+    "tabposition",
+    "cordlength",
+    "overridecg",
+    "overhang",
+    "striplength",
+    "stripwidth",
+    "outerdiameter",
+    "innerdiameter",
+    "baseheight",
+    "flangeheight",
+    "screwheight",
+];
+
+impl OrkFile {
+    /// Scales every part's dimensions and positions by `factor`, as
+    /// OpenRocket's Scale does. Motors keep their size (motor mounts are
+    /// scaled, so pick motors again if they no longer fit); mass overrides
+    /// stay as they are; stored flights are dropped so they are flown again.
+    pub fn scale(&mut self, factor: f64) -> Result<(), String> {
+        if !(factor.is_finite() && (0.05..=20.0).contains(&factor)) {
+            return Err("Scale by a factor between 0.05 and 20.".into());
+        }
+        let num = |v: f64| format!("{}", (v * factor * 1e9).round() / 1e9);
+        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        {
+            let doc = self.doc()?;
+            let rocket = doc
+                .descendants()
+                .find(|n| n.has_tag_name("rocket"))
+                .ok_or("no rocket in the file")?;
+            let in_motor = |n: roxmltree::Node| {
+                n.ancestors()
+                    .any(|a| a.has_tag_name("motor") || a.has_tag_name("motorconfiguration"))
+            };
+            for n in rocket.descendants().filter(|n| n.is_element()) {
+                if in_motor(n) {
+                    continue;
+                }
+                let tag = n.tag_name().name();
+                let attrs: String = n
+                    .attributes()
+                    .map(|a| format!(" {}=\"{}\"", a.name(), escape(a.value())))
+                    .collect();
+                if tag == "point" {
+                    let (Some(x), Some(y)) = (
+                        n.attribute("x").and_then(|v| v.parse::<f64>().ok()),
+                        n.attribute("y").and_then(|v| v.parse::<f64>().ok()),
+                    ) else {
+                        continue;
+                    };
+                    edits.push((
+                        n.range(),
+                        format!("<point x=\"{}\" y=\"{}\"/>", num(x), num(y)),
+                    ));
+                    continue;
+                }
+                if !LENGTHS.contains(&tag) || n.children().any(|c| c.is_element()) {
+                    continue;
+                }
+                let text = n.text().unwrap_or("").trim();
+                let new = if let Some(rest) = text.strip_prefix("auto") {
+                    match rest.trim().parse::<f64>() {
+                        Ok(v) => format!("auto {}", num(v)),
+                        Err(_) => continue,
+                    }
+                } else {
+                    match text.parse::<f64>() {
+                        Ok(v) => num(v),
+                        Err(_) => continue,
+                    }
+                };
+                edits.push((n.range(), format!("<{tag}{attrs}>{new}</{tag}>")));
+            }
+            for fd in doc.descendants().filter(|n| n.has_tag_name("flightdata")) {
+                edits.push((fd.range(), String::new()));
+            }
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
+        let mut s = self.xml().to_string();
+        for (r, t) in edits {
+            s.replace_range(r, &t);
+        }
+        self.replace_xml(s)
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn scaling_doubles_sizes_and_positions_but_not_motors() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../validation/openrocket/examples/Dual parachute deployment.ork"
+        );
+        let before = crate::ork::read_file(std::path::Path::new(path)).unwrap();
+        let mut f = OrkFile::open_path(std::path::Path::new(path)).unwrap();
+        f.scale(2.0).unwrap();
+        let after = f.design().unwrap();
+        assert!((after.length() - 2.0 * before.length()).abs() < 1e-9);
+        assert!((after.max_radius() - 2.0 * before.max_radius()).abs() < 1e-9);
+        for (a, b) in after.components.iter().zip(&before.components) {
+            assert!((a.x - 2.0 * b.x).abs() < 1e-9, "{}", a.name);
+        }
+        let motor =
+            |d: &crate::design::Design| d.motor_mounts[0].motors.values().next().unwrap().diameter;
+        assert_eq!(motor(&after), motor(&before));
+        assert!(after.simulations.iter().all(|s| s.branches.is_empty()));
+        assert!(f.scale(0.0).is_err());
+    }
+}
+
+impl OrkFile {
+    /// Adds a flight: a new flight configuration copied from simulation
+    /// `from`'s (its motors, ignition, deployment and separation settings)
+    /// and a simulation of it with the same launch site. Returns the new
+    /// configuration's id.
+    pub fn add_flight(&mut self, name: &str, from: usize) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the flight a name.".into());
+        }
+        if self
+            .design()
+            .map_err(|e| e.to_string())?
+            .simulations
+            .is_empty()
+        {
+            self.set_launch_site(&crate::orkedit::LaunchSite::of(None))?;
+        }
+        let id = new_id();
+        let mut edits: Vec<(usize, String)> = Vec::new();
+        {
+            let doc = self.doc()?;
+            let sims: Vec<_> = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .collect();
+            let sim = sims.get(from).or(sims.first()).ok_or("no flight to copy")?;
+            let rocket = doc
+                .descendants()
+                .find(|n| n.has_tag_name("rocket"))
+                .ok_or("no rocket in the file")?;
+            let src = sim
+                .descendants()
+                .find(|n| n.has_tag_name("configid"))
+                .and_then(|n| n.text())
+                .map(|t| t.trim().to_string())
+                .or_else(|| {
+                    rocket
+                        .children()
+                        .find(|c| {
+                            c.has_tag_name("motorconfiguration")
+                                && c.attribute("default") == Some("true")
+                        })
+                        .and_then(|c| c.attribute("configid"))
+                        .map(str::to_string)
+                });
+            let xml = self.xml();
+            let retag = |text: &str, src: &str| {
+                text.replace(
+                    &format!("configid=\"{src}\""),
+                    &format!("configid=\"{id}\""),
+                )
+                .replace(" default=\"true\"", "")
+            };
+            match &src {
+                Some(src) => {
+                    // Every per-configuration element of the source, copied.
+                    for n in rocket
+                        .descendants()
+                        .filter(|n| n.is_element() && n.attribute("configid") == Some(src.as_str()))
+                    {
+                        let r = n.range();
+                        edits.push((r.end, retag(&xml[r.clone()], src)));
+                    }
+                }
+                None => {
+                    let at = rocket
+                        .children()
+                        .find(|c| c.has_tag_name("id"))
+                        .map(|c| c.range().end)
+                        .ok_or("rocket without an id")?;
+                    edits.push((at, format!("<motorconfiguration configid=\"{id}\"><stage number=\"0\" active=\"true\"/></motorconfiguration>")));
+                }
+            }
+            // The simulation, renamed, on the new configuration, unflown.
+            let mut copy = xml[sim.range()].to_string();
+            if let Some(fd) = sim.children().find(|c| c.has_tag_name("flightdata")) {
+                let (a, b) = (
+                    fd.range().start - sim.range().start,
+                    fd.range().end - sim.range().start,
+                );
+                copy.replace_range(a..b, "");
+            }
+            if let Some(n) = sim.children().find(|c| c.has_tag_name("name")) {
+                let old = &xml[n.range()];
+                copy = copy.replacen(old, &format!("<name>{}</name>", escape(name)), 1);
+            }
+            copy = match &src {
+                Some(src) => copy.replacen(
+                    &format!("<configid>{src}</configid>"),
+                    &format!("<configid>{id}</configid>"),
+                    1,
+                ),
+                None => copy.replacen(
+                    "<conditions>",
+                    &format!("<conditions><configid>{id}</configid>"),
+                    1,
+                ),
+            };
+            let copy = copy
+                .replacen("status=\"loaded\"", "status=\"outdated\"", 1)
+                .replacen("status=\"uptodate\"", "status=\"outdated\"", 1);
+            edits.push((sims.last().expect("one at least").range().end, copy));
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+        let mut s = self.xml().to_string();
+        for (at, t) in edits {
+            s.insert_str(at, &t);
+        }
+        self.replace_xml(s)?;
+        Ok(id)
+    }
+
+    /// Renames simulation `index`.
+    pub fn rename_flight(&mut self, index: usize, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the flight a name.".into());
+        }
+        let r = {
+            let doc = self.doc()?;
+            let sim = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .nth(index)
+                .ok_or("no such flight")?;
+            sim.children()
+                .find(|c| c.has_tag_name("name"))
+                .map(|c| c.range())
+                .ok_or("flight without a name")?
+        };
+        let mut s = self.xml().to_string();
+        s.replace_range(r, &format!("<name>{}</name>", escape(name)));
+        self.replace_xml(s)
+    }
+
+    /// Removes simulation `index` (its flight configuration stays, as in
+    /// OpenRocket). The last flight can't be removed.
+    pub fn remove_flight(&mut self, index: usize) -> Result<(), String> {
+        let r = {
+            let doc = self.doc()?;
+            let sims: Vec<_> = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .collect();
+            if sims.len() < 2 {
+                return Err("A design keeps at least one flight.".into());
+            }
+            sims.get(index).ok_or("no such flight")?.range()
+        };
+        let mut s = self.xml().to_string();
+        s.replace_range(r, "");
+        self.replace_xml(s)
+    }
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_flight_gets_its_own_motor() {
+        let mut f = OrkFile::new_rocket("T");
+        let d = f.design().unwrap();
+        let mount = d
+            .components
+            .iter()
+            .find(|c| c.kind == "innertube")
+            .unwrap()
+            .id
+            .clone();
+        f.set_motor(&mount, "AeroTech", "H128W", 0.029, 0.194, Some(10.0))
+            .unwrap();
+        let id = f.add_flight("Big motor", 0).unwrap();
+        f.set_motor_in(
+            &mount,
+            "AeroTech",
+            "I211W",
+            0.029,
+            0.229,
+            Some(10.0),
+            Some(&id),
+        )
+        .unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.simulations.len(), 2);
+        assert_eq!(d.simulations[1].name, "Big motor");
+        assert_eq!(d.simulations[1].motor_config.as_deref(), Some(id.as_str()));
+        let m = &d.motor_mounts[0].motors;
+        assert_eq!(m[&id].designation, "I211W");
+        let first = d.simulations[0].motor_config.clone().unwrap();
+        assert_eq!(m[&first].designation, "H128W");
+        f.rename_flight(1, "I211").unwrap();
+        assert_eq!(f.design().unwrap().simulations[1].name, "I211");
+        f.remove_flight(1).unwrap();
+        assert!(f.remove_flight(0).is_err());
+    }
+}
+
+fn escape_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }

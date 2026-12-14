@@ -1,3 +1,4 @@
+import { dist, speed, temp, unitSystem } from "./units";
 import type { Flight, FlightLog } from "./types";
 
 /**
@@ -82,21 +83,22 @@ export class FlightPlots {
     const c = main.columns;
     const t = c.time ?? [];
     this.duration = t[t.length - 1] ?? 0;
-    const sim = (k: string, name = "Simulated"): Series => ({ t, v: c[k as keyof typeof c] ?? [], colour: SIM_COLOUR, name });
-    const alt: Series[] = [sim("altitude")];
+    const sim = (k: string, name = "Simulated", f = 1): Series => ({ t, v: (c[k as keyof typeof c] ?? []).map((x: number) => x * f), colour: SIM_COLOUR, name });
+    const ft = unitSystem() === "imperial" ? 3.280839895 : 1;
+    const alt: Series[] = [sim("altitude", "Simulated", ft)];
     if (log) {
-      alt.push({ t: log.time, v: log.altitude, colour: LOG_COLOUR, name: "Flight log", dashed: true });
+      alt.push({ t: log.time, v: log.altitude.map((x) => x * ft), colour: LOG_COLOUR, name: "Flight log", dashed: true });
       this.duration = Math.max(this.duration, log.time[log.time.length - 1] ?? 0);
     }
     this.charts = [
-      { key: "altitude", title: "Altitude", unit: "m", digits: 0, series: alt },
-      { key: "speed", title: "Speed", unit: "m/s", digits: 0, series: [sim("speed")] },
+      { key: "altitude", title: "Altitude", unit: dist.unit(), digits: 0, series: alt },
+      { key: "speed", title: "Speed", unit: speed.unit(), digits: 0, series: [sim("speed", "Simulated", ft)] },
       { key: "mach", title: "Mach", unit: "", digits: 2, series: [sim("mach")] },
-      { key: "acceleration", title: "Acceleration", unit: "m/s²", digits: 0, series: [sim("acceleration")] },
+      { key: "acceleration", title: "Acceleration", unit: ft === 1 ? "m/s²" : "ft/s²", digits: 0, series: [sim("acceleration", "Simulated", ft)] },
     ];
     if (skin) {
-      const v = t.map((x) => skin(x) ?? NaN);
-      this.charts.push({ key: "skin", title: "Hottest skin", unit: "°C", digits: 0, series: [{ t, v, colour: SIM_COLOUR, name: "Simulated" }] });
+      const v = t.map((x) => { const k = skin(x); return k == null ? NaN : Number(temp.num(k + 273.15)); });
+      this.charts.push({ key: "skin", title: "Hottest skin", unit: temp.unit(), digits: 0, series: [{ t, v, colour: SIM_COLOUR, name: "Simulated" }] });
     }
     for (const e of main.events) {
       const label = EVENTS[norm(e.kind)];

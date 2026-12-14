@@ -216,7 +216,16 @@ pub fn markdown(design: &Design, check: Option<&CheckOutput>, site: &LaunchSite)
             _ => "standard atmosphere".into(),
         }
     );
-    let _ = writeln!(s, "- Average wind: {:.1} m/s", site.wind_speed);
+    if site.wind_levels.is_empty() {
+        let _ = writeln!(s, "- Average wind: {:.1} m/s", site.wind_speed);
+    } else {
+        let levels: Vec<String> = site
+            .wind_levels
+            .iter()
+            .map(|l| format!("{:.0} m: {:.1} m/s from {:.0}°", l[0], l[1], l[2]))
+            .collect();
+        let _ = writeln!(s, "- Wind by height above the site: {}", levels.join("; "));
+    }
     let _ = writeln!(
         s,
         "- Rail: {:.2} m at {:.0}° from vertical",

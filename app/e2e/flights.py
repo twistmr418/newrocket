@@ -1,0 +1,28 @@
+import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
+from harness import *
+d, procs = start()
+EX="/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+W = "window.__state.ws"
+try:
+    time.sleep(5); hook(d)
+    click(d, "#open"); dialog(EX); time.sleep(6)
+    print("sims:", js(d, f"return {W}.simulations.map(s=>[s.name,s.config])"))
+    js(d, "const s=document.getElementById('sim'); s.value='manage'; s.dispatchEvent(new Event('change'))"); time.sleep(1.5)
+    shot(d, "98-flights")
+    js(d, "document.getElementById('flNew').value='Big motor'; document.getElementById('flAdd').click()"); time.sleep(7)
+    sims = js(d, f"return {W}.simulations.map(s=>[s.name,s.config])"); print("after add:", sims)
+    shot(d, "99-flights-added")
+    js(d, "document.getElementById('flDone').click()")
+    mount = js(d, f"return {W}.parts.find(p=>Object.keys(p.motors).length>0).name"); print("mount:", mount)
+    js(d, f"const s=document.getElementById('sim'); s.value='{len(sims)-1}'; s.dispatchEvent(new Event('change'))"); time.sleep(1)
+    select_part(d, mount); time.sleep(1.5)
+    print("motor heading:", js(d, "return [...document.querySelectorAll('h3')].map(h=>h.textContent).find(t=>t.startsWith('Motor'))"))
+    m = js(d, f"const p={W}.parts.find(p=>p.name==='{mount}'); return [p.id, {W}.simulations[{len(sims)-1}].config]")
+    r = invoke(d, "set_motor", {"mount": m[0], "manufacturer": "Estes", "designation": "C6", "diameter": 0.018, "length": 0.07, "delay": 5, "config": m[1]})
+    print("motors:", r[0], [p['motors'] for p in r[1]['parts'] if p['name']==mount] if r[0] else r[1])
+    r = invoke(d, "rename_flight", {"index": len(sims)-1, "name": "C6 flight"})
+    print("renamed:", r[0], [s['name'] for s in r[1]['simulations']] if r[0] else r[1])
+    r = invoke(d, "remove_flight", {"index": 0})
+    print("removed:", r[0], [(s['name'], s['config']) for s in r[1]['simulations']] if r[0] else r[1])
+    one = invoke(d, "remove_flight", {"index": 0}); print("remove ok?", one[0])
+finally: stop(d,procs)

@@ -7,6 +7,8 @@ APP = "/home/user/newrocket/target/debug/nr-app"
 SHOTS = "/tmp/e2e/shots"; os.makedirs(SHOTS, exist_ok=True)
 
 def start(args=None):
+    # A run cut short leaves WebKitWebDriver holding its one session.
+    subprocess.run(["pkill", "-f", "WebKitWebDriver --port=4445"], check=False)
     env = dict(os.environ, DISPLAY=":99", WEBKIT_DISABLE_COMPOSITING_MODE="1", LIBGL_ALWAYS_SOFTWARE="1")
     xv = subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1440x900x24"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
@@ -23,6 +25,7 @@ def stop(d, procs):
     try: d.quit()
     except Exception: pass
     for p in procs: p.kill()
+    subprocess.run(["pkill", "-f", "WebKitWebDriver --port=4445"], check=False)
 
 def js(d, code, *a):
     return d.execute_script(code, *a)

@@ -16,6 +16,12 @@ import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
+import { manageFlights } from "./flights";
+import { openFlightData, type DataBranch } from "./explore";
+import { editFinShape } from "./finedit";
+import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue";
+import { renderAnalysis, type Analysis } from "./analysis";
+import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
@@ -76,9 +82,17 @@ window.addEventListener("error", (e) => toast(`Something went wrong: ${e.message
 window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${String(e.reason)}`, "error", 12000));
 
 const fmt = {
-  mm: (m: number) => `${(m * 1000).toFixed(m < 0.1 ? 1 : 0)}`,
-  kg: (k: number) => (k < 1 ? `${(k * 1000).toFixed(0)} g` : `${k.toFixed(2)} kg`),
-  c: (k: number) => `${(k - 273.15).toFixed(0)} °C`,
+  /** A part size in the shown unit, number only. */
+  mm: (m: number) => len.num(m),
+  /** A part size with its unit, as text and as a readout. */
+  len: (m: number) => `${len.num(m)} ${len.unit()}`,
+  lenH: (m: number) => `${len.num(m)}<small>${len.unit()}</small>`,
+  kg: (k: number) => massText(k),
+  c: (k: number) => `${temp.num(k)} ${temp.unit()}`,
+  cH: (k: number) => `${temp.num(k)}<small>${temp.unit()}</small>`,
+  m: (m: number) => `${dist.num(m)} ${dist.unit()}`,
+  mH: (m: number) => `${dist.num(m)}<small>${dist.unit()}</small>`,
+  ms: (v: number, d = 1) => `${speed.num(v, d)} ${speed.unit()}`,
 };
 
 const STATUS_LABEL: Record<string, string> = { pass: "Pass", marginal: "Marginal", fail: "Fail", no_data: "No data" };
@@ -177,7 +191,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
-  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn"]) $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
   $("launchBtn").title = launchTitle(ws);
@@ -338,10 +352,11 @@ function renderFlights(ws: Workspace, fresh: boolean) {
   sel.innerHTML = "";
   sel.append(new Option("Fastest flight", ""));
   for (const s of ws.simulations) {
-    const facts = [s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null, s.apogee != null ? `${Math.round(s.apogee)} m` : null].filter(Boolean);
+    const facts = [s.max_mach != null ? `Mach ${s.max_mach.toFixed(2)}` : null, s.apogee != null ? fmt.m(s.apogee) : null].filter(Boolean);
     sel.append(new Option(`${s.name}${facts.length ? `, ${facts.join(", ")}` : ""}`, String(s.index)));
   }
   sel.append(new Option("Import a flight CSV…", "import"));
+  sel.append(new Option("Manage flights…", "manage"));
   sel.disabled = false;
   if (!fresh) sel.value = keep;
 }
@@ -403,7 +418,7 @@ function showGuide(p: PartInfo, row: HTMLElement) {
   const facts = [
     p.material ? `Material: ${esc(p.material)}` : "",
     p.mass > 0 ? `Mass: ${fmt.kg(p.mass)}` : "",
-    geo ? `${fmt.mm(geo.x)} mm from the nose tip${parent ? `, in ${esc(parent.name)}` : ""}` : "",
+    geo ? `${fmt.len(geo.x)} from the nose tip${parent ? `, in ${esc(parent.name)}` : ""}` : "",
   ].filter(Boolean);
   box.innerHTML = `<h4>${esc(shown(p.name))}<small>${esc(KIND[p.kind] ?? p.kind)}</small></h4>
     ${g ? `<dl><dt>What it is</dt><dd>${esc(g.what)}</dd><dt>What it does</dt><dd>${esc(g.does)}</dd><dt>Where it goes</dt><dd>${esc(g.where)}</dd></dl>` : ""}
@@ -458,7 +473,20 @@ function renderInspector() {
     b.addEventListener("click", () => select(Number(b.dataset.index), true));
   }
   if (part) wirePartPanel(part);
-  else
+  else document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+  for (const sel of document.querySelectorAll<HTMLSelectElement>("#inspector .sep-event")) {
+    sel.addEventListener("change", () => applyEdit("edit_part", { id: sel.dataset.stage, property: "separationevent", value: sel.value }));
+  }
+  for (const inp of document.querySelectorAll<HTMLInputElement>("#inspector .sep-delay")) {
+    inp.addEventListener("change", () => {
+      if (Number(inp.value) >= 0) void applyEdit("edit_part", { id: inp.dataset.stage, property: "separationdelay", value: String(Number(inp.value)) });
+    });
+  }
+    document.getElementById("scaleGo")?.addEventListener("click", () => {
+      const pct = Number($<HTMLInputElement>("scalePct").value);
+      if (!(pct >= 5 && pct <= 2000) || pct === 100) return;
+      void applyEdit("scale_design", { factor: pct / 100 }).then(() => toast(`Scaled to ${pct} %. Undo puts it back.`));
+    });
     document.getElementById("addSection")?.addEventListener("change", (e) => {
       const k = (e.target as HTMLSelectElement).value;
       if (k && ws.stages.length) addPart(ws.stages[ws.stages.length - 1].id, k);
@@ -476,15 +504,15 @@ function renderFlightPanel() {
   if (log?.measured && log.simulated) {
     const diff = (log.simulated.apogee / log.measured.apogee - 1) * 100;
     compare = `<h3>Against the flight log</h3>
-      <p class="sub">Apogee ${log.measured.apogee.toFixed(0)} m logged, ${log.simulated.apogee.toFixed(0)} m in our simulation of this flight (${diff >= 0 ? "+" : ""}${diff.toFixed(1)} %).
+      <p class="sub">Apogee ${fmt.m(log.measured.apogee)} logged, ${fmt.m(log.simulated.apogee)} in our simulation of this flight (${diff >= 0 ? "+" : ""}${diff.toFixed(1)} %).
       ${log.drag_factor ? ` The log fits with drag ×${log.drag_factor.toFixed(2)}` : ""}${log.recovery_factor ? ` and parachute drag ×${log.recovery_factor.toFixed(2)}` : ""}${log.drag_factor ? "." : ""}</p>`;
   }
   const notes = log ? [...new Set([...log.notes, ...log.comparison_notes])] : [];
   $("inspector").innerHTML = `<h2>${esc(f.name ?? "Flight")}</h2>
     <p class="sub">Click a plot to jump the replay to that moment.</p>
     <div class="readouts">
-      <div class="readout"><b>${n("maxaltitude")}<small>m</small></b><span>Apogee</span></div>
-      <div class="readout"><b>${n("maxvelocity")}<small>m/s</small></b><span>Top speed</span></div>
+      <div class="readout"><b>${Number.isFinite(sm.maxaltitude) ? fmt.mH(sm.maxaltitude) : "–"}</b><span>Apogee</span></div>
+      <div class="readout"><b>${Number.isFinite(sm.maxvelocity) ? `${speed.num(sm.maxvelocity)}<small>${speed.unit()}</small>` : "–"}</b><span>Top speed</span></div>
       <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
       <div class="readout"><b>${n("flighttime", 1)}<small>s</small></b><span>Flight time</span></div>
     </div>
@@ -492,6 +520,7 @@ function renderFlightPanel() {
     ${compare}
     ${notes.length ? `<p class="land-note">${notes.map(esc).join(" ")}</p>` : ""}
     <div class="row-actions">
+      <button id="flightData" class="ghost">Plot any variable or export CSV</button>
       <button id="loadLog" class="ghost">${log ? "Compare another flight log" : "Compare with a flight log"}</button>
       ${log ? '<button id="clearLog" class="ghost">Remove the log</button>' : ""}
     </div>`;
@@ -512,6 +541,7 @@ function renderFlightPanel() {
   state.plots.wire(plotsHost);
   state.plots.cursor(state.clock);
   $("loadLog").addEventListener("click", loadLog);
+  $("flightData").addEventListener("click", showFlightData);
   document.getElementById("clearLog")?.addEventListener("click", () => {
     state.log = null;
     renderFlightPanel();
@@ -559,22 +589,27 @@ function designPanel(ws: Workspace): string {
   const s = ws.stability;
   const words = s.margin_calibers < 1 ? "Under one caliber: likely unstable." : s.margin_calibers > 4 ? "Very stable; may turn into the wind." : "Stable.";
   let out = `<h2>${esc(ws.name)}</h2>
-    <p class="sub">${ws.designer ? `By ${esc(ws.designer)}. ` : ""}${fmt.mm(ws.length)} mm long, ${fmt.mm(ws.max_diameter)} mm across.</p>
+    <p class="sub">${ws.designer ? `By ${esc(ws.designer)}. ` : ""}${fmt.len(ws.length)} long, ${fmt.len(ws.max_diameter)} across.</p>
     <h3>Stability on the pad</h3>
     <div class="hero-margin"><b>${s.margin_calibers.toFixed(2)}</b><span>calibers. ${words}</span></div>
     ${silhouette(ws)}
     <div class="readouts">
       <div class="readout"><b>${fmt.kg(s.mass)}</b><span>Lift-off mass</span></div>
       <div class="readout"><b>${fmt.kg(s.structure_mass)}</b><span>Without motors</span></div>
-      <div class="readout"><b>${fmt.mm(s.cg)}<small>mm</small></b><span>CG from the tip</span></div>
-      <div class="readout"><b>${fmt.mm(s.cp)}<small>mm</small></b><span>CP from the tip</span></div>
+      <div class="readout"><b>${fmt.lenH(s.cg)}</b><span>CG from the tip</span></div>
+      <div class="readout"><b>${fmt.lenH(s.cp)}</b><span>CP from the tip</span></div>
     </div>
     <p class="sub small">${s.motors.length ? `Motor: ${esc(s.motors.join(", "))}.` : "No motor in the default configuration."} CP at Mach 0.3.</p>`;
   if (ws.editable && ws.stages.length) {
     out += `<h3>Build</h3><div class="build-row"><select id="addSection" aria-label="Add an outside part">
       <option value="">Add to the airframe…</option>
       <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
-      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>`;
+      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>
+      ${stagesSection(ws)}
+      <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
+      <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
+      <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
+      <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
   }
   const c = state.check;
   if (c) {
@@ -605,8 +640,9 @@ function propValue(raw: string, unit: string): { value: string; auto: boolean } 
   const rest = auto ? raw.replace("auto", "").trim() : raw;
   const num = Number(rest);
   if (rest === "" || !Number.isFinite(num)) return { value: "", auto };
-  if (unit === "mm") return { value: (num * 1000).toFixed(num < 0.01 ? 2 : 1), auto };
-  if (unit === "g") return { value: (num * 1000).toFixed(num < 0.01 ? 1 : 0), auto };
+  if (unit === "mm") return { value: String(len.input(num)), auto };
+  if (unit === "g") return { value: String(smallMass.input(num)), auto };
+  if (unit === "m") return { value: String(dist.input(num)), auto };
   return { value: String(num), auto };
 }
 
@@ -620,9 +656,10 @@ function partPanel(p: PartInfo): string {
     .map(([k, raw]) => {
       const meta = k === "thickness" && /finset$/.test(p.kind) ? { ...PROPS[k], label: "Thickness" } : PROPS[k];
       const v = propValue(raw, meta.unit);
-      const step = meta.unit === "count" ? "1" : meta.unit === "mm" ? "0.1" : "0.01";
+      const step = meta.unit === "count" ? "1" : meta.unit === "mm" ? len.step() : "0.01";
+      const shownUnit = meta.unit === "mm" ? len.unit() : meta.unit === "g" ? smallMass.unit() : meta.unit === "m" ? dist.unit() : meta.unit;
       return `<label for="f-${k}">${meta.label}</label>
-        <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit && meta.unit !== "count" ? `<span>${meta.unit}</span>` : ""}</div>`;
+        <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit && meta.unit !== "count" ? `<span>${shownUnit}</span>` : ""}</div>`;
     })
     .join("");
   let out = `<input class="title-input" id="pname" value="${esc(shown(p.name))}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
@@ -635,13 +672,16 @@ function partPanel(p: PartInfo): string {
   if (ratedKind(p)) out += ratingSection(p);
   if (p.step) {
     const cad = cadCache.get(cadKey(p.step));
-    out += `<p class="sub small">3D-printed part from <b>${esc(p.step[0].split(/[\\/]/).pop() ?? "")}</b>${cad ? `, ${fmt.mm(cad.length)} mm long, centre of mass ${fmt.mm(cad.cg)} mm from its front` : cad === null ? ". The file can't be read, so it is drawn as a plain mass" : ""}.</p>`;
+    out += `<p class="sub small">3D-printed part from <b>${esc(p.step[0].split(/[\\/]/).pop() ?? "")}</b>${cad ? `, ${fmt.len(cad.length)} long, centre of mass ${fmt.len(cad.cg)} from its front` : cad === null ? ". The file can't be read, so it is drawn as a plain mass" : ""}.</p>`;
   }
   if (fields) {
     const resettable = state.ws?.editable && p.kind !== "masscomponent" && p.kind !== "stage";
     out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
+    if (state.ws?.editable && CATALOGUE_KINDS.has(p.kind)) out += `<div class="build-row"><span class="sub small">Use a maker's part: Estes, LOC, Blue Tube, Fruity Chutes and more.</span><button id="pickPreset" class="ghost">Parts catalogue…</button></div>`;
     if (resettable) out += `<div class="build-row"><button id="resetSize" class="ghost" title="${p.kind === "parachute" ? "Size the canopy for about 5 m/s descent with the rocket's dry mass" : "Back to the size this part gets when added, for the tube it sits in"}">Reset to recommended size</button></div>`;
   }
+  if (state.ws?.editable && (p.kind === "parachute" || p.kind === "streamer")) out += deploymentSection(p);
+  if (state.ws?.editable && p.kind !== "stage") out += overrideSection(p);
   if (state.ws?.editable && (p.kind === "nosecone" || p.kind === "transition")) {
     const shape = p.properties.find(([k]) => k === "shape")?.[1] ?? "ogive";
     const param = Number(p.properties.find(([k]) => k === "shapeparameter")?.[1] ?? 1);
@@ -654,6 +694,17 @@ function partPanel(p: PartInfo): string {
   }
   if (state.ws?.editable && /finset$/.test(p.kind) && p.kind !== "tubefinset") {
     const tabs = Number(p.properties.find(([k]) => k === "tabheight")?.[1] ?? 0) > 0;
+    const cs = prop(p, "crosssection") ?? "square";
+    const cant = Number(prop(p, "cant") ?? 0);
+    const fillet = Number(prop(p, "filletradius") ?? 0);
+    out += `<h3>Fin details</h3><div class="fields">
+      <label for="fCs">Edges</label><select id="fCs">${[["square", "Square"], ["rounded", "Rounded"], ["airfoil", "Airfoil"]].map(([k, v]) => `<option value="${k}" ${k === cs ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <label for="fCant">Cant</label><div class="unit-input"><input id="fCant" type="number" min="-15" max="15" step="0.1" value="${cant}"><span>°</span></div>
+      <label for="fFillet">Fillet radius</label><div class="unit-input"><input id="fFillet" type="number" min="0" step="${len.step()}" value="${len.input(fillet)}"><span>${len.unit()}</span></div>
+    </div><p class="sub small">Edges set the fins' drag: rounded and airfoil fins are slipperier. Cant spins the rocket. Fillets add glue mass and stiffen the root.</p>`;
+    if (p.fin_points) {
+      out += `<h3>Fin shape</h3><div class="build-row"><span class="sub small">${p.kind === "freeformfinset" ? `Freeform, ${p.fin_points.length} points.` : "Drawing your own outline turns these into freeform fins."}</span><button id="finShape" class="ghost">Draw fin shape…</button></div>`;
+    }
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
       <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
   }
@@ -669,6 +720,78 @@ function partPanel(p: PartInfo): string {
     if (state.stale) out += `<p class="note">Changed since the check. Run it again to update.</p>`;
   }
   return out;
+}
+
+const DEPLOY: Record<string, string> = {
+  ejection: "The motor's ejection charge",
+  apogee: "Apogee",
+  altitude: "An altitude on the way down",
+  lowerstageseparation: "Separation of the stage below",
+  launch: "Launch",
+  never: "Never",
+};
+
+const prop = (p: PartInfo, k: string) => p.properties.find(([key]) => key === k)?.[1];
+
+function deploymentSection(p: PartInfo): string {
+  const ev = prop(p, "deployevent") ?? "ejection";
+  const alt = Number(prop(p, "deployaltitude") ?? 200);
+  const delay = Number(prop(p, "deploydelay") ?? 0);
+  return `<h3>Deployment</h3><div class="fields">
+    <label for="dEvent">Opens at</label><select id="dEvent">${Object.entries(DEPLOY).map(([k, v]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${v}</option>`).join("")}</select>
+    ${ev === "altitude" ? `<label for="dAlt">Altitude</label><div class="unit-input"><input id="dAlt" type="number" min="0" step="10" value="${Math.round(dist.input(alt))}"><span>${dist.unit()}</span></div>` : ""}
+    <label for="dDelay">Then wait</label><div class="unit-input"><input id="dDelay" type="number" min="0" step="0.5" value="${delay}"><span>s</span></div>
+  </div><p class="sub small">${ev === "ejection" ? "Opens when the motor's ejection charge fires: set the charge's delay when you choose the motor." : ev === "altitude" ? "Opens on the way down as the rocket passes this height above the pad, as with a dual-deploy altimeter's main." : ev === "apogee" ? "Opens at the top of the flight, as an altimeter's drogue does." : "When this device opens in the flight."}</p>`;
+}
+
+function overrideSection(p: PartInfo): string {
+  const m = prop(p, "overridemass");
+  const cg = prop(p, "overridecg");
+  const cd = prop(p, "overridecd");
+  const any = m != null || cg != null || cd != null;
+  return `<details class="overrides" ${any ? "open" : ""}><summary>Override mass, CG or drag${any ? " (set)" : ""}</summary>
+    <div class="fields">
+      <label for="oMass">Mass</label><div class="unit-input"><input id="oMass" type="number" min="0" step="0.1" placeholder="computed" value="${m != null ? smallMass.input(Number(m)) : ""}"><span>${smallMass.unit()}</span></div>
+      <label for="oCg">CG from its front</label><div class="unit-input"><input id="oCg" type="number" min="0" step="${len.step()}" placeholder="computed" value="${cg != null ? len.input(Number(cg)) : ""}"><span>${len.unit()}</span></div>
+      <label for="oCd">Drag coefficient</label><div class="unit-input"><input id="oCd" type="number" min="0" step="0.01" placeholder="computed" value="${cd ?? ""}"></div>
+    </div>
+    <label class="switch"><input type="checkbox" id="oMassIn" ${p.mass_covers_inside ? "checked" : ""} ${m == null ? "disabled" : ""}><span>The mass includes the parts inside</span><small>For a weighed section: the parts inside then add nothing.</small></label>
+    <p class="sub small">Leave a field blank to use the computed value. Weighed parts give the best stability margin.</p></details>`;
+}
+
+function wireDeployOverrides(p: PartInfo) {
+  document.getElementById("dEvent")?.addEventListener("change", (e) => applyEdit("edit_part", { id: p.id, property: "deployevent", value: (e.target as HTMLSelectElement).value }));
+  const num = (id: string, prop_: string, toSi: (v: number) => number) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    el?.addEventListener("change", () => {
+      if (el.value.trim() === "") return void applyEdit("clear_property", { id: p.id, property: prop_ });
+      const v = Number(el.value);
+      if (Number.isFinite(v) && v >= 0) applyEdit("edit_part", { id: p.id, property: prop_, value: String(+toSi(v).toPrecision(10)) });
+    });
+    el?.addEventListener("keydown", (e) => e.key === "Enter" && el.blur());
+  };
+  num("dAlt", "deployaltitude", dist.fromInput);
+  num("dDelay", "deploydelay", (v) => v);
+  num("oMass", "overridemass", smallMass.fromInput);
+  num("oCg", "overridecg", len.fromInput);
+  num("oCd", "overridecd", (v) => v);
+  num("fFillet", "filletradius", len.fromInput);
+  document.getElementById("finShape")?.addEventListener("click", async () => {
+    if (!p.fin_points) return;
+    const pts = await editFinShape($<HTMLDialogElement>("finDialog"), p.name, p.fin_points, p.fin_body_radius);
+    if (pts) {
+      await applyEdit("set_fin_points", { id: p.id, points: pts });
+      toast(`${p.name}: new fin shape. Run the check to fly it.`);
+    }
+  });
+  document.getElementById("fCs")?.addEventListener("change", (e) => applyEdit("edit_part", { id: p.id, property: "crosssection", value: (e.target as HTMLSelectElement).value }));
+  const cant = document.getElementById("fCant") as HTMLInputElement | null;
+  cant?.addEventListener("change", () => {
+    const v = Number(cant.value);
+    if (Number.isFinite(v) && Math.abs(v) <= 15) applyEdit("edit_part", { id: p.id, property: "cant", value: String(v) });
+    else toast("Cant is between −15° and 15°.", "error");
+  });
+  document.getElementById("oMassIn")?.addEventListener("change", (e) => applyEdit("set_override_children", { id: p.id, property: "overridemass", on: (e.target as HTMLInputElement).checked }));
 }
 
 function materialSelect(p: PartInfo): string {
@@ -701,12 +824,16 @@ function wirePartPanel(p: PartInfo) {
       const v = Number(input.value);
       if (input.value === "" || !Number.isFinite(v)) return;
       const unit = input.dataset.unit;
-      const value = unit === "mm" || unit === "g" ? String(v / 1000) : unit === "count" ? String(Math.round(v)) : String(v);
+      const si = unit === "mm" ? len.fromInput(v) : unit === "g" ? smallMass.fromInput(v) : unit === "m" ? dist.fromInput(v) : v;
+      const value = unit === "count" ? String(Math.round(v)) : String(+si.toPrecision(10));
       applyEdit("edit_part", { id: p.id, property: input.dataset.prop, value });
     });
     input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
   }
-  if (state.ws?.editable) wireBuildSection(p);
+  if (state.ws?.editable) {
+    wireBuildSection(p);
+    wireDeployOverrides(p);
+  }
   wireRating(p);
 }
 
@@ -798,12 +925,49 @@ const PLACE_METHODS: [string, string][] = [
   ["after", "after the part above"],
 ];
 
+/** The flight picked in the toolbar and the motor configuration it flies. */
+function pickedFlight(): { name: string; config: string | null } {
+  const ws = state.ws;
+  const v = $<HTMLSelectElement>("sim").value;
+  const s = ws && /^\d+$/.test(v) ? ws.simulations[Number(v)] : undefined;
+  if (s) return { name: s.name, config: s.config ?? ws?.default_config ?? null };
+  const d = ws?.default_config ?? null;
+  const named = ws?.simulations.find((x) => x.config === d);
+  return { name: named?.name ?? "the default flight", config: d };
+}
+
+const SEPARATION: [string, string][] = [
+  ["upperignition", "Stage above lights"],
+  ["ignition", "Its motor lights"],
+  ["burnout", "Its motor burns out"],
+  ["ejection", "Its ejection charge"],
+  ["launch", "At launch"],
+  ["never", "Never"],
+];
+
+/** Staging: when each lower stage or booster set drops away. */
+function stagesSection(ws: Workspace): string {
+  const lower = ws.stages.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 || s.parallel);
+  if (!lower.length) return "";
+  return `<h3>Staging</h3><div class="stage-list">${lower
+    .map(({ s, i }) => {
+      const [ev, delay] = s.separation ?? ["upperignition", 0];
+      return `<div class="stage-sep"><label for="sep${i}">${esc(s.name)}${s.parallel ? " <small>boosters</small>" : ""} drops away</label>
+        <div class="stage-sep-row"><select id="sep${i}" data-stage="${esc(s.id)}" class="sep-event">${SEPARATION.map(([k, v]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <span>plus</span><div class="unit-input"><input id="sepd${i}" data-stage="${esc(s.id)}" class="sep-delay" type="number" min="0" step="0.1" value="${delay}" aria-label="Delay"><span>s</span></div></div></div>`;
+    })
+    .join("")}</div><p class="sub small">When each lower stage or booster set drops away. Every flight uses this; the simulation flies the dropped stage down on its own.</p>`;
+}
+
 function buildSection(p: PartInfo): string {
   let out = "";
   if (MOTOR_KINDS.has(p.kind)) {
-    out += `<h3>Motor</h3><div class="build-row motor-row">
-      <span>${p.motor ? esc(p.motor) : "No motor"}</span>
-      <button id="pickMotor" class="${p.motor ? "ghost" : "primary"}">${p.motor ? "Change motor" : "Choose a motor"}</button></div>`;
+    const f = pickedFlight();
+    const motor = f.config != null ? (p.motors[f.config] ?? null) : p.motor;
+    const many = (state.ws?.simulations.length ?? 0) > 1;
+    out += `<h3>Motor${many ? ` <small>for ${esc(f.name)}</small>` : ""}</h3><div class="build-row motor-row">
+      <span>${motor ? esc(motor) : "No motor"}</span>
+      <button id="pickMotor" class="${motor ? "ghost" : "primary"}">${motor ? "Change motor" : "Choose a motor"}</button></div>${many ? `<p class="sub small">Each flight has its own motors. Pick another flight in the toolbar to set its motor.</p>` : ""}`;
   }
   const stacked = ["nosecone", "bodytube", "transition"].includes(p.kind) && !p.position;
   if (stacked) {
@@ -817,7 +981,7 @@ function buildSection(p: PartInfo): string {
       .map(([m, label]) => `<option value="${m}" ${m === method ? "selected" : ""}>${label}</option>`)
       .join("");
     out += `<h3>Position</h3><div class="build-row place-row">
-      <div class="unit-input"><input id="placeOff" type="number" step="1" value="${(offset * 1000).toFixed(1)}" aria-label="Offset"><span>mm</span></div>
+      <div class="unit-input"><input id="placeOff" type="number" step="${len.step()}" value="${len.input(offset)}" aria-label="Offset"><span>${len.unit()}</span></div>
       <select id="placeMethod" aria-label="Measured">${opts}</select></div>`;
   }
   const holds = HOLDS_PARTS.has(p.kind);
@@ -841,6 +1005,17 @@ function wireBuildSection(p: PartInfo) {
   document.getElementById("pickMotor")?.addEventListener("click", () => openMotorPicker(p));
   document.getElementById("moveFwd")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: -1 }));
   document.getElementById("moveAft")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: 1 }));
+  document.getElementById("pickPreset")?.addEventListener("click", () =>
+    openCatalogue(
+      $<HTMLDialogElement>("catDialog"),
+      p.name,
+      (query) => call<CatalogueReply>("catalogue", { id: p.id, query }),
+      async (it) => {
+        await applyEdit("apply_preset", { id: p.id, index: it.index });
+        toast(`${p.name} is now ${it.manufacturer} ${it.part_number}.`);
+      },
+    ),
+  );
   document.getElementById("resetSize")?.addEventListener("click", () => applyEdit("reset_size", { id: p.id }));
   document.getElementById("pShape")?.addEventListener("change", (e) => {
     const shape = (e.target as HTMLSelectElement).value;
@@ -862,7 +1037,7 @@ function wireBuildSection(p: PartInfo) {
   const place = () => {
     const v = Number(off!.value);
     if (off!.value === "" || !Number.isFinite(v)) return;
-    applyEdit("place_part", { id: p.id, method: method!.value, offset: v / 1000 });
+    applyEdit("place_part", { id: p.id, method: method!.value, offset: len.fromInput(v) });
   };
   off?.addEventListener("change", place);
   off?.addEventListener("keydown", (e) => e.key === "Enter" && off.blur());
@@ -1005,11 +1180,11 @@ async function matchCadNose(p: PartInfo) {
       ${fitChart(profile, fit)}
       <div class="readouts">
         <div class="readout"><b>${esc(SHAPES[fit.shape]?.label ?? fit.shape)}</b><span>${SHAPES[fit.shape]?.param ? `Parameter ${fit.parameter.toFixed(2)}` : "Shape"}</span></div>
-        <div class="readout"><b>${fmt.mm(fit.length)}<small>mm</small></b><span>Long, tip to base</span></div>
-        <div class="readout"><b>${fmt.mm(fit.radius * 2)}<small>mm</small></b><span>Base diameter</span></div>
-        <div class="readout"><b>${(fit.max_error * 1000).toFixed(2)}<small>mm</small></b><span>Largest difference</span></div>
+        <div class="readout"><b>${fmt.lenH(fit.length)}</b><span>Long, tip to base</span></div>
+        <div class="readout"><b>${fmt.lenH(fit.radius * 2)}</b><span>Base diameter</span></div>
+        <div class="readout"><b>${unitSystem() === "imperial" ? (fit.max_error * 39.37).toFixed(3) : (fit.max_error * 1000).toFixed(2)}<small>${len.unit()}</small></b><span>Largest difference</span></div>
       </div>
-      <p class="sub small">${good ? "A close match." : "Not a close match: the checks will use the nearest shape, so treat heating and drag near the tip as approximate."} ${fit.shoulder ? `Shoulder behind the base: ${fmt.mm(fit.shoulder[0])} mm long, ${fmt.mm(fit.shoulder[1] * 2)} mm across. ` : ""}Next closest: ${fit.others.slice(0, 2).map(([s, q, e]) => `${name(s, q)} (${(e * 1000).toFixed(2)} mm RMS)`).join("; ")}.</p>
+      <p class="sub small">${good ? "A close match." : "Not a close match: the checks will use the nearest shape, so treat heating and drag near the tip as approximate."} ${fit.shoulder ? `Shoulder behind the base: ${fmt.len(fit.shoulder[0])} long, ${fmt.len(fit.shoulder[1] * 2)} across. ` : ""}Next closest: ${fit.others.slice(0, 2).map(([s, q, e]) => `${name(s, q)} (${(e * 1000).toFixed(2)} mm RMS)`).join("; ")}.</p>
     </div>
     <div class="step-actions"><button class="ghost" id="fitCancel">Cancel</button><button class="primary" id="fitUse">Use this shape</button></div>`;
   d.showModal();
@@ -1017,8 +1192,16 @@ async function matchCadNose(p: PartInfo) {
   $("fitUse").addEventListener("click", async () => {
     await applyEdit("apply_nose_fit", { id: p.id, shape: fit.shape, parameter: fit.parameter, length: fit.length, radius: fit.radius, shoulder: fit.shoulder });
     d.close();
-    toast(`${p.name}: ${name(fit.shape, fit.parameter)}, ${fmt.mm(fit.length)} mm long, ${fmt.mm(fit.radius * 2)} mm across.`);
+    toast(`${p.name}: ${name(fit.shape, fit.parameter)}, ${fmt.len(fit.length)} long, ${fmt.len(fit.radius * 2)} across.`);
   });
+}
+
+async function openAnalysis(mach: number) {
+  const a = await call<Analysis>("component_analysis", { mach, maxMach: 2.0 });
+  if (!a) return;
+  const d = $<HTMLDialogElement>("analysisDialog");
+  renderAnalysis(d, a, (m) => void openAnalysis(m));
+  if (!d.open) d.showModal();
 }
 
 async function importStep(parent: PartInfo) {
@@ -1070,10 +1253,10 @@ function openStepDialog(parent: PartInfo, path: string, file: string, meshes: Ra
   const update = () => {
     if (!massEdited) massInput.value = (estimate() * 1000).toFixed(1);
     $("stRead").innerHTML = `
-      <div class="readout"><b>${fmt.mm(part.length)}<small>mm</small></b><span>Long</span></div>
-      <div class="readout"><b>${fmt.mm(part.radius * 2)}<small>mm</small></b><span>Widest across</span></div>
+      <div class="readout"><b>${fmt.lenH(part.length)}</b><span>Long</span></div>
+      <div class="readout"><b>${fmt.lenH(part.radius * 2)}</b><span>Widest across</span></div>
       <div class="readout"><b>${(part.volume * 1e6).toFixed(1)}<small>cm³</small></b><span>Solid volume</span></div>
-      <div class="readout"><b>${fmt.mm(part.cg)}<small>mm</small></b><span>CG from its front</span></div>`;
+      <div class="readout"><b>${fmt.lenH(part.cg)}</b><span>CG from its front</span></div>`;
     $("stNote").textContent = `${part.open ? "The model has gaps, so its volume may be off: check the mass. " : ""}Mass is the material's density times the solid volume and the solid fraction. Your slicer's weight estimate (or a scale) is better: type it in. The centre of mass assumes the part is evenly filled.`;
   };
   update();
@@ -1193,7 +1376,7 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
       const delay = sel && sel.value !== "" ? Number(sel.value) : null;
       b.disabled = true;
       b.textContent = "Getting its thrust curve…";
-      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay });
+      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay, config: pickedFlight().config });
       $<HTMLDialogElement>("motorPicker").close();
       const missing = state.ws?.warnings.find((w) => missingCurve(w));
       if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
@@ -1411,7 +1594,7 @@ function fieldRadius(): number {
 function landingLegend(d: Landings) {
   const l = $("legend");
   l.hidden = false;
-  const m = (v: number) => `${Math.round(v)} m`;
+  const m = (v: number) => fmt.m(v);
   const compass = (e: number, n: number) => {
     const deg = ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
     return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(deg / 45) % 8];
@@ -1430,20 +1613,39 @@ function landingLegend(d: Landings) {
     })
     .join("");
   const apo = d.apogee ? `<p class="land-note">Apogee ${m(d.apogee.p05)} to ${m(d.apogee.p95)} (5 to 95 %), highest ${m(d.apogee.max)}: keep under the site's ceiling or waiver.</p>` : "";
-  const hit = d.landing_velocity ? `<p class="land-note">Touchdown ${d.landing_velocity.p05.toFixed(1)} to ${d.landing_velocity.p95.toFixed(1)} m/s (5 to 95 %).</p>` : "";
+  const hit = d.landing_velocity ? `<p class="land-note">Touchdown ${speed.num(d.landing_velocity.p05, 1)} to ${fmt.ms(d.landing_velocity.p95)} (5 to 95 %).</p>` : "";
   const assumed = d.assumed_spreads
     ? `<p class="land-note">Spreads are typical club-launch values we assumed (gusts, rail aim, mass, drag, impulse, parachutes), not from your file. Wind is the launch site's: set it with Launch site.</p>`
     : `<p class="land-note">Spreads from the file's Monte Carlo settings.</p>`;
   const failed = d.failed ? `<p class="land-note">${d.failed} runs failed and are left out.</p>` : "";
   l.innerHTML = `<div class="land">Will it land in your field?<span class="land-sub">${d.runs} flights with gusts, rail aim and build spreads. Ellipses 1σ and 2σ.</span>
-    <label class="land-field">Field radius round the pad <span class="unit-input"><input id="fieldR" type="number" min="10" step="10" value="${field}"><span>m</span></span></label>
+    <label class="land-field">Field radius round the pad <span class="unit-input"><input id="fieldR" type="number" min="10" step="10" value="${Math.round(dist.input(field))}"><span>${dist.unit()}</span></span></label>
     ${verdicts}${apo}${hit}${assumed}${failed}</div>`;
   $<HTMLInputElement>("fieldR").addEventListener("change", (e) => {
-    const v = Number((e.target as HTMLInputElement).value);
+    const v = dist.fromInput(Number((e.target as HTMLInputElement).value));
     if (!(v > 0)) return;
     localStorage.setItem("nr.fieldRadius", String(v));
     stage.setLandings(d, v);
     landingLegend(d);
+  });
+}
+
+/** The simulation the replay and plots follow. */
+function currentSim(): number | null {
+  const sim = $<HTMLSelectElement>("sim").value;
+  return /^\d+$/.test(sim) ? Number(sim) : fastestSim();
+}
+
+async function showFlightData() {
+  const sim = currentSim();
+  if (sim == null || !state.ws) return;
+  const s = state.ws.simulations[sim];
+  await openFlightData($<HTMLDialogElement>("dataDialog"), `${state.ws.name}, ${s?.name ?? "flight"}`, {
+    load: (imperial) => call<DataBranch[]>("flight_data", { sim, imperial }),
+    imperial: () => unitSystem() === "imperial",
+    save: async (name) => (await save({ defaultPath: name, filters: [{ name: "CSV", extensions: ["csv"] }] })) ?? null,
+    exportCsv: async (branch, keys, path) => (await call("export_flight_csv", { sim, branch, keys, imperial: unitSystem() === "imperial", path })) !== null,
+    toast: (m) => toast(m),
   });
 }
 
@@ -1508,10 +1710,10 @@ function renderTelemetry(t: Telemetry | null) {
   if (state.mode === "flight" && t) {
     el.innerHTML = `
       <div class="readout phase"><b>${esc(t.phase)}</b><span>T+${t.time.toFixed(1)} s</span></div>
-      <div class="readout"><b>${t.altitude.toFixed(0)}<small>m</small></b><span>Altitude</span></div>
-      <div class="readout"><b>${t.speed.toFixed(0)}<small>m/s</small></b><span>Speed</span></div>
+      <div class="readout"><b>${fmt.mH(t.altitude)}</b><span>Altitude</span></div>
+      <div class="readout"><b>${speed.num(t.speed)}<small>${speed.unit()}</small></b><span>Speed</span></div>
       <div class="readout"><b>${t.mach.toFixed(2)}</b><span>Mach</span></div>
-      ${Number.isFinite(t.air) ? `<div class="readout"><b>${(t.air - 273.15).toFixed(0)}<small>°C</small></b><span>Outside air</span></div>` : ""}
+      ${Number.isFinite(t.air) ? `<div class="readout"><b>${fmt.cH(t.air)}</b><span>Outside air</span></div>` : ""}
       ${state.check ? `<div class="readout"><b>${hottest(t.time)}</b><span>Hottest skin</span></div>` : ""}`;
   } else {
     el.innerHTML = "";
@@ -1520,7 +1722,7 @@ function renderTelemetry(t: Telemetry | null) {
 
 function hottest(t: number | null): string {
   const k = hottestK(t);
-  return k == null ? "–" : `${(k - 273.15).toFixed(0)}<small>°C</small>`;
+  return k == null ? "–" : fmt.cH(k);
 }
 
 /** Hottest skin temperature anywhere at time `t` (peak when null), K. */
@@ -1567,7 +1769,7 @@ function peakMoment(): Moment | null {
       for (const s of p.stations)
         for (const [t, k] of s.history) if (!best || k > best.k) best = { t, k, part: p.name };
     if (!best) return null;
-    return { time: best.t, title: "Peak heating", detail: `Hottest skin ${(best.k - 273.15).toFixed(0)} °C, on the ${shown(best.part).toLowerCase()}.` };
+    return { time: best.t, title: "Peak heating", detail: `Hottest skin ${fmt.c(best.k)}, on the ${shown(best.part).toLowerCase()}.` };
   }
   if (state.map === "stress") {
     const t = f.columns.time ?? [];
@@ -1584,7 +1786,7 @@ function peakMoment(): Moment | null {
       }
     }
     if (bi < 0) return null;
-    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${(bq / 1000).toFixed(1)} kPa dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
+    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
   }
   return null;
 }
@@ -1715,8 +1917,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
 }
 function launchTitle(ws: Workspace): string {
   const l = ws.launch;
-  const air = l.temperature == null ? "standard-day air" : `${(l.temperature - 273.15).toFixed(0)} °C air`;
-  return `Launch site: ${l.altitude.toFixed(0)} m up, ${air}, ${l.wind_speed} m/s wind, ${l.rod_length} m rail at ${l.rod_angle}°`;
+  const air = l.temperature == null ? "standard-day air" : `${fmt.c(l.temperature)} air`;
+  return `Launch site: ${fmt.m(l.altitude)} up, ${air}, ${fmt.ms(l.wind_speed)} wind, ${dist.num(l.rod_length, 1)} ${dist.unit()} rail at ${l.rod_angle}°`;
 }
 
 $("launchBtn").addEventListener("click", async () => {
@@ -1737,8 +1939,20 @@ $("sim").addEventListener("change", async () => {
     await importFlightCsv();
     return;
   }
+  if (sel.value === "manage") {
+    sel.value = lastSim;
+    if (state.ws) {
+      manageFlights($<HTMLDialogElement>("flightsDialog"), state.ws, (cmd, args) => call<Workspace>(cmd, args), esc, (ws) => {
+        if (state.check) state.stale = true;
+        state.flight = null;
+        setWorkspace(ws, false);
+      });
+    }
+    return;
+  }
   lastSim = sel.value;
   state.flight = null;
+  renderInspector();
   if (state.mode === "flight") {
     applyMode("model");
     applyMode("flight");
@@ -1770,6 +1984,30 @@ $("welcomeNew").addEventListener("click", newDesign);
 $("new").addEventListener("click", newDesign);
 $("save").addEventListener("click", () => saveDesign(false));
 $("saveAs").addEventListener("click", () => saveDesign(true));
+{
+  const sel = $<HTMLSelectElement>("units");
+  sel.value = unitSystem();
+  sel.addEventListener("change", () => {
+    setUnitSystem(sel.value as UnitSystem);
+    renderInspector();
+    legend(state.mode);
+    if (state.mode === "landings" && landingsData) landingLegend(landingsData);
+  });
+}
+$("tplBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base} templates.html`, filters: [{ name: "Web page", extensions: ["html"] }] });
+  if (!path) return;
+  try {
+    await invoke("export_templates", { path });
+  } catch (e) {
+    toast(String(e), "error", 7000);
+    return;
+  }
+  toast("Templates saved. Open them in a browser and print at 100 %: check the 100 mm bar with a ruler.", "info", 7000);
+});
 $("stepBtn").addEventListener("click", async () => {
   if (!state.ws) return;
   ($("exportMenu") as HTMLDetailsElement).open = false;

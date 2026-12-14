@@ -291,6 +291,11 @@ pub struct Component {
     /// spacing between instances, m.
     pub instances: u32,
     pub instance_separation: f64,
+    /// Pod sets and side boosters: distance of each copy's axis from the
+    /// parent's axis (m) and the first copy's angle (degrees); copies are
+    /// spread evenly round the parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radial: Option<[f64; 2]>,
     /// OpenRocket surface finish (`normal`, `smooth`, ...), when given.
     pub finish: Option<String>,
     /// Drag coefficient set by the designer in place of the computed one,
@@ -509,6 +514,13 @@ pub struct Simulation {
     pub extensions: Vec<String>,
     /// Monte Carlo landing-dispersion settings (OpenRocket 26).
     pub dispersion: Option<crate::montecarlo::Settings>,
+    /// OpenRocket's multi-level wind: (altitude m, speed m/s, direction it
+    /// blows from, rad) by altitude, used when the wind model is
+    /// `multilevel`; altitudes above the launch site unless `wind_msl`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wind_levels: Vec<[f64; 3]>,
+    #[serde(default)]
+    pub wind_msl: bool,
     /// Flight data is not written to design files; it is flown again.
     #[serde(skip)]
     pub branches: Vec<FlightBranch>,
@@ -576,6 +588,28 @@ impl Design {
                 }
             })
             .collect()
+    }
+
+    /// Sideways offsets (m, in the plane across the rocket's axis) of every
+    /// copy of a part, one per pod or booster it sits in; `[[0, 0]]` for
+    /// a part on the rocket's axis.
+    pub fn offsets(&self, mut ci: usize) -> Vec<[f64; 2]> {
+        let mut out = vec![[0.0, 0.0]];
+        while let Some(p) = self.components[ci].parent {
+            let c = &self.components[p];
+            if let Some([r, a]) = c.radial {
+                let n = c.instances.max(1);
+                out = (0..n)
+                    .flat_map(|k| {
+                        let t = (a + 360.0 * k as f64 / n as f64).to_radians();
+                        let (dy, dz) = (r * t.cos(), r * t.sin());
+                        out.iter().map(move |o| [o[0] + dy, o[1] + dz])
+                    })
+                    .collect();
+            }
+            ci = p;
+        }
+        out
     }
 
     pub fn copies(&self, mut ci: usize) -> f64 {

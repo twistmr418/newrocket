@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 const TEMPLATE: &str = include_str!("../assets/viewer.html");
 
-pub(crate) fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
+pub fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
     match shape {
         FinShape::Trapezoid {
             root_chord,
@@ -301,6 +301,10 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
             "material": material,
             "library_id": library_id,
         });
+        let offsets = design.offsets(i);
+        if offsets != [[0.0, 0.0]] {
+            v["offsets"] = json!(offsets);
+        }
         if let Some(p) = body_profile(c, 48) {
             v["shape"] = json!("body");
             v["profile"] = json!(p);
@@ -403,6 +407,7 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
             "length": length,
             "radius": 0.5 * mm.diameter,
             "count": m.count,
+            "offsets": design.offsets(m.component),
         }));
     }
     json!({

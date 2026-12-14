@@ -189,8 +189,19 @@ export class Rocket {
       // Mass-only parts (eye bolts, cords, retainers...) get a model from their name.
       const printed = cad.get(p.index);
       const hw = printed ? cadHardware(printed, L - p.x, this.bayRadius(p, byIdx)) : p.shape === "other" ? hardware(p, L, this.bayRadius(p, byIdx), p.parent != null ? byIdx.get(p.parent) ?? null : null) : null;
-      const g = hw ? hw.meshes : this.build(p, L);
-      if (!g) continue;
+      const built = hw ? hw.meshes : this.build(p, L);
+      if (!built) continue;
+      // Pods and side boosters: one copy beside the body for each pod.
+      const base = built.map((m) => m.position.clone());
+      const g = p.offsets
+        ? p.offsets.flatMap(([dx, dz], k) =>
+            built.map((m, j) => {
+              const c = k === 0 ? m : m.clone();
+              c.position.set(base[j].x + dx, base[j].y, base[j].z + dz);
+              return c;
+            }),
+          )
+        : built;
       const internal = hw ? !hw.external : !(p.shape === "body" || p.shape === "fins" || p.shape === "tubefins" || p.shape === "lug" || p.shape === "railbutton");
       for (const mesh of g) {
         const look = new THREE.MeshPhysicalMaterial({ ...(hw ? hw.look : lookFor(p)), side: p.shape === "recovery" || hw ? THREE.DoubleSide : THREE.FrontSide });
@@ -215,14 +226,16 @@ export class Rocket {
     // Motors: dark casing with a nozzle; shown in the cut-away.
     let nozzle = 0;
     for (const m of geo.motors) {
-      const casing = new THREE.Mesh(
-        new THREE.CylinderGeometry(m.radius, m.radius, m.length, 32),
-        new THREE.MeshPhysicalMaterial({ color: "#3a3d45", metalness: 0.6, roughness: 0.4 }),
-      );
-      casing.position.y = L - (m.x + m.length / 2);
-      casing.userData.motor = true;
-      casing.visible = false;
-      this.group.add(casing);
+      for (const [dx, dz] of m.offsets ?? [[0, 0]]) {
+        const casing = new THREE.Mesh(
+          new THREE.CylinderGeometry(m.radius, m.radius, m.length, 32),
+          new THREE.MeshPhysicalMaterial({ color: "#3a3d45", metalness: 0.6, roughness: 0.4 }),
+        );
+        casing.position.set(dx, L - (m.x + m.length / 2), dz);
+        casing.userData.motor = true;
+        casing.visible = false;
+        this.group.add(casing);
+      }
       nozzle = Math.min(nozzle === 0 ? Infinity : nozzle, L - (m.x + m.length));
     }
     this.nozzleY = Number.isFinite(nozzle) ? nozzle : 0;

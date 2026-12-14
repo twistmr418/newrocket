@@ -1,0 +1,20 @@
+import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
+from harness import *
+d, procs = start()
+EX="/home/user/newrocket/validation/openrocket/examples/Two stage high power rocket.ork"
+try:
+    time.sleep(5); hook(d)
+    click(d, "#open"); dialog(EX); time.sleep(8)
+    js(d, "getSelection().removeAllRanges()")
+    print("stages:", js(d, "return window.__state.ws.stages.map(s=>[s.name,s.separation,s.parallel])"))
+    js(d, "const s=document.querySelector('.sep-event'); s.value='burnout'; s.dispatchEvent(new Event('change'))"); time.sleep(8)
+    print("n delay inputs:", js(d, "return document.querySelectorAll('.sep-delay').length"))
+    js(d, "const s=document.querySelector('.sep-delay'); s.value='3'; s.dispatchEvent(new Event('change'))"); time.sleep(8)
+    print("ui:", js(d, "return window.__state.ws.stages[1].separation"), toast(d), js(d, "return window.__errs"))
+    sid = js(d, "return window.__state.ws.stages[1].id")
+    r = invoke(d, "edit_part", {"id": sid, "property": "separationdelay", "value": "2"})
+    print("invoke:", r[0], r[1]['stages'] if r[0] else r[1])
+    print("after:", js(d, "return window.__state.ws.stages.map(s=>[s.name,s.separation])"))
+    js(d, "document.querySelector('.stage-list').scrollIntoView()"); time.sleep(0.5)
+    shot(d, "110-staging")
+finally: stop(d,procs)

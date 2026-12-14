@@ -29,6 +29,7 @@
       <summary title="Export the design">Export</summary>
       <div class="pop">
         <button id="sheetBtn" class="ghost" disabled>Data sheet for AI review<small>Markdown: every part, the flight and the last check's results</small></button>
+        <button id="tplBtn" class="ghost" disabled>Printable templates<small>Fins, rings and a fin-line guide at actual size: open in a browser and print at 100 %</small></button>
         <button id="stepBtn" class="ghost" disabled>3D model for CAD (STEP)<small>Nose, tubes, rings, shoulders and fins as solids, in mm, nose up</small></button>
       </div>
     </details>
@@ -45,6 +46,7 @@
         <label class="switch"><input type="checkbox" id="conduction"><span>3D heat conduction</span><small>Heat spreading through fins and nose tips, and thermal stress with FE models.</small></label>
         <label class="switch"><input type="checkbox" id="usePlugins" checked><span>Plugins</span><small id="pluginInfo">Your own Python checks, run after these.</small></label>
         <button id="addMotors" class="ghost" title="RASP .eng, RockSim .rse or OpenRocket's motors.db">Add motor thrust curves…</button>
+        <label class="num"><span>Units</span><select id="units"><option value="metric">Metric: mm, m, g, °C</option><option value="imperial">Imperial: in, ft, oz, °F</option></select></label>
         <label class="num"><span>Factor of safety</span><input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
       </div>
     </details>
@@ -101,7 +103,12 @@
   </section>
 
   <dialog id="motorPicker" class="motor-picker" aria-label="Choose a motor"></dialog>
+  <dialog id="catDialog" class="motor-picker" aria-label="Parts catalogue"></dialog>
+  <dialog id="finDialog" class="motor-picker step-dialog fin-dialog" aria-label="Fin shape"></dialog>
+  <dialog id="dataDialog" class="motor-picker step-dialog data-dialog" aria-label="Flight data"></dialog>
+  <dialog id="flightsDialog" class="motor-picker step-dialog" aria-label="Flights"></dialog>
   <dialog id="launchDialog" class="motor-picker step-dialog" aria-label="Launch site"></dialog>
+  <dialog id="analysisDialog" class="motor-picker step-dialog analysis-dialog" aria-label="Component analysis"></dialog>
   <dialog id="stepDialog" class="motor-picker step-dialog" aria-label="Add a 3D-printed part"></dialog>
 
   <section id="materials" class="materials-sheet" role="dialog" aria-modal="true" aria-label="Materials" hidden></section>

@@ -27,6 +27,8 @@ export interface GeoPart {
   inner_radius?: number;
   canopy_radius?: number;
   height?: number;
+  /** Sideways offsets (m) of each copy, for parts in pods and boosters. */
+  offsets?: [number, number][];
 }
 
 export interface GeoMotor {
@@ -36,6 +38,7 @@ export interface GeoMotor {
   length: number;
   radius: number;
   count: number;
+  offsets?: [number, number][];
 }
 
 export interface Geometry {
@@ -60,10 +63,16 @@ export interface PartInfo {
   mass: number;
   position: [string, number] | null;
   motor: string | null;
+  /** Motor in this mount for each flight configuration id. */
+  motors: Record<string, string>;
+  fin_points: [number, number][] | null;
+  fin_body_radius: number | null;
   /** A part imported from CAD: [STEP file, CAD axis along the rocket]. */
   step: [string, string] | null;
   /** A parachute's shroud-line material. */
   line_material: string | null;
+  mass_covers_inside: boolean;
+  cd_covers_inside: boolean;
 }
 
 export interface SimulationInfo {
@@ -71,6 +80,7 @@ export interface SimulationInfo {
   name: string;
   max_mach: number | null;
   apogee: number | null;
+  config: string | null;
   has_data: boolean;
 }
 
@@ -101,9 +111,10 @@ export interface Workspace {
   can_redo: boolean;
   editable: boolean;
   untitled: boolean;
-  stages: { id: string; name: string }[];
+  stages: { id: string; name: string; separation: [string, number] | null; parallel: boolean }[];
   hardware: [string, number][];
   launch: LaunchSite;
+  default_config: string | null;
 }
 
 /** Launch site and rail (SI: m, K, Pa, m/s, degrees). Temperature and pressure null: standard day. */
@@ -114,6 +125,8 @@ export interface LaunchSite {
   wind_speed: number;
   rod_length: number;
   rod_angle: number;
+  /** Wind by height: [m above the site, m/s, degrees it blows from]. */
+  wind_levels: [number, number, number][];
 }
 
 export interface MotorSearch {

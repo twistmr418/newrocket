@@ -8,7 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use nr_core::check::{self, CheckOptions};
-use nr_core::design::Design;
+use nr_core::design::{Design, FlightBranch};
 use nr_core::materials::{Aliases, Library};
 use nr_core::orkedit::OrkFile;
 use serde::Serialize;
@@ -86,11 +86,21 @@ struct PartInfo {
     position: Option<(String, f64)>,
     /// The motor in this mount for the default configuration.
     motor: Option<String>,
+    /// The motor in this mount for each flight configuration, by its id.
+    motors: std::collections::BTreeMap<String, String>,
+    /// A fin set's outline (m): root leading edge (0, 0) round to the root
+    /// trailing edge, y outward.
+    fin_points: Option<Vec<[f64; 2]>>,
+    /// The fins sit on a tube of this radius (m), for drawing the body.
+    fin_body_radius: Option<f64>,
     /// For a part imported from CAD: the STEP file and the CAD axis along
     /// the rocket.
     step: Option<(String, String)>,
     /// A parachute's shroud-line material, as written.
     line_material: Option<String>,
+    /// The mass and drag overrides also stand for the parts inside.
+    mass_covers_inside: bool,
+    cd_covers_inside: bool,
 }
 
 #[derive(Serialize)]
@@ -99,6 +109,8 @@ struct SimulationInfo {
     name: String,
     max_mach: Option<f64>,
     apogee: Option<f64>,
+    /// The flight configuration (motors per mount) it flies.
+    config: Option<String>,
     /// OpenRocket stored flight data for it (otherwise we fly it).
     has_data: bool,
 }
@@ -131,12 +143,18 @@ struct Workspace {
     hardware: Vec<(String, f64)>,
     /// Launch site of the first simulation (all are set together).
     launch: nr_core::orkedit::LaunchSite,
+    /// The configuration flown when no flight is picked.
+    default_config: Option<String>,
 }
 
 #[derive(Serialize)]
 struct StageInfo {
     id: String,
     name: String,
+    /// When it drops away (OpenRocket's event name) and the delay, s.
+    separation: Option<(String, f64)>,
+    /// A side-booster set (strapped on) rather than a stage below.
+    parallel: bool,
 }
 
 #[derive(Serialize)]
@@ -225,7 +243,33 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .trim()
                             .to_string()
                     }),
+                motors: design
+                    .motor_mounts
+                    .iter()
+                    .find(|m| m.component == index)
+                    .map(|m| {
+                        m.motors
+                            .iter()
+                            .map(|(k, mm)| {
+                                let t = format!("{} {}", mm.manufacturer, mm.designation);
+                                (k.clone(), t.trim().to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                fin_points: match &c.geometry {
+                    nr_core::design::Geometry::FinSet { shape, .. } => {
+                        Some(nr_core::viewer::fin_outline(shape))
+                    }
+                    _ => None,
+                },
+                fin_body_radius: c.parent.and_then(|p| match design.components[p].geometry {
+                    nr_core::design::Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                    _ => None,
+                }),
                 step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
+                mass_covers_inside: c.overrides_children,
+                cd_covers_inside: c.cd_override_children,
                 line_material: (c.kind == "parachute")
                     .then(|| {
                         s.file
@@ -245,6 +289,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             name: s.name.clone(),
             max_mach: s.summary.get("maxmach").copied(),
             apogee: s.summary.get("maxaltitude").copied(),
+            config: s.motor_config.clone(),
             has_data: s.branches.first().is_some_and(|b| !b.is_empty()),
         })
         .collect();
@@ -270,9 +315,15 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             .map(|st| StageInfo {
                 id: st.id.clone(),
                 name: st.name.clone(),
+                separation: st.separation.as_ref().map(|e| {
+                    let d = e.get(design.default_config.as_deref());
+                    (d.event.clone(), d.delay)
+                }),
+                parallel: st.parallel_to.is_some(),
             })
             .collect(),
         launch: nr_core::orkedit::LaunchSite::of(design.simulations.first()),
+        default_config: design.default_config.clone(),
         hardware: nr_core::orkbuild::HARDWARE
             .iter()
             .map(|h| (h.0.to_string(), h.1))
@@ -524,6 +575,7 @@ async fn search_motors(
 
 /// Puts a motor in a mount and fetches its thrust curve if needed.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn set_motor(
     mount: String,
     manufacturer: String,
@@ -531,13 +583,137 @@ async fn set_motor(
     diameter: f64,
     length: f64,
     delay: Option<f64>,
+    config: Option<String>,
     state: St<'_>,
 ) -> Result<Workspace, String> {
     let w = edit(&state, |f, _| {
-        f.set_motor(&mount, &manufacturer, &designation, diameter, length, delay)
+        f.set_motor_in(
+            &mount,
+            &manufacturer,
+            &designation,
+            diameter,
+            length,
+            delay,
+            config.as_deref(),
+        )
     })?;
     // `edit` re-read the design, which looks the curve up (and fetches it).
     Ok(w)
+}
+
+#[derive(Serialize)]
+struct CatalogueItem {
+    index: usize,
+    kind: String,
+    manufacturer: String,
+    part_number: String,
+    description: String,
+    material: Option<String>,
+    diameter: Option<f64>,
+    inside_diameter: Option<f64>,
+    length: Option<f64>,
+    mass: Option<f64>,
+}
+
+/// Catalogue parts that fit a design part, closest in size first, filtered
+/// by words in the maker, part number or description.
+#[tauri::command]
+async fn catalogue(id: String, query: String, state: St<'_>) -> Result<Value, String> {
+    let (kind, size) = with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        let c = s
+            .design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or("no such part")?;
+        let props = f.properties(&id).unwrap_or_default();
+        let size = ["radius", "outerradius", "aftradius", "diameter"]
+            .iter()
+            .find_map(|k| props.iter().find(|p| p.0 == *k))
+            .and_then(|(k, v)| {
+                let n: f64 = v.trim_start_matches("auto").trim().parse().ok()?;
+                Some(if k == "diameter" { n } else { 2.0 * n })
+            });
+        Ok((c.kind.clone(), size))
+    })?;
+    let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+    let all = nr_core::presets::catalogue();
+    let mut hits: Vec<(f64, usize)> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.fits_kind(&kind))
+        .filter(|(_, p)| {
+            let hay =
+                format!("{} {} {}", p.manufacturer, p.part_number, p.description).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .map(|(i, p)| {
+            let d = match (size, p.diameter()) {
+                (Some(s), Some(d)) => (d - s).abs() / s.max(1e-3),
+                _ => 1e3,
+            };
+            (d, i)
+        })
+        .collect();
+    let total = hits.len();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let items: Vec<CatalogueItem> = hits
+        .into_iter()
+        .take(200)
+        .map(|(_, i)| {
+            let p = &all[i];
+            CatalogueItem {
+                index: i,
+                kind: p.kind.clone(),
+                manufacturer: p.manufacturer.clone(),
+                part_number: p.part_number.clone(),
+                description: p.description.clone(),
+                material: p.material.as_ref().map(|m| m.0.clone()),
+                diameter: p.diameter(),
+                inside_diameter: p.get("insidediameter"),
+                length: p.get("length"),
+                mass: p.get("mass"),
+            }
+        })
+        .collect();
+    Ok(serde_json::json!({ "kind": kind, "size": size, "total": total, "items": items }))
+}
+
+#[tauri::command]
+async fn apply_preset(id: String, index: usize, state: St<'_>) -> Result<Workspace, String> {
+    let p = nr_core::presets::catalogue()
+        .get(index)
+        .ok_or("no such catalogue part")?;
+    edit(&state, |f, _| f.apply_preset(&id, p))
+}
+
+/// Gives a fin set a freeform outline (converting trapezoidal and
+/// elliptical fins).
+#[tauri::command]
+async fn set_fin_points(
+    id: String,
+    points: Vec<[f64; 2]>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_fin_points(&id, &points))
+}
+
+/// Adds a flight (a simulation with its own motors), copied from flight
+/// `from`.
+#[tauri::command]
+async fn add_flight(name: String, from: usize, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.add_flight(&name, from).map(|_| ()))
+}
+
+#[tauri::command]
+async fn rename_flight(index: usize, name: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.rename_flight(index, &name))
+}
+
+#[tauri::command]
+async fn remove_flight(index: usize, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.remove_flight(index))
 }
 
 #[tauri::command]
@@ -548,6 +724,46 @@ async fn edit_part(
     state: St<'_>,
 ) -> Result<Workspace, String> {
     edit(&state, |f, _| f.set(&id, &property, &value))
+}
+
+/// Each part's lift and the rocket's drag against Mach, as OpenRocket's
+/// component analysis.
+#[tauri::command]
+async fn component_analysis(
+    mach: f64,
+    max_mach: Option<f64>,
+    state: St<'_>,
+) -> Result<nr_core::analysis::Analysis, String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    Ok(nr_core::analysis::run(
+        &design,
+        mach.clamp(0.01, 5.0),
+        max_mach.unwrap_or(2.0).clamp(0.3, 5.0),
+    ))
+}
+
+/// Scales every size and position of the design (motors keep theirs).
+#[tauri::command]
+async fn scale_design(factor: f64, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.scale(factor))
+}
+
+/// Removes a property so the computed value applies again (a cleared
+/// override, say).
+#[tauri::command]
+async fn clear_property(id: String, property: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.unset(&id, &property))
+}
+
+/// Whether a mass or drag override also stands for the parts inside.
+#[tauri::command]
+async fn set_override_children(
+    id: String,
+    property: String,
+    on: bool,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_override_children(&id, &property, on))
 }
 
 /// A name without its rating: a trailing "[library-id]" tag or "..., 500 lb".
@@ -812,6 +1028,101 @@ async fn flight(sim: usize, state: St<'_>) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The flown branches of a simulation, with every variable it recorded,
+/// stability added, ready to plot: values in the chosen units, thinned
+/// to about 1500 points.
+fn flight_branches(design: &mut Design, sim: usize) -> Result<Vec<FlightBranch>, String> {
+    nr_core::sim::fill_flights(design, false);
+    let refd = 2.0 * design.max_radius();
+    let s = design
+        .simulations
+        .get(sim)
+        .ok_or("That flight is not in the design.")?;
+    let mut out = s.branches.clone();
+    for b in &mut out {
+        if !b.columns.contains_key("stability") && refd > 0.0 {
+            if let (Some(cp), Some(cg)) =
+                (b.columns.get("cp_location"), b.columns.get("cg_location"))
+            {
+                let st = cp.iter().zip(cg).map(|(p, g)| (p - g) / refd).collect();
+                b.columns.insert("stability".into(), st);
+            }
+        }
+    }
+    if out
+        .first()
+        .is_none_or(|b| b.columns.get("time").is_none_or(|t| t.is_empty()))
+    {
+        return Err("This flight has no data yet. Run the check to fly it.".into());
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn flight_data(sim: usize, imperial: bool, state: St<'_>) -> Result<Value, String> {
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use nr_core::flightcsv::{from_si, label_for, unit_for};
+        let branches = flight_branches(&mut design, sim)?;
+        let out: Vec<Value> = branches
+            .iter()
+            .map(|b| {
+                let n = b.columns.get("time").map_or(0, Vec::len);
+                let step = (n / 1500).max(1);
+                let columns: serde_json::Map<String, Value> = b
+                    .columns
+                    .iter()
+                    .filter(|(_, v)| v.iter().any(|x| x.is_finite()))
+                    .map(|(k, v)| {
+                        let unit = unit_for(k, imperial);
+                        let vals: Vec<Option<f64>> = v
+                            .iter()
+                            .step_by(step)
+                            .map(|x| x.is_finite().then(|| from_si(*x, unit)))
+                            .collect();
+                        (
+                            k.clone(),
+                            serde_json::json!({"label": label_for(k), "unit": unit, "values": vals}),
+                        )
+                    })
+                    .collect();
+                serde_json::json!({
+                    "name": b.name,
+                    "events": b.events.iter().map(|e| serde_json::json!({"time": e.time, "kind": e.kind})).collect::<Vec<_>>(),
+                    "columns": columns,
+                })
+            })
+            .collect();
+        Ok(Value::Array(out))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes chosen variables of one branch of a flight as CSV, at full
+/// resolution, in OpenRocket's export layout.
+#[tauri::command]
+async fn export_flight_csv(
+    sim: usize,
+    branch: usize,
+    keys: Vec<String>,
+    imperial: bool,
+    path: String,
+    state: St<'_>,
+) -> Result<usize, String> {
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let branches = flight_branches(&mut design, sim)?;
+        let b = branches.get(branch).ok_or("No such branch.")?;
+        let title = format!("{} ({})", design.simulations[sim].name, b.name);
+        let text = nr_core::flightcsv::write(b, &keys, imperial, &title);
+        std::fs::write(&path, &text).map_err(|e| format!("{path}: {e}"))?;
+        Ok(text.len())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A flight log (altimeter CSV) to lay over the simulated flight, with the
 /// measured-versus-simulated comparison and drag/recovery calibration.
 #[tauri::command]
@@ -1004,6 +1315,16 @@ async fn export_step(path: String, state: St<'_>) -> Result<Vec<String>, String>
     Ok(out.skipped)
 }
 
+/// Writes printable building templates (fins, rings, fin-line guide) at
+/// true scale, as an HTML page to print from a browser.
+#[tauri::command]
+async fn export_templates(path: String, state: St<'_>) -> Result<(), String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    let page =
+        nr_core::templates::html(&design).ok_or("This design has no fins or rings to cut yet.")?;
+    std::fs::write(&path, page).map_err(|e| format!("{path}: {e}"))
+}
+
 /// Writes a Markdown data sheet of the design for a person or an AI
 /// assistant to review: the last check's results when it checked this
 /// version of the design, otherwise the design and launch site alone.
@@ -1072,7 +1393,12 @@ fn main() {
             set_launch_site,
             export_datasheet,
             export_step,
+            export_templates,
             fit_nose,
+            clear_property,
+            scale_design,
+            component_analysis,
+            set_override_children,
             apply_nose_fit,
             move_part,
             reset_size,
@@ -1081,6 +1407,14 @@ fn main() {
             add_step_part,
             add_motor_files,
             import_flight_csv,
+            add_flight,
+            set_fin_points,
+            catalogue,
+            apply_preset,
+            flight_data,
+            export_flight_csv,
+            rename_flight,
+            remove_flight,
             new_design,
             add_part,
             remove_part,

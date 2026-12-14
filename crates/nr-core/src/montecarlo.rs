@@ -205,6 +205,10 @@ impl Sample {
         o.rod_angle += self.get(LaunchGuideAngle);
         o.wind_speed = (o.wind_speed + self.get(WindSpeed)).max(0.0);
         o.wind_direction += self.get(WindDirection);
+        for l in &mut o.wind_levels {
+            l[1] = (l[1] + self.get(WindSpeed)).max(0.0);
+            l[2] += self.get(WindDirection);
+        }
         // "Into the wind" follows the varied wind; the aiming error adds on.
         let intended = if o.launch_into_wind {
             o.wind_direction
