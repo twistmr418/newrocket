@@ -319,8 +319,12 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
                     cant,
                     roll,
                     cross_section,
+                    tab,
                     ..
                 } => {
+                    if let Some([h, l, front]) = tab {
+                        v["tab"] = json!({ "height": h, "length": l, "front": front });
+                    }
                     let root_radius = c
                         .parent
                         .and_then(|p| match design.components[p].geometry {

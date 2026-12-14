@@ -832,6 +832,7 @@ impl Builder {
                         .to_radians(),
                     fillet_radius: num(c, "filletradius").unwrap_or(0.0),
                     fillet_material: material(child(c, "filletmaterial")),
+                    tab: fin_tab(c),
                 }
             }
             "tubefinset" => Geometry::TubeFinSet {
@@ -908,6 +909,28 @@ fn parse_dispersion(n: Node) -> Option<crate::montecarlo::Settings> {
         seed: seed as u64,
         uncertainties,
     })
+}
+
+/// A fin set's tab, as (height, length, front from the root leading edge).
+fn fin_tab(c: Node) -> Option<[f64; 3]> {
+    let h = num(c, "tabheight").unwrap_or(0.0);
+    let l = num(c, "tablength").unwrap_or(0.0);
+    if h <= 0.0 || l <= 0.0 {
+        return None;
+    }
+    let root = num(c, "rootchord").unwrap_or_else(|| num(c, "length").unwrap_or(l));
+    // The last <tabposition> wins (newer files write two, old then new style).
+    let pos = c.children().rfind(|e| e.has_tag_name("tabposition"));
+    let off = pos
+        .and_then(|e| e.text())
+        .and_then(|t| t.trim().parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let front = match pos.and_then(|e| e.attribute("relativeto")) {
+        Some("front") | Some("top") => off,
+        Some("end") | Some("bottom") => root - l + off,
+        _ => (root - l) / 2.0 + off,
+    };
+    Some([h, l, front])
 }
 
 fn parse_simulation(n: Node) -> Simulation {
