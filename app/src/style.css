@@ -476,3 +476,7 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .fe-table th:first-child, .fe-table td:first-child { width: 24px; }
 .fe-table th:last-child, .fe-table td:last-child { width: 36px; }
 .fe-note { min-height: 1.2em; color: #b3261e; }
+
+/* Parts catalogue */
+.cat-count { margin: 0; padding: 0 22px; }
+.cat-list .mp-name span { color: var(--muted); }

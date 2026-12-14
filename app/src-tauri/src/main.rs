@@ -592,6 +592,93 @@ async fn set_motor(
     Ok(w)
 }
 
+#[derive(Serialize)]
+struct CatalogueItem {
+    index: usize,
+    kind: String,
+    manufacturer: String,
+    part_number: String,
+    description: String,
+    material: Option<String>,
+    diameter: Option<f64>,
+    inside_diameter: Option<f64>,
+    length: Option<f64>,
+    mass: Option<f64>,
+}
+
+/// Catalogue parts that fit a design part, closest in size first, filtered
+/// by words in the maker, part number or description.
+#[tauri::command]
+async fn catalogue(id: String, query: String, state: St<'_>) -> Result<Value, String> {
+    let (kind, size) = with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        let c = s
+            .design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or("no such part")?;
+        let props = f.properties(&id).unwrap_or_default();
+        let size = ["radius", "outerradius", "aftradius", "diameter"]
+            .iter()
+            .find_map(|k| props.iter().find(|p| p.0 == *k))
+            .and_then(|(k, v)| {
+                let n: f64 = v.trim_start_matches("auto").trim().parse().ok()?;
+                Some(if k == "diameter" { n } else { 2.0 * n })
+            });
+        Ok((c.kind.clone(), size))
+    })?;
+    let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+    let all = nr_core::presets::catalogue();
+    let mut hits: Vec<(f64, usize)> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.fits_kind(&kind))
+        .filter(|(_, p)| {
+            let hay =
+                format!("{} {} {}", p.manufacturer, p.part_number, p.description).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .map(|(i, p)| {
+            let d = match (size, p.diameter()) {
+                (Some(s), Some(d)) => (d - s).abs() / s.max(1e-3),
+                _ => 1e3,
+            };
+            (d, i)
+        })
+        .collect();
+    let total = hits.len();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let items: Vec<CatalogueItem> = hits
+        .into_iter()
+        .take(200)
+        .map(|(_, i)| {
+            let p = &all[i];
+            CatalogueItem {
+                index: i,
+                kind: p.kind.clone(),
+                manufacturer: p.manufacturer.clone(),
+                part_number: p.part_number.clone(),
+                description: p.description.clone(),
+                material: p.material.as_ref().map(|m| m.0.clone()),
+                diameter: p.diameter(),
+                inside_diameter: p.get("insidediameter"),
+                length: p.get("length"),
+                mass: p.get("mass"),
+            }
+        })
+        .collect();
+    Ok(serde_json::json!({ "kind": kind, "size": size, "total": total, "items": items }))
+}
+
+#[tauri::command]
+async fn apply_preset(id: String, index: usize, state: St<'_>) -> Result<Workspace, String> {
+    let p = nr_core::presets::catalogue()
+        .get(index)
+        .ok_or("no such catalogue part")?;
+    edit(&state, |f, _| f.apply_preset(&id, p))
+}
+
 /// Gives a fin set a freeform outline (converting trapezoidal and
 /// elliptical fins).
 #[tauri::command]
@@ -1313,6 +1400,8 @@ fn main() {
             import_flight_csv,
             add_flight,
             set_fin_points,
+            catalogue,
+            apply_preset,
             flight_data,
             export_flight_csv,
             rename_flight,

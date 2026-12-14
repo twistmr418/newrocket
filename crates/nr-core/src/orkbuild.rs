@@ -956,6 +956,156 @@ impl OrkFile {
     /// Through-the-wall fin tabs: tabs as long as the root chord that run
     /// from the body tube wall down to the motor mount tube behind the fins,
     /// as OpenRocket stores them. `on = false` removes the tabs.
+    /// Sizes, shape, material and mass of a catalogue part, as
+    /// OpenRocket applies a component preset. Returns what was set, for
+    /// the undo note and the user.
+    pub fn apply_preset(&mut self, id: &str, p: &crate::presets::Preset) -> Result<(), String> {
+        let (_, kind) = self.element(id)?;
+        if !p.fits_kind(&kind) {
+            return Err(format!("a {} preset does not fit a {kind}", p.kind));
+        }
+        let num = |v: f64| format!("{v}");
+        let half = |k: &str| p.get(k).map(|d| d / 2.0);
+        let mut set: Vec<(&str, String)> = Vec::new();
+        let wall = |od: Option<f64>, id_: Option<f64>| match (od, id_) {
+            (Some(o), Some(i)) if o > i => Some((o - i) / 2.0),
+            _ => None,
+        };
+        match kind.as_str() {
+            "bodytube" | "innertube" | "tubecoupler" | "launchlug" => {
+                let r = half("outsidediameter").ok_or("the part has no outside diameter")?;
+                let key = if matches!(kind.as_str(), "bodytube" | "launchlug") {
+                    "radius"
+                } else {
+                    "outerradius"
+                };
+                set.push((key, num(r)));
+                if let Some(t) = wall(p.get("outsidediameter"), p.get("insidediameter")) {
+                    set.push(("thickness", num(t)));
+                }
+                if let Some(l) = p.get("length") {
+                    set.push(("length", num(l)));
+                }
+            }
+            "centeringring" | "bulkhead" | "engineblock" => {
+                let r = half("outsidediameter").ok_or("the part has no outside diameter")?;
+                set.push(("outerradius", num(r)));
+                if kind != "bulkhead" {
+                    set.push(("innerradius", num(half("insidediameter").unwrap_or(0.0))));
+                }
+                if let Some(l) = p.get("length").or(p.get("thickness")) {
+                    set.push(("length", num(l)));
+                }
+            }
+            "nosecone" | "transition" => {
+                if let Some(sh) = &p.shape {
+                    if crate::orkedit::SHAPES.contains(&sh.as_str()) {
+                        set.push(("shape", sh.clone()));
+                    }
+                }
+                if kind == "nosecone" {
+                    let r = half("outsidediameter").ok_or("the nose has no outside diameter")?;
+                    set.push(("aftradius", num(r)));
+                    if let (Some(d), Some(l)) = (half("shoulderdiameter"), p.get("shoulderlength"))
+                    {
+                        set.push(("aftshoulderradius", num(d)));
+                        set.push(("aftshoulderlength", num(l)));
+                    }
+                } else {
+                    let fore =
+                        half("foreoutsidediameter").ok_or("the transition has no fore diameter")?;
+                    let aft =
+                        half("aftoutsidediameter").ok_or("the transition has no aft diameter")?;
+                    set.push(("foreradius", num(fore)));
+                    set.push(("aftradius", num(aft)));
+                    for end in ["fore", "aft"] {
+                        if let (Some(d), Some(l)) = (
+                            half(&format!("{end}shoulderdiameter")),
+                            p.get(&format!("{end}shoulderlength")),
+                        ) {
+                            set.push((
+                                if end == "fore" {
+                                    "foreshoulderradius"
+                                } else {
+                                    "aftshoulderradius"
+                                },
+                                num(d),
+                            ));
+                            set.push((
+                                if end == "fore" {
+                                    "foreshoulderlength"
+                                } else {
+                                    "aftshoulderlength"
+                                },
+                                num(l),
+                            ));
+                        }
+                    }
+                }
+                if let Some(l) = p.get("length") {
+                    set.push(("length", num(l)));
+                }
+                if p.filled {
+                    set.push(("thickness", "filled".into()));
+                } else if let Some(t) = p.get("thickness") {
+                    set.push(("thickness", num(t)));
+                }
+            }
+            "parachute" => {
+                let d = p.get("diameter").ok_or("the parachute has no diameter")?;
+                set.push(("diameter", num(d)));
+                if let Some(cd) = p.get("dragcoefficient") {
+                    set.push(("cd", num(cd)));
+                }
+                if let Some(n) = p.get("linecount") {
+                    set.push(("linecount", format!("{}", n.round() as i64)));
+                }
+                if let Some(l) = p.get("linelength") {
+                    set.push(("linelength", num(l)));
+                }
+                if let Some(l) = p.get("packedlength") {
+                    set.push(("packedlength", num(l)));
+                }
+                if let Some(d) = half("packeddiameter") {
+                    set.push(("packedradius", num(d)));
+                }
+            }
+            "streamer" => {
+                if let Some(l) = p.get("length") {
+                    set.push(("striplength", num(l)));
+                }
+                if let Some(w) = p.get("width") {
+                    set.push(("stripwidth", num(w)));
+                }
+            }
+            k => return Err(format!("no catalogue parts for a {k}")),
+        }
+        for (k, v) in &set {
+            self.put(id, k, "", v)?;
+        }
+        // Material: bulk densities are set; cloth and cord keep the file's
+        // density per area or length when the catalogue gives none of that type.
+        if let Some((name, density, ty)) = &p.material {
+            let d = if ty == "bulk" { *density } else { None };
+            let _ = self.set_material(id, name, d);
+        }
+        // The maker's weighed mass stands in for the computed one.
+        match p.get("mass") {
+            Some(m) if m > 0.0 => self.put(id, "overridemass", "", &num(m))?,
+            _ => {
+                let _ = self.unset(id, "overridemass");
+            }
+        }
+        let tag = format!(
+            " type=\"{}\" manufacturer=\"{}\" partno=\"{}\"",
+            p.kind,
+            escape_attr(&p.manufacturer),
+            escape_attr(&p.part_number)
+        );
+        self.put(id, "preset", &tag, "")?;
+        Ok(())
+    }
+
     /// Gives a fin set a freeform outline: points (m) from the root's
     /// leading edge (0, 0) round to the root's trailing edge (chord, 0),
     /// y outward from the body. Trapezoidal and elliptical fin sets become
@@ -1125,6 +1275,51 @@ mod tests {
             .unwrap()
             .id
             .clone()
+    }
+
+    #[test]
+    fn catalogue_parts_set_sizes_material_and_mass() {
+        use crate::presets::catalogue;
+        let mut f = OrkFile::new_rocket("T");
+        let nose = id_of(&f, "nosecone");
+        let p = catalogue()
+            .iter()
+            .find(|p| p.part_number == "BNC-20AM")
+            .unwrap();
+        f.apply_preset(&nose, p).unwrap();
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == nose).unwrap();
+        assert!((c.mass - p.get("mass").unwrap()).abs() < 1e-9);
+        assert!((c.length - 0.0508).abs() < 1e-9);
+        assert_eq!(c.material.as_ref().unwrap().name, "Balsa");
+        assert!(f.xml().contains("partno=\"BNC-20AM\""));
+        // A body tube preset on the airframe tube.
+        let tube = id_of(&f, "bodytube");
+        let bt = catalogue()
+            .iter()
+            .find(|p| p.kind == "bodytube" && p.get("insidediameter").is_some())
+            .unwrap();
+        f.apply_preset(&tube, bt).unwrap();
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == tube).unwrap();
+        match c.geometry {
+            crate::design::Geometry::Tube {
+                outer_radius,
+                thickness,
+            } => {
+                assert!((outer_radius * 2.0 - bt.get("outsidediameter").unwrap()).abs() < 1e-9);
+                let wall =
+                    (bt.get("outsidediameter").unwrap() - bt.get("insidediameter").unwrap()) / 2.0;
+                assert!((thickness - wall).abs() < 1e-9);
+            }
+            _ => panic!(),
+        }
+        // Applied twice: one preset tag.
+        f.apply_preset(&tube, bt).unwrap();
+        assert_eq!(f.xml().matches("<preset ").count(), 2);
+        // A parachute preset does not fit a body tube.
+        let chute = catalogue().iter().find(|p| p.kind == "parachute").unwrap();
+        assert!(f.apply_preset(&tube, chute).is_err());
     }
 
     #[test]
@@ -1740,4 +1935,11 @@ mod flight_tests {
         f.remove_flight(1).unwrap();
         assert!(f.remove_flight(0).is_err());
     }
+}
+
+fn escape_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }

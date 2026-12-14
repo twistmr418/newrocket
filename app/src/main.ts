@@ -19,6 +19,7 @@ import { editLaunchSite } from "./launch";
 import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
 import { editFinShape } from "./finedit";
+import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -668,6 +669,7 @@ function partPanel(p: PartInfo): string {
   if (fields) {
     const resettable = state.ws?.editable && p.kind !== "masscomponent" && p.kind !== "stage";
     out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
+    if (state.ws?.editable && CATALOGUE_KINDS.has(p.kind)) out += `<div class="build-row"><span class="sub small">Use a maker's part: Estes, LOC, Blue Tube, Fruity Chutes and more.</span><button id="pickPreset" class="ghost">Parts catalogue…</button></div>`;
     if (resettable) out += `<div class="build-row"><button id="resetSize" class="ghost" title="${p.kind === "parachute" ? "Size the canopy for about 5 m/s descent with the rocket's dry mass" : "Back to the size this part gets when added, for the tube it sits in"}">Reset to recommended size</button></div>`;
   }
   if (state.ws?.editable && (p.kind === "parachute" || p.kind === "streamer")) out += deploymentSection(p);
@@ -972,6 +974,17 @@ function wireBuildSection(p: PartInfo) {
   document.getElementById("pickMotor")?.addEventListener("click", () => openMotorPicker(p));
   document.getElementById("moveFwd")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: -1 }));
   document.getElementById("moveAft")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: 1 }));
+  document.getElementById("pickPreset")?.addEventListener("click", () =>
+    openCatalogue(
+      $<HTMLDialogElement>("catDialog"),
+      p.name,
+      (query) => call<CatalogueReply>("catalogue", { id: p.id, query }),
+      async (it) => {
+        await applyEdit("apply_preset", { id: p.id, index: it.index });
+        toast(`${p.name} is now ${it.manufacturer} ${it.part_number}.`);
+      },
+    ),
+  );
   document.getElementById("resetSize")?.addEventListener("click", () => applyEdit("reset_size", { id: p.id }));
   document.getElementById("pShape")?.addEventListener("change", (e) => {
     const shape = (e.target as HTMLSelectElement).value;

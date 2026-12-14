@@ -46,6 +46,7 @@ pub mod validation;
 /// Physical constants used across modules.
 pub mod check;
 pub mod conduction;
+pub mod presets;
 pub mod viewer;
 pub mod constants {
     /// Specific gas constant of dry air, J/(kg·K) (US Standard Atmosphere 1976).
