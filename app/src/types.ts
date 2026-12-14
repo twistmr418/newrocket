@@ -279,3 +279,10 @@ export interface FlightLog {
   recovery_factor: number | null;
   comparison_notes: string[];
 }
+
+/** A motor put in a mount; with the best delay, the coast it was picked for. */
+export interface MotorSet {
+  workspace: Workspace;
+  coast: number | null;
+  delay: number | null;
+}

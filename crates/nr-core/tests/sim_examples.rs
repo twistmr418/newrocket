@@ -321,3 +321,30 @@ fn wind_by_altitude_is_read_and_flown() {
         drift(&still)
     );
 }
+
+#[test]
+fn best_delay_is_the_coast_from_burnout_to_apogee() {
+    use nr_core::sim::{closest_delay, coast_to_apogee, simulate, SimOptions};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/openrocket/examples/A simple model rocket.ork");
+    let d = read_file(&path).unwrap();
+    let opts = SimOptions::from_simulation(&d.simulations[0]);
+    let mount = &d.components[d.motor_mounts[0].component].id;
+    let coast = coast_to_apogee(&d, &opts, mount).unwrap();
+    // The same flight with the charges plugged: burnout and apogee times.
+    let mut plugged = d.clone();
+    for m in &mut plugged.motor_mounts {
+        for mm in m.motors.values_mut() {
+            mm.delay = None;
+        }
+    }
+    let t = simulate(&plugged, &opts).unwrap();
+    let want = t.event_time("apogee").unwrap() - t.event_time("burnout").unwrap();
+    assert!((coast - want).abs() < 1e-9, "{coast} vs {want}");
+    assert!(coast > 1.0 && coast < 15.0, "coast {coast}");
+    // Nearest listed delay; a tie goes to the shorter one.
+    assert_eq!(closest_delay(&[3.0, 5.0, 7.0], 5.9), Some(5.0));
+    assert_eq!(closest_delay(&[3.0, 5.0, 7.0], 6.0), Some(5.0));
+    assert_eq!(closest_delay(&[3.0, 5.0, 7.0], 6.1), Some(7.0));
+    assert_eq!(closest_delay(&[], 6.1), None);
+}

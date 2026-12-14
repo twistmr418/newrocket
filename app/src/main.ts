@@ -23,7 +23,7 @@ import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
-import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, MotorSet, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -1354,7 +1354,7 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
     .map((m, i) => {
       const fits = dia == null || m.diameter <= dia + 0.0005;
       const delays = m.delays.length
-        ? `<select data-delay="${i}" aria-label="Ejection delay">${m.delays.map((s) => `<option value="${s}">${s} s</option>`).join("")}<option value="">Plugged</option></select>`
+        ? `<select data-delay="${i}" aria-label="Ejection delay" title="Best delay flies the rocket and picks the listed delay that fires nearest apogee"><option value="best" selected>Best delay</option>${m.delays.map((s) => `<option value="${s}">${s} s</option>`).join("")}<option value="">Plugged</option></select>`
         : `<span class="mp-plug">Plugged</span>`;
       const facts = [
         `${(m.diameter * 1000).toFixed(0)} × ${(m.length * 1000).toFixed(0)} mm`,
@@ -1373,14 +1373,24 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
       const i = Number(b.dataset.use);
       const m = found[i];
       const sel = list.querySelector<HTMLSelectElement>(`select[data-delay="${i}"]`);
-      const delay = sel && sel.value !== "" ? Number(sel.value) : null;
+      const best = sel?.value === "best";
+      const delay = best ? m.delays[Math.floor((m.delays.length - 1) / 2)] ?? null : sel && sel.value !== "" ? Number(sel.value) : null;
       b.disabled = true;
-      b.textContent = "Getting its thrust curve…";
-      await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay, config: pickedFlight().config });
+      b.textContent = best ? "Flying it to find the best delay…" : "Getting its thrust curve…";
+      const r = await call<MotorSet>("set_motor", {
+        mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length,
+        delay, config: pickedFlight().config, bestOf: best ? m.delays : null,
+      });
       $<HTMLDialogElement>("motorPicker").close();
+      if (!r) return;
+      if (state.check) state.stale = true;
+      setWorkspace(r.workspace, false);
+      const name = m.common_name ?? m.designation;
       const missing = state.ws?.warnings.find((w) => missingCurve(w));
       if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
-      else toast(`${m.common_name ?? m.designation} loaded. Run the check to fly it.`);
+      else if (best && r.coast != null && r.delay != null)
+        toast(`${name} loaded with a ${r.delay} s delay: it coasts ${r.coast.toFixed(1)} s from burnout to apogee, so that charge fires nearest the top.`, "info", 9000);
+      else toast(`${name} loaded. Run the check to fly it.`);
     });
   }
 }

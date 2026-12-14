@@ -573,7 +573,10 @@ async fn search_motors(
     .map_err(|e| e.to_string())
 }
 
-/// Puts a motor in a mount and fetches its thrust curve if needed.
+/// Puts a motor in a mount and fetches its thrust curve if needed. With
+/// `best_of`, the ejection delay is the one of those that fires nearest
+/// apogee in this flight (OpenRocket's optimum delay); `coast` in the
+/// reply is the time from burnout to apogee it was picked for.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn set_motor(
@@ -584,21 +587,58 @@ async fn set_motor(
     length: f64,
     delay: Option<f64>,
     config: Option<String>,
+    best_of: Option<Vec<f64>>,
     state: St<'_>,
-) -> Result<Workspace, String> {
+) -> Result<MotorSet, String> {
+    let mut coast = None;
+    let mut chosen = delay;
     let w = edit(&state, |f, _| {
-        f.set_motor_in(
-            &mount,
-            &manufacturer,
-            &designation,
-            diameter,
-            length,
-            delay,
-            config.as_deref(),
-        )
+        let put = |f: &mut OrkFile, d: Option<f64>| {
+            f.set_motor_in(
+                &mount,
+                &manufacturer,
+                &designation,
+                diameter,
+                length,
+                d,
+                config.as_deref(),
+            )
+        };
+        put(f, delay)?;
+        let Some(choices) = best_of.filter(|c| !c.is_empty()) else {
+            return Ok(());
+        };
+        let design = load(f)?;
+        let cfg = config.clone().or_else(|| design.default_config.clone());
+        let opts = design
+            .simulations
+            .iter()
+            .find(|s| s.motor_config == cfg)
+            .map(nr_core::sim::SimOptions::from_simulation)
+            .unwrap_or_else(|| nr_core::sim::SimOptions {
+                config: cfg.clone(),
+                ..Default::default()
+            });
+        // A motor without a curve can't be flown: keep the asked delay.
+        if let Ok(c) = nr_core::sim::coast_to_apogee(&design, &opts, &mount) {
+            coast = Some(c);
+            chosen = nr_core::sim::closest_delay(&choices, c);
+            put(f, chosen)?;
+        }
+        Ok(())
     })?;
-    // `edit` re-read the design, which looks the curve up (and fetches it).
-    Ok(w)
+    Ok(MotorSet {
+        workspace: w,
+        coast,
+        delay: chosen,
+    })
+}
+
+#[derive(Serialize)]
+struct MotorSet {
+    workspace: Workspace,
+    coast: Option<f64>,
+    delay: Option<f64>,
 }
 
 #[derive(Serialize)]

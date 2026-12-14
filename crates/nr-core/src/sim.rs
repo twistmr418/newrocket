@@ -703,6 +703,49 @@ struct Sample {
     pitch_rate: f64,
 }
 
+/// Seconds from the burnout of the motor in mount `mount` (component id)
+/// to apogee, flown with every ejection charge of the configuration
+/// plugged so nothing opens early: the ejection delay that fires at the
+/// top. OpenRocket calls this the optimum delay.
+pub fn coast_to_apogee(design: &Design, opts: &SimOptions, mount: &str) -> Result<f64, String> {
+    let config = opts
+        .config
+        .clone()
+        .or_else(|| design.default_config.clone())
+        .ok_or("the design has no flight configuration")?;
+    let mut d = design.clone();
+    for m in &mut d.motor_mounts {
+        if let Some(mm) = m.motors.get_mut(&config) {
+            mm.delay = None;
+        }
+    }
+    let t = simulate(&d, opts)?;
+    let burnout = t
+        .events
+        .iter()
+        .filter(|e| e.1 == "burnout" && e.2.as_deref() == Some(mount))
+        .map(|e| e.0)
+        .fold(f64::NAN, f64::max);
+    let apogee = t.event_time("apogee").ok_or("the flight has no apogee")?;
+    if !burnout.is_finite() {
+        return Err("that motor does not burn out in this flight".into());
+    }
+    Ok((apogee - burnout).max(0.0))
+}
+
+/// The listed delay closest to `coast`, preferring the shorter of two
+/// equally close ones (a chute open just before apogee is slow too).
+pub fn closest_delay(choices: &[f64], coast: f64) -> Option<f64> {
+    choices
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .min_by(|a, b| {
+            let (da, db) = ((a - coast).abs(), (b - coast).abs());
+            da.partial_cmp(&db).unwrap().then(a.partial_cmp(b).unwrap())
+        })
+}
+
 /// Fly a design. Returns the sustainer's trajectory.
 pub fn simulate(design: &Design, opts: &SimOptions) -> Result<Trajectory, String> {
     Ok(simulate_all(design, opts)?.swap_remove(0).1)
