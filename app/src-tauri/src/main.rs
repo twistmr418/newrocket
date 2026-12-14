@@ -88,6 +88,11 @@ struct PartInfo {
     motor: Option<String>,
     /// The motor in this mount for each flight configuration, by its id.
     motors: std::collections::BTreeMap<String, String>,
+    /// A fin set's outline (m): root leading edge (0, 0) round to the root
+    /// trailing edge, y outward.
+    fin_points: Option<Vec<[f64; 2]>>,
+    /// The fins sit on a tube of this radius (m), for drawing the body.
+    fin_body_radius: Option<f64>,
     /// For a part imported from CAD: the STEP file and the CAD axis along
     /// the rocket.
     step: Option<(String, String)>,
@@ -248,6 +253,16 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .collect()
                     })
                     .unwrap_or_default(),
+                fin_points: match &c.geometry {
+                    nr_core::design::Geometry::FinSet { shape, .. } => {
+                        Some(nr_core::viewer::fin_outline(shape))
+                    }
+                    _ => None,
+                },
+                fin_body_radius: c.parent.and_then(|p| match design.components[p].geometry {
+                    nr_core::design::Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                    _ => None,
+                }),
                 step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
                 mass_covers_inside: c.overrides_children,
                 cd_covers_inside: c.cd_override_children,
@@ -575,6 +590,17 @@ async fn set_motor(
     })?;
     // `edit` re-read the design, which looks the curve up (and fetches it).
     Ok(w)
+}
+
+/// Gives a fin set a freeform outline (converting trapezoidal and
+/// elliptical fins).
+#[tauri::command]
+async fn set_fin_points(
+    id: String,
+    points: Vec<[f64; 2]>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_fin_points(&id, &points))
 }
 
 /// Adds a flight (a simulation with its own motors), copied from flight
@@ -1286,6 +1312,7 @@ fn main() {
             add_motor_files,
             import_flight_csv,
             add_flight,
+            set_fin_points,
             flight_data,
             export_flight_csv,
             rename_flight,

@@ -65,6 +65,8 @@ export interface PartInfo {
   motor: string | null;
   /** Motor in this mount for each flight configuration id. */
   motors: Record<string, string>;
+  fin_points: [number, number][] | null;
+  fin_body_radius: number | null;
   /** A part imported from CAD: [STEP file, CAD axis along the rocket]. */
   step: [string, string] | null;
   /** A parachute's shroud-line material. */

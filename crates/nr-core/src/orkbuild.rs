@@ -956,6 +956,96 @@ impl OrkFile {
     /// Through-the-wall fin tabs: tabs as long as the root chord that run
     /// from the body tube wall down to the motor mount tube behind the fins,
     /// as OpenRocket stores them. `on = false` removes the tabs.
+    /// Gives a fin set a freeform outline: points (m) from the root's
+    /// leading edge (0, 0) round to the root's trailing edge (chord, 0),
+    /// y outward from the body. Trapezoidal and elliptical fin sets become
+    /// freeform fin sets, as OpenRocket's "Convert to freeform" does.
+    pub fn set_fin_points(&mut self, id: &str, points: &[[f64; 2]]) -> Result<(), String> {
+        let n = points.len();
+        if n < 3 {
+            return Err("a fin needs at least three points".into());
+        }
+        if points.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("fin points must be numbers".into());
+        }
+        if points[0] != [0.0, 0.0] {
+            return Err("the first point is the root's leading edge, at (0, 0)".into());
+        }
+        let last = points[n - 1];
+        if last[1] != 0.0 || last[0] <= 0.0 {
+            return Err(
+                "the last point is the root's trailing edge, on the body behind the first".into(),
+            );
+        }
+        if points[1..n - 1].iter().any(|p| p[1] <= 0.0) {
+            return Err("points between the root's ends must stand out from the body".into());
+        }
+        // Edges must not cross (the outline is one simple polygon).
+        let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| {
+            let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+                (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+            };
+            o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0
+        };
+        for i in 0..n {
+            for j in i + 2..n {
+                if i == 0 && j == n - 1 {
+                    continue;
+                }
+                let (a, b) = (points[i], points[(i + 1) % n]);
+                let (c, d) = (points[j], points[(j + 1) % n]);
+                if cross(a, b, c, d) {
+                    return Err("the fin's edges cross each other".into());
+                }
+            }
+        }
+        let (range, kind) = self.element(id)?;
+        if !matches!(
+            kind.as_str(),
+            "trapezoidfinset" | "ellipticalfinset" | "freeformfinset"
+        ) {
+            return Err("only fin sets have a fin outline".into());
+        }
+        if kind != "freeformfinset" {
+            // Rename the element and drop the old shape's own properties.
+            let mut el = self.xml()[range.clone()].to_string();
+            el.replace_range(1..1 + kind.len(), "freeformfinset");
+            let close = format!("</{kind}>");
+            let at = el.rfind(&close).ok_or("unclosed fin set")?;
+            el.replace_range(at..at + close.len(), "</freeformfinset>");
+            for tag in [
+                "rootchord",
+                "tipchord",
+                "sweeplength",
+                "sweepangle",
+                "height",
+                "tipshape",
+            ] {
+                let re_open = format!("<{tag}>");
+                let re_close = format!("</{tag}>");
+                // Only the fin set's own children: before its first <subcomponents>.
+                let limit = el.find("<subcomponents>").unwrap_or(el.len());
+                if let Some(a) = el[..limit].find(&re_open) {
+                    if let Some(b) = el[a..].find(&re_close) {
+                        let mut end = a + b + re_close.len();
+                        // Take the line break and indent with it.
+                        let rest = &el[end..];
+                        end += rest.len() - rest.trim_start().len();
+                        el.replace_range(a..end, "");
+                    }
+                }
+            }
+            let mut all = self.xml().to_string();
+            all.replace_range(range, &el);
+            self.replace_xml(all)?;
+        }
+        let pts: String = points
+            .iter()
+            .map(|p| format!("<point x=\"{}\" y=\"{}\"/>", p[0], p[1]))
+            .collect();
+        self.put(id, "finpoints", "", &pts)
+    }
+
     pub fn set_fin_tabs(&mut self, id: &str, on: bool) -> Result<(), String> {
         use crate::design::Geometry;
         let design = self.design().map_err(|e| e.to_string())?;
@@ -1035,6 +1125,44 @@ mod tests {
             .unwrap()
             .id
             .clone()
+    }
+
+    #[test]
+    fn trapezoid_fins_become_freeform_with_the_new_outline() {
+        let mut f = OrkFile::new_rocket("T");
+        let id = id_of(&f, "trapezoidfinset");
+        let pts = [
+            [0.0, 0.0],
+            [0.03, 0.05],
+            [0.06, 0.055],
+            [0.08, 0.02],
+            [0.07, 0.0],
+        ];
+        f.set_fin_points(&id, &pts).unwrap();
+        assert!(!f.xml().contains("<trapezoidfinset>"));
+        let d = f.design().unwrap();
+        let c = d.components.iter().find(|c| c.id == id).unwrap();
+        match &c.geometry {
+            crate::design::Geometry::FinSet {
+                shape: crate::design::FinShape::Freeform { points },
+                ..
+            } => {
+                assert_eq!(points.as_slice(), &pts);
+            }
+            g => panic!("not freeform: {g:?}"),
+        }
+        assert!((c.length - 0.07).abs() < 1e-12);
+        // Bad outlines are refused and change nothing.
+        let before = f.xml().to_string();
+        assert!(f
+            .set_fin_points(&id, &[[0.0, 0.0], [0.05, 0.05], [0.0, 0.05], [0.05, 0.0]])
+            .is_err());
+        assert!(f.set_fin_points(&id, &[[0.0, 0.0], [0.05, 0.0]]).is_err());
+        assert_eq!(f.xml(), before);
+        // Edited again in place.
+        f.set_fin_points(&id, &[[0.0, 0.0], [0.02, 0.04], [0.05, 0.0]])
+            .unwrap();
+        assert_eq!(f.xml().matches("<finpoints>").count(), 1);
     }
 
     #[test]

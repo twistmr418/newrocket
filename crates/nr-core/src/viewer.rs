@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 const TEMPLATE: &str = include_str!("../assets/viewer.html");
 
-pub(crate) fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
+pub fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
     match shape {
         FinShape::Trapezoid {
             root_chord,

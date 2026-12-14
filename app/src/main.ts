@@ -18,6 +18,7 @@ import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
 import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
+import { editFinShape } from "./finedit";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -691,6 +692,9 @@ function partPanel(p: PartInfo): string {
       <label for="fCant">Cant</label><div class="unit-input"><input id="fCant" type="number" min="-15" max="15" step="0.1" value="${cant}"><span>°</span></div>
       <label for="fFillet">Fillet radius</label><div class="unit-input"><input id="fFillet" type="number" min="0" step="${len.step()}" value="${len.input(fillet)}"><span>${len.unit()}</span></div>
     </div><p class="sub small">Edges set the fins' drag: rounded and airfoil fins are slipperier. Cant spins the rocket. Fillets add glue mass and stiffen the root.</p>`;
+    if (p.fin_points) {
+      out += `<h3>Fin shape</h3><div class="build-row"><span class="sub small">${p.kind === "freeformfinset" ? `Freeform, ${p.fin_points.length} points.` : "Drawing your own outline turns these into freeform fins."}</span><button id="finShape" class="ghost">Draw fin shape…</button></div>`;
+    }
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
       <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
   }
@@ -762,6 +766,14 @@ function wireDeployOverrides(p: PartInfo) {
   num("oCg", "overridecg", len.fromInput);
   num("oCd", "overridecd", (v) => v);
   num("fFillet", "filletradius", len.fromInput);
+  document.getElementById("finShape")?.addEventListener("click", async () => {
+    if (!p.fin_points) return;
+    const pts = await editFinShape($<HTMLDialogElement>("finDialog"), p.name, p.fin_points, p.fin_body_radius);
+    if (pts) {
+      await applyEdit("set_fin_points", { id: p.id, points: pts });
+      toast(`${p.name}: new fin shape. Run the check to fly it.`);
+    }
+  });
   document.getElementById("fCs")?.addEventListener("change", (e) => applyEdit("edit_part", { id: p.id, property: "crosssection", value: (e.target as HTMLSelectElement).value }));
   const cant = document.getElementById("fCant") as HTMLInputElement | null;
   cant?.addEventListener("change", () => {
