@@ -1,0 +1,27 @@
+import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
+from harness import *
+d, procs = start()
+EX="/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+P = lambda name, k: js(d, f"const p=window.__state.ws.parts.find(p=>p.name==='{name}');const q=p.properties.find(x=>x[0]==='{k}');return q?q[1]:null")
+def change(id_, v):
+    js(d, f"const i=document.getElementById('{id_}'); i.value='{v}'; i.dispatchEvent(new Event('change'))"); time.sleep(7)
+try:
+    time.sleep(5); hook(d)
+    click(d, "#open"); dialog(EX); time.sleep(6)
+    select_part(d, "Parachute"); time.sleep(1.5)
+    change("dEvent", "altitude"); print("after event:", P("Parachute","deployevent"), toast(d)); select_part(d, "Parachute"); time.sleep(1.5)
+    change("dAlt", "150"); select_part(d, "Parachute"); time.sleep(1)
+    print("deploy:", P("Parachute","deployevent"), P("Parachute","deployaltitude"))
+    shot(d, "95-deployment")
+    select_part(d, "Body tube"); time.sleep(1.5)
+    change("oMass", "40"); select_part(d, "Body tube"); time.sleep(1)
+    print("override:", P("Body tube","overridemass"), js(d, "return window.__state.ws.parts.find(p=>p.name==='Body tube').mass"))
+    shot(d, "96-override")
+    change("oMass", ""); time.sleep(1)
+    print("cleared:", P("Body tube","overridemass"))
+    select_part(d, "Trapezoidal fin set"); time.sleep(1.5)
+    change("fCs", "airfoil"); select_part(d, "Trapezoidal fin set"); time.sleep(1)
+    change("fCant", "1.5"); select_part(d, "Trapezoidal fin set"); time.sleep(1)
+    print("fins:", P("Trapezoidal fin set","crosssection"), P("Trapezoidal fin set","cant"))
+    shot(d, "97-fins")
+finally: stop(d,procs)

@@ -653,6 +653,8 @@ function partPanel(p: PartInfo): string {
     out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
     if (resettable) out += `<div class="build-row"><button id="resetSize" class="ghost" title="${p.kind === "parachute" ? "Size the canopy for about 5 m/s descent with the rocket's dry mass" : "Back to the size this part gets when added, for the tube it sits in"}">Reset to recommended size</button></div>`;
   }
+  if (state.ws?.editable && (p.kind === "parachute" || p.kind === "streamer")) out += deploymentSection(p);
+  if (state.ws?.editable && p.kind !== "stage") out += overrideSection(p);
   if (state.ws?.editable && (p.kind === "nosecone" || p.kind === "transition")) {
     const shape = p.properties.find(([k]) => k === "shape")?.[1] ?? "ogive";
     const param = Number(p.properties.find(([k]) => k === "shapeparameter")?.[1] ?? 1);
@@ -665,6 +667,14 @@ function partPanel(p: PartInfo): string {
   }
   if (state.ws?.editable && /finset$/.test(p.kind) && p.kind !== "tubefinset") {
     const tabs = Number(p.properties.find(([k]) => k === "tabheight")?.[1] ?? 0) > 0;
+    const cs = prop(p, "crosssection") ?? "square";
+    const cant = Number(prop(p, "cant") ?? 0);
+    const fillet = Number(prop(p, "filletradius") ?? 0);
+    out += `<h3>Fin details</h3><div class="fields">
+      <label for="fCs">Edges</label><select id="fCs">${[["square", "Square"], ["rounded", "Rounded"], ["airfoil", "Airfoil"]].map(([k, v]) => `<option value="${k}" ${k === cs ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <label for="fCant">Cant</label><div class="unit-input"><input id="fCant" type="number" min="-15" max="15" step="0.1" value="${cant}"><span>°</span></div>
+      <label for="fFillet">Fillet radius</label><div class="unit-input"><input id="fFillet" type="number" min="0" step="${len.step()}" value="${len.input(fillet)}"><span>${len.unit()}</span></div>
+    </div><p class="sub small">Edges set the fins' drag: rounded and airfoil fins are slipperier. Cant spins the rocket. Fillets add glue mass and stiffen the root.</p>`;
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
       <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
   }
@@ -680,6 +690,70 @@ function partPanel(p: PartInfo): string {
     if (state.stale) out += `<p class="note">Changed since the check. Run it again to update.</p>`;
   }
   return out;
+}
+
+const DEPLOY: Record<string, string> = {
+  ejection: "The motor's ejection charge",
+  apogee: "Apogee",
+  altitude: "An altitude on the way down",
+  lowerstageseparation: "Separation of the stage below",
+  launch: "Launch",
+  never: "Never",
+};
+
+const prop = (p: PartInfo, k: string) => p.properties.find(([key]) => key === k)?.[1];
+
+function deploymentSection(p: PartInfo): string {
+  const ev = prop(p, "deployevent") ?? "ejection";
+  const alt = Number(prop(p, "deployaltitude") ?? 200);
+  const delay = Number(prop(p, "deploydelay") ?? 0);
+  return `<h3>Deployment</h3><div class="fields">
+    <label for="dEvent">Opens at</label><select id="dEvent">${Object.entries(DEPLOY).map(([k, v]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${v}</option>`).join("")}</select>
+    ${ev === "altitude" ? `<label for="dAlt">Altitude</label><div class="unit-input"><input id="dAlt" type="number" min="0" step="10" value="${Math.round(dist.input(alt))}"><span>${dist.unit()}</span></div>` : ""}
+    <label for="dDelay">Then wait</label><div class="unit-input"><input id="dDelay" type="number" min="0" step="0.5" value="${delay}"><span>s</span></div>
+  </div><p class="sub small">${ev === "ejection" ? "Opens when the motor's ejection charge fires: set the charge's delay when you choose the motor." : ev === "altitude" ? "Opens on the way down as the rocket passes this height above the pad, as with a dual-deploy altimeter's main." : ev === "apogee" ? "Opens at the top of the flight, as an altimeter's drogue does." : "When this device opens in the flight."}</p>`;
+}
+
+function overrideSection(p: PartInfo): string {
+  const m = prop(p, "overridemass");
+  const cg = prop(p, "overridecg");
+  const cd = prop(p, "overridecd");
+  const any = m != null || cg != null || cd != null;
+  return `<details class="overrides" ${any ? "open" : ""}><summary>Override mass, CG or drag${any ? " (set)" : ""}</summary>
+    <div class="fields">
+      <label for="oMass">Mass</label><div class="unit-input"><input id="oMass" type="number" min="0" step="0.1" placeholder="computed" value="${m != null ? smallMass.input(Number(m)) : ""}"><span>${smallMass.unit()}</span></div>
+      <label for="oCg">CG from its front</label><div class="unit-input"><input id="oCg" type="number" min="0" step="${len.step()}" placeholder="computed" value="${cg != null ? len.input(Number(cg)) : ""}"><span>${len.unit()}</span></div>
+      <label for="oCd">Drag coefficient</label><div class="unit-input"><input id="oCd" type="number" min="0" step="0.01" placeholder="computed" value="${cd ?? ""}"></div>
+    </div>
+    <label class="switch"><input type="checkbox" id="oMassIn" ${p.mass_covers_inside ? "checked" : ""} ${m == null ? "disabled" : ""}><span>The mass includes the parts inside</span><small>For a weighed section: the parts inside then add nothing.</small></label>
+    <p class="sub small">Leave a field blank to use the computed value. Weighed parts give the best stability margin.</p></details>`;
+}
+
+function wireDeployOverrides(p: PartInfo) {
+  document.getElementById("dEvent")?.addEventListener("change", (e) => applyEdit("edit_part", { id: p.id, property: "deployevent", value: (e.target as HTMLSelectElement).value }));
+  const num = (id: string, prop_: string, toSi: (v: number) => number) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    el?.addEventListener("change", () => {
+      if (el.value.trim() === "") return void applyEdit("clear_property", { id: p.id, property: prop_ });
+      const v = Number(el.value);
+      if (Number.isFinite(v) && v >= 0) applyEdit("edit_part", { id: p.id, property: prop_, value: String(+toSi(v).toPrecision(10)) });
+    });
+    el?.addEventListener("keydown", (e) => e.key === "Enter" && el.blur());
+  };
+  num("dAlt", "deployaltitude", dist.fromInput);
+  num("dDelay", "deploydelay", (v) => v);
+  num("oMass", "overridemass", smallMass.fromInput);
+  num("oCg", "overridecg", len.fromInput);
+  num("oCd", "overridecd", (v) => v);
+  num("fFillet", "filletradius", len.fromInput);
+  document.getElementById("fCs")?.addEventListener("change", (e) => applyEdit("edit_part", { id: p.id, property: "crosssection", value: (e.target as HTMLSelectElement).value }));
+  const cant = document.getElementById("fCant") as HTMLInputElement | null;
+  cant?.addEventListener("change", () => {
+    const v = Number(cant.value);
+    if (Number.isFinite(v) && Math.abs(v) <= 15) applyEdit("edit_part", { id: p.id, property: "cant", value: String(v) });
+    else toast("Cant is between −15° and 15°.", "error");
+  });
+  document.getElementById("oMassIn")?.addEventListener("change", (e) => applyEdit("set_override_children", { id: p.id, property: "overridemass", on: (e.target as HTMLInputElement).checked }));
 }
 
 function materialSelect(p: PartInfo): string {
@@ -718,7 +792,10 @@ function wirePartPanel(p: PartInfo) {
     });
     input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
   }
-  if (state.ws?.editable) wireBuildSection(p);
+  if (state.ws?.editable) {
+    wireBuildSection(p);
+    wireDeployOverrides(p);
+  }
   wireRating(p);
 }
 

@@ -91,6 +91,9 @@ struct PartInfo {
     step: Option<(String, String)>,
     /// A parachute's shroud-line material, as written.
     line_material: Option<String>,
+    /// The mass and drag overrides also stand for the parts inside.
+    mass_covers_inside: bool,
+    cd_covers_inside: bool,
 }
 
 #[derive(Serialize)]
@@ -226,6 +229,8 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .to_string()
                     }),
                 step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
+                mass_covers_inside: c.overrides_children,
+                cd_covers_inside: c.cd_override_children,
                 line_material: (c.kind == "parachute")
                     .then(|| {
                         s.file
@@ -548,6 +553,24 @@ async fn edit_part(
     state: St<'_>,
 ) -> Result<Workspace, String> {
     edit(&state, |f, _| f.set(&id, &property, &value))
+}
+
+/// Removes a property so the computed value applies again (a cleared
+/// override, say).
+#[tauri::command]
+async fn clear_property(id: String, property: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.unset(&id, &property))
+}
+
+/// Whether a mass or drag override also stands for the parts inside.
+#[tauri::command]
+async fn set_override_children(
+    id: String,
+    property: String,
+    on: bool,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_override_children(&id, &property, on))
 }
 
 /// A name without its rating: a trailing "[library-id]" tag or "..., 500 lb".
@@ -1073,6 +1096,8 @@ fn main() {
             export_datasheet,
             export_step,
             fit_nose,
+            clear_property,
+            set_override_children,
             apply_nose_fit,
             move_part,
             reset_size,

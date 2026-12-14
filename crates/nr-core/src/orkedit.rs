@@ -59,6 +59,34 @@ pub const EDITABLE: &[&str] = &[
     "foreshoulderradius",
     "foreshoulderlength",
     "foreshoulderthickness",
+    "deployevent",
+    "deployaltitude",
+    "deploydelay",
+    "overridemass",
+    "overridecg",
+    "overridecd",
+    "cant",
+    "crosssection",
+    "filletradius",
+];
+
+/// Fin cross-sections, as OpenRocket names them.
+pub const CROSS_SECTIONS: &[&str] = &["square", "rounded", "airfoil"];
+
+/// When a recovery device opens, as OpenRocket names it.
+pub const DEPLOY_EVENTS: &[&str] = &[
+    "ejection",
+    "apogee",
+    "altitude",
+    "lowerstageseparation",
+    "launch",
+    "never",
+];
+
+/// Overrides that are switched on by their own flag element.
+const OVERRIDE_FLAGS: &[(&str, &str)] = &[
+    ("overridemass", "overridesubcomponentsmass"),
+    ("overridecd", "overridesubcomponentscd"),
 ];
 
 /// Nose cone and transition shapes, as OpenRocket names them.
@@ -304,6 +332,17 @@ impl OrkFile {
             true
         } else if property == "shape" {
             SHAPES.contains(&v)
+        } else if property == "crosssection" {
+            CROSS_SECTIONS.contains(&v)
+        } else if property == "cant" {
+            // Degrees, either way.
+            v.parse::<f64>()
+                .is_ok_and(|x| x.is_finite() && x.abs() <= 15.0)
+        } else if property == "deployevent" {
+            DEPLOY_EVENTS.contains(&v)
+        } else if property == "overridecd" {
+            v.parse::<f64>()
+                .is_ok_and(|x| x.is_finite() && x > 0.0 && x < 10.0)
         } else if property == "shapeparameter" {
             v.parse::<f64>().is_ok_and(|x| (0.0..=1.0).contains(&x))
         } else if property == "fincount" {
@@ -315,7 +354,82 @@ impl OrkFile {
         if !ok {
             return Err(format!("{property}: '{value}' is not a valid value"));
         }
-        self.put(part_id, property, "", &escape(v))
+        self.put(part_id, property, "", &escape(v))?;
+        if property.starts_with("deploy") {
+            self.set_in_configurations(part_id, "deploymentconfiguration", property, v)?;
+        }
+        Ok(())
+    }
+
+    /// Sets `property` inside each per-configuration override element of a
+    /// part that has it, so an edit applies to every flight configuration.
+    fn set_in_configurations(
+        &mut self,
+        part_id: &str,
+        per: &str,
+        property: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        loop {
+            let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+            let range = self.part(&doc, part_id)?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found above");
+            let stale = node
+                .children()
+                .filter(|c| c.has_tag_name(per))
+                .filter_map(|c| c.children().find(|e| e.has_tag_name(property)))
+                .find(|e| e.text().map(str::trim) != Some(value))
+                .map(|e| e.range());
+            drop(doc);
+            let Some(r) = stale else { return Ok(()) };
+            self.xml
+                .replace_range(r, &format!("<{property}>{}</{property}>", escape(value)));
+        }
+    }
+
+    /// Remove an editable property from a part, so OpenRocket's own value
+    /// applies again (an override that is cleared, say).
+    pub fn unset(&mut self, part_id: &str, property: &str) -> Result<(), String> {
+        if !EDITABLE.contains(&property) {
+            return Err(format!("'{property}' cannot be edited"));
+        }
+        let flag = OVERRIDE_FLAGS.iter().find(|f| f.0 == property).map(|f| f.1);
+        for name in std::iter::once(property).chain(flag) {
+            let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+            let range = self.part(&doc, part_id)?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found above");
+            let Some(r) = node
+                .children()
+                .find(|c| c.has_tag_name(name))
+                .map(|c| c.range())
+            else {
+                continue;
+            };
+            drop(doc);
+            self.xml.replace_range(r, "");
+        }
+        Ok(())
+    }
+
+    /// Whether an override also stands for the parts inside (mass or drag).
+    pub fn set_override_children(
+        &mut self,
+        part_id: &str,
+        property: &str,
+        on: bool,
+    ) -> Result<(), String> {
+        let flag = OVERRIDE_FLAGS
+            .iter()
+            .find(|f| f.0 == property)
+            .ok_or("only mass and drag overrides cover the parts inside")?
+            .1;
+        self.put(part_id, flag, "", if on { "true" } else { "false" })
     }
 
     /// Rename a part.
@@ -492,6 +606,62 @@ impl OrkFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_and_overrides_are_editable() {
+        let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();
+        let d = crate::ork::parse_xml(&f.xml).unwrap();
+        let chute = d
+            .components
+            .iter()
+            .find(|c| c.kind == "parachute")
+            .unwrap()
+            .id
+            .clone();
+        let tube = d
+            .components
+            .iter()
+            .find(|c| c.kind == "bodytube")
+            .unwrap()
+            .id
+            .clone();
+        f.set(&chute, "deployevent", "altitude").unwrap();
+        f.set(&chute, "deployaltitude", "150").unwrap();
+        assert!(f.set(&chute, "deployevent", "whenever").is_err());
+        f.set(&tube, "overridemass", "0.25").unwrap();
+        f.set_override_children(&tube, "overridemass", true)
+            .unwrap();
+        f.set(&tube, "overridecd", "0.4").unwrap();
+        let fins = d
+            .components
+            .iter()
+            .find(|c| c.kind.ends_with("finset"))
+            .unwrap()
+            .id
+            .clone();
+        f.set(&fins, "cant", "-2").unwrap();
+        f.set(&fins, "crosssection", "airfoil").unwrap();
+        assert!(f.set(&fins, "cant", "40").is_err());
+        let d = crate::ork::parse_xml(&f.xml).unwrap();
+        let c = d.components.iter().find(|c| c.id == chute).unwrap();
+        let e = &c.deployment.as_ref().unwrap().default;
+        assert_eq!((e.event.as_str(), e.altitude), ("altitude", 150.0));
+        let t = d.components.iter().find(|c| c.id == tube).unwrap();
+        assert!((t.mass - 0.25).abs() < 1e-12 && t.overrides_children);
+        assert_eq!(t.cd_override, Some(0.4));
+        let fin = d.components.iter().find(|c| c.id == fins).unwrap();
+        assert!(
+            matches!(&fin.geometry, crate::design::Geometry::FinSet { cant, cross_section, .. }
+            if (cant + 2f64.to_radians()).abs() < 1e-12 && cross_section == "airfoil")
+        );
+        // Cleared: back to the computed mass, with its flag gone too.
+        f.unset(&tube, "overridemass").unwrap();
+        f.unset(&tube, "overridecd").unwrap();
+        assert!(!f.xml.contains("overridesubcomponentsmass"));
+        let d = crate::ork::parse_xml(&f.xml).unwrap();
+        let t = d.components.iter().find(|c| c.id == tube).unwrap();
+        assert!((t.mass - 0.25).abs() > 1e-6 && t.cd_override.is_none());
+    }
 
     #[test]
     fn nose_shape_and_shoulder_are_editable() {

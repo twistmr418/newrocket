@@ -64,6 +64,8 @@ export interface PartInfo {
   step: [string, string] | null;
   /** A parachute's shroud-line material. */
   line_material: string | null;
+  mass_covers_inside: boolean;
+  cd_covers_inside: boolean;
 }
 
 export interface SimulationInfo {
