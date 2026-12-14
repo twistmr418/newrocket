@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { HEAT, STRESS, STATUS, sample } from "./ramps";
+import { HEAT, STRESS, STATUS, sample, stressPosition } from "./ramps";
 import type { CadPart } from "./step";
 import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
 import { hardware, type Hardware } from "./hardware";
@@ -104,19 +104,61 @@ function stationTemp(s: Station, t: number | null): number {
   return t == null ? s.peak : interp(s.history, t);
 }
 
-/** Temperature at angle `phi` from windward (0..π) round a body station. */
-function aroundTemp(s: Station, phi: number, t: number | null): number {
-  const ar = s.around;
-  if (!ar || ar.length < 2) return stationTemp(s, t);
-  const at = (k: number) => {
-    if (t == null) return ar[k].peak;
-    const table: [number, number][] = s.history.map((h, j) => [h[0], ar[k].surface[j] ?? h[1]]);
-    return interp(table, t);
-  };
-  let k = 0;
-  while (k < ar.length - 2 && ar[k + 1].azimuth < phi) k++;
-  const f = Math.max(0, Math.min(1, (phi - ar[k].azimuth) / (ar[k + 1].azimuth - ar[k].azimuth || 1)));
-  return at(k) + (at(k + 1) - at(k)) * f;
+/** How each vertex of a part blends its heating stations. */
+interface HeatField {
+  sp: ScenePart;
+  /** (station, around-index or −1) for each source. */
+  sources: [number, number][];
+  idx: Uint32Array;
+  w: Float32Array;
+  per: number;
+}
+
+/** Temperature of every source at time `t` (peak when null): once per frame, not per vertex. */
+function sourceValues(f: HeatField, sp: ScenePart, t: number | null): Float64Array {
+  const out = new Float64Array(f.sources.length);
+  const hits = new Map<number, [number, number, number]>();
+  f.sources.forEach(([si, k], j) => {
+    const s = sp.stations[si];
+    if (k < 0 || !s.around) {
+      out[j] = stationTemp(s, t);
+      return;
+    }
+    const ar = s.around[k];
+    if (t == null) {
+      out[j] = ar.peak;
+      return;
+    }
+    let hit = hits.get(si);
+    if (!hit) {
+      const h = s.history;
+      let lo = 0;
+      let hi = h.length - 1;
+      if (t <= h[0][0]) hit = [0, 0, 0];
+      else if (t >= h[hi][0]) hit = [hi, hi, 0];
+      else {
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (h[mid][0] <= t) lo = mid;
+          else hi = mid;
+        }
+        hit = [lo, hi, (t - h[lo][0]) / (h[hi][0] - h[lo][0] || 1)];
+      }
+      hits.set(si, hit);
+    }
+    const [lo, hi, f] = hit;
+    const v0 = ar.surface[lo] ?? s.history[lo][1];
+    const v1 = ar.surface[hi] ?? s.history[hi][1];
+    out[j] = v0 + (v1 - v0) * f;
+  });
+  return out;
+}
+
+function heatAt(f: HeatField, vals: Float64Array, i: number): number {
+  let v = 0;
+  const o = i * f.per;
+  for (let k = 0; k < f.per; k++) v += f.w[o + k] * vals[f.idx[o + k]];
+  return v;
 }
 
 export class Rocket {
@@ -349,7 +391,8 @@ export class Rocket {
       const pos = pm.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const colour = pm.mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
       const heat = pm.mesh.geometry.getAttribute("heat") as THREE.BufferAttribute;
-      const fin = pm.part.shape === "fins";
+      const heatField = sp && mode === "heat" && sp.stations.length ? this.heatField(pm, sp, pos) : null;
+      const srcVals = heatField ? sourceValues(heatField, sp!, t) : null;
       for (let i = 0; i < pos.count; i++) {
         let c: THREE.Color;
         let h = 0;
@@ -360,31 +403,9 @@ export class Rocket {
         } else if (mode === "stress") {
           const x = this.length - pos.getY(i);
           const u = sp.util_profile.length ? interp(sp.util_profile, x) : sp.utilisation ?? NaN;
-          c = Number.isFinite(u) ? sample(STRESS, u, tmp) : tmp.set(STATUS.no_data);
+          c = Number.isFinite(u) ? sample(STRESS, stressPosition(u), tmp) : tmp.set(STATUS.no_data);
         } else {
-          let temp = NaN;
-          if (sp.stations.length) {
-            if (fin) {
-              // Fin vertex in its own frame: chord down from the root
-              // leading edge, span out from the root.
-              const local = this.finLocal(pm, pos, i);
-              let wsum = 0;
-              let tsum = 0;
-              for (const s of sp.stations) {
-                const d2 = (s.chord - local.chord) ** 2 + ((s.span ?? 0.5) - local.span) ** 2;
-                const w = 1 / (d2 + 1e-4);
-                wsum += w;
-                tsum += w * stationTemp(s, t);
-              }
-              temp = tsum / wsum;
-            } else {
-              const x = this.length - pos.getY(i);
-              // Windward is +x in the rocket's frame.
-              const phi = Math.abs(Math.atan2(pos.getZ(i), pos.getX(i)));
-              const table: [number, number][] = sp.stations.map((s) => [s.x, aroundTemp(s, phi, t)]);
-              temp = interp(table, x);
-            }
-          }
+          const temp = heatField ? heatAt(heatField, srcVals!, i) : NaN;
           if (Number.isFinite(temp)) {
             h = (temp - lo) / (hi - lo || 1);
             c = sample(HEAT, h, tmp);
@@ -400,6 +421,76 @@ export class Rocket {
     }
     this.refreshVisibility();
     this.applyHighlight();
+  }
+
+  private fields = new WeakMap<PartMesh, HeatField>();
+
+  /** Per-vertex blend of the part's heating stations, worked out once per check. */
+  private heatField(pm: PartMesh, sp: ScenePart, pos: THREE.BufferAttribute): HeatField {
+    const have = this.fields.get(pm);
+    if (have && have.sp === sp) return have;
+    const st = sp.stations;
+    const sources: [number, number][] = [];
+    const key = new Map<string, number>();
+    const src = (s: number, k: number) => {
+      const id = `${s}:${k}`;
+      let j = key.get(id);
+      if (j == null) {
+        j = sources.length;
+        sources.push([s, k]);
+        key.set(id, j);
+      }
+      return j;
+    };
+    const fin = pm.part.shape === "fins";
+    const per = fin ? st.length : 4;
+    const idx = new Uint32Array(pos.count * per);
+    const w = new Float32Array(pos.count * per);
+    // Body stations sorted along the rocket for bracketing.
+    const order = st.map((_, k) => k).sort((a, b) => st[a].x - st[b].x);
+    for (let i = 0; i < pos.count; i++) {
+      const o = i * per;
+      if (fin) {
+        const local = this.finLocal(pm, pos, i);
+        let sum = 0;
+        st.forEach((s, k) => {
+          const d2 = (s.chord - local.chord) ** 2 + ((s.span ?? 0.5) - local.span) ** 2;
+          w[o + k] = 1 / (d2 + 1e-4);
+          sum += w[o + k];
+          idx[o + k] = src(k, -1);
+        });
+        for (let k = 0; k < per; k++) w[o + k] /= sum;
+        continue;
+      }
+      const x = this.length - pos.getY(i);
+      const phi = Math.abs(Math.atan2(pos.getZ(i), pos.getX(i)));
+      // Bracket in x.
+      let a = 0;
+      while (a < order.length - 2 && st[order[a + 1]].x < x) a++;
+      const sa = order[a];
+      const sb = order[Math.min(a + 1, order.length - 1)];
+      const fx = sa === sb ? 0 : Math.max(0, Math.min(1, (x - st[sa].x) / (st[sb].x - st[sa].x || 1)));
+      [[sa, 1 - fx], [sb, fx]].forEach(([sIdx, wx], n) => {
+        const ar = st[sIdx].around;
+        if (!ar || ar.length < 2) {
+          idx[o + n * 2] = src(sIdx, -1);
+          w[o + n * 2] = wx;
+          idx[o + n * 2 + 1] = src(sIdx, -1);
+          w[o + n * 2 + 1] = 0;
+          return;
+        }
+        let k = 0;
+        while (k < ar.length - 2 && ar[k + 1].azimuth < phi) k++;
+        const f = Math.max(0, Math.min(1, (phi - ar[k].azimuth) / (ar[k + 1].azimuth - ar[k].azimuth || 1)));
+        idx[o + n * 2] = src(sIdx, k);
+        w[o + n * 2] = wx * (1 - f);
+        idx[o + n * 2 + 1] = src(sIdx, k + 1);
+        w[o + n * 2 + 1] = wx * f;
+      });
+    }
+    const field = { sp, sources, idx, w, per };
+    this.fields.set(pm, field);
+    return field;
   }
 
   private finLocal(pm: PartMesh, pos: THREE.BufferAttribute, i: number) {

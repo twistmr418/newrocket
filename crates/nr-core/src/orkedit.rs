@@ -58,6 +58,43 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Launch site and rail, as OpenRocket stores them per simulation.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LaunchSite {
+    /// Site altitude above sea level, m.
+    pub altitude: f64,
+    /// Air temperature at the site, K (`None`: standard atmosphere).
+    pub temperature: Option<f64>,
+    /// Air pressure at the site, Pa (`None`: standard atmosphere).
+    pub pressure: Option<f64>,
+    /// Average wind speed, m/s.
+    pub wind_speed: f64,
+    /// Launch rail length, m.
+    pub rod_length: f64,
+    /// Rail angle from vertical, degrees.
+    pub rod_angle: f64,
+}
+
+impl LaunchSite {
+    /// The launch site of a stored simulation (OpenRocket's defaults where
+    /// the file says nothing).
+    pub fn of(sim: Option<&crate::design::Simulation>) -> LaunchSite {
+        let c = |k: &str| sim.and_then(|s| s.conditions.get(k).copied());
+        let extended = sim
+            .and_then(|s| s.condition_text.get("atmosphere"))
+            .map(String::as_str)
+            == Some("extendedisa");
+        LaunchSite {
+            altitude: c("launchaltitude").unwrap_or(0.0),
+            temperature: if extended { c("basetemperature") } else { None },
+            pressure: if extended { c("basepressure") } else { None },
+            wind_speed: c("windaverage").unwrap_or(2.0),
+            rod_length: c("launchrodlength").unwrap_or(1.0),
+            rod_angle: c("launchrodangle").unwrap_or(0.0),
+        }
+    }
+}
+
 impl OrkFile {
     /// Open the bytes of a `.ork` file (zip, gzip or plain XML).
     pub fn open(bytes: &[u8]) -> Result<OrkFile, OrkError> {
@@ -325,11 +362,162 @@ impl OrkFile {
             &escape(name),
         )
     }
+
+    /// Launch conditions of every simulation in the file (OpenRocket's
+    /// launch site, atmosphere, wind and rail settings). Stored flights are
+    /// dropped (marked outdated, as OpenRocket does) so they are flown
+    /// again with the new conditions. A file without simulations gets one.
+    pub fn set_launch_site(&mut self, site: &LaunchSite) -> Result<(), String> {
+        let num = |v: f64| format!("{v}");
+        let fields: Vec<(&str, String)> = vec![
+            ("launchaltitude", num(site.altitude)),
+            ("windaverage", num(site.wind_speed)),
+            ("launchrodlength", num(site.rod_length)),
+            ("launchrodangle", num(site.rod_angle)),
+        ];
+        let atmo = match (site.temperature, site.pressure) {
+            (Some(t), Some(p)) => format!(
+                "<atmosphere model=\"extendedisa\"><basetemperature>{t}</basetemperature><basepressure>{p}</basepressure><baserelativehumidity>0.0</baserelativehumidity></atmosphere>"
+            ),
+            _ => "<atmosphere model=\"isa\"/>".to_string(),
+        };
+        let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let sims: Vec<roxmltree::Node> = doc
+            .descendants()
+            .filter(|n| {
+                n.has_tag_name("simulation")
+                    && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+            })
+            .collect();
+        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        if sims.is_empty() {
+            let root = doc.root_element();
+            let config = doc
+                .descendants()
+                .find(|n| {
+                    n.has_tag_name("motorconfiguration") && n.attribute("default") == Some("true")
+                })
+                .or_else(|| {
+                    doc.descendants()
+                        .find(|n| n.has_tag_name("motorconfiguration"))
+                })
+                .and_then(|n| n.attribute("configid"))
+                .map(|c| format!("<configid>{}</configid>", escape(c)))
+                .unwrap_or_default();
+            let mut inner = String::new();
+            for (k, v) in &fields {
+                inner.push_str(&format!("<{k}>{v}</{k}>"));
+            }
+            let block = format!(
+                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><windturbulence>0.1</windturbulence><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
+            );
+            let close = root.range().end - format!("</{}>", root.tag_name().name()).len();
+            edits.push((close..close, block));
+        }
+        for sim in &sims {
+            let Some(cond) = sim.children().find(|c| c.has_tag_name("conditions")) else {
+                continue;
+            };
+            let mut add = String::new();
+            for (k, v) in &fields {
+                match cond.children().find(|c| c.has_tag_name(*k)) {
+                    Some(c) => edits.push((c.range(), format!("<{k}>{v}</{k}>"))),
+                    None => add.push_str(&format!("<{k}>{v}</{k}>")),
+                }
+            }
+            match cond.children().find(|c| c.has_tag_name("atmosphere")) {
+                Some(c) => edits.push((c.range(), atmo.clone())),
+                None => add.push_str(&atmo),
+            }
+            if !add.is_empty() {
+                let at = cond.range().end - "</conditions>".len();
+                edits.push((at..at, add));
+            }
+            if let Some(fd) = sim.children().find(|c| c.has_tag_name("flightdata")) {
+                edits.push((fd.range(), String::new()));
+            }
+            // status="outdated" on the <simulation> tag.
+            let open_end = self.xml[sim.range().start..]
+                .find('>')
+                .map(|k| sim.range().start + k)
+                .ok_or("broken simulation element")?;
+            let tag = &self.xml[sim.range().start..open_end];
+            match tag.find("status=\"") {
+                Some(k) => {
+                    let a = sim.range().start + k + "status=\"".len();
+                    let b = a + self.xml[a..].find('"').ok_or("broken attribute")?;
+                    edits.push((a..b, "outdated".into()));
+                }
+                None => {
+                    let a = sim.range().start + "<simulation".len();
+                    edits.push((a..a, " status=\"outdated\"".into()));
+                }
+            }
+        }
+        drop(sims);
+        drop(doc);
+        edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+        let mut xml = self.xml.clone();
+        for (r, v) in edits {
+            xml.replace_range(r, &v);
+        }
+        self.replace_xml(xml)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_site_round_trips_and_drops_stale_flights() {
+        let site = LaunchSite {
+            altitude: 1400.0,
+            temperature: Some(308.15),
+            pressure: Some(86_000.0),
+            wind_speed: 4.0,
+            rod_length: 2.4,
+            rod_angle: 3.0,
+        };
+        // A new rocket has no simulation: one is added.
+        let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();
+        f.set_launch_site(&site).unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.simulations.len(), 1);
+        assert_eq!(LaunchSite::of(d.simulations.first()), site);
+        let o = crate::sim::SimOptions::from_simulation(&d.simulations[0]);
+        assert_eq!(
+            o.atmosphere
+                .launch_temperature(1400.0)
+                .map(|t| (t * 100.0).round()),
+            Some(30815.0)
+        );
+        // A file with stored flights: conditions replaced, flights dropped.
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../validation/openrocket/examples/A simple model rocket.ork"
+        );
+        let mut f = OrkFile::open_path(std::path::Path::new(path)).unwrap();
+        let n = f.design().unwrap().simulations.len();
+        f.set_launch_site(&LaunchSite {
+            temperature: None,
+            pressure: None,
+            ..site
+        })
+        .unwrap();
+        let d = f.design().unwrap();
+        assert_eq!(d.simulations.len(), n);
+        for s in &d.simulations {
+            assert!(s.branches.iter().all(|b| b.is_empty()), "{}", s.name);
+            let got = LaunchSite::of(Some(s));
+            assert_eq!(
+                (got.altitude, got.rod_length, got.temperature),
+                (1400.0, 2.4, None)
+            );
+        }
+        assert!(!f.xml().contains("<flightdata"));
+        assert!(f.xml().matches("status=\"outdated\"").count() >= n);
+    }
     use std::path::PathBuf;
 
     fn example() -> PathBuf {

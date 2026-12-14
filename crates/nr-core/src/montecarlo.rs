@@ -479,7 +479,12 @@ pub fn run_one(design: &Design, base: &SimOptions, sample: Sample) -> Run {
                     run.max_velocity = t.max_airspeed();
                     run.max_mach = t.max_mach();
                     run.max_acceleration = t
-                        .to_branch(name, opts.launch_altitude, design.length())
+                        .to_branch(
+                            name,
+                            opts.launch_altitude,
+                            &opts.atmosphere,
+                            design.length(),
+                        )
                         .column("acceleration_total")
                         .map_or(f64::NAN, |a| a.iter().copied().fold(0.0, f64::max));
                     run.time_to_apogee = t.event_time("apogee").unwrap_or(f64::NAN);

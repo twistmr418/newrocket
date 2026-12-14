@@ -260,7 +260,7 @@ impl Design {
         Ok(flights
             .into_iter()
             .map(|(name, traj)| Flight {
-                branch: traj.to_branch(&name, o.launch_altitude, length),
+                branch: traj.to_branch(&name, o.launch_altitude, &o.atmosphere, length),
                 name,
                 traj,
             })

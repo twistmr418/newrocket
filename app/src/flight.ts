@@ -11,6 +11,8 @@ export interface Telemetry {
   thrust: number;
   distance: number;
   phase: string;
+  /** Outside air temperature, K (NaN when the flight has none). */
+  air: number;
 }
 
 function col(b: FlightBranch, k: keyof FlightBranch["columns"]): number[] {
@@ -191,6 +193,7 @@ export class Replay {
       thrust,
       distance: Math.hypot(x, z),
       phase,
+      air: col(main, "air").length ? at(this.t, col(main, "air"), t) : NaN,
     };
   }
 

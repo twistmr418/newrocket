@@ -15,6 +15,7 @@ import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
+import { editLaunchSite } from "./launch";
 import { AXES, longestAxis, measure, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
@@ -46,6 +47,8 @@ const stage = new Stage($("stage"));
 stage.setBloom(0.25);
 // For scripts/preview.cjs, which inspects the scene in UI checks.
 (window as unknown as { __stage: Stage }).__stage = stage;
+// For the end-to-end tests.
+(window as unknown as { __state: unknown }).__state = state;
 
 // ---------- helpers ----------
 
@@ -117,6 +120,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
 function setWorkspace(ws: Workspace, fresh: boolean) {
   const first = state.ws == null;
   state.ws = ws;
+  stage.invalidate(1200);
   if (fresh) {
     state.check = null;
     state.stale = false;
@@ -144,6 +148,8 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("dirty").hidden = !ws.dirty;
   for (const id of ["save", "saveAs", "run"]) $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
+  $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
+  $("launchBtn").title = launchTitle(ws);
   $<HTMLButtonElement>("undo").disabled = !ws.can_undo;
   $<HTMLButtonElement>("redo").disabled = !ws.can_redo;
   renderFlights(ws, fresh);
@@ -290,6 +296,7 @@ async function runCheck() {
   renderTree();
   renderInspector();
   applyMode("heat");
+  stage.invalidate(1200);
 }
 
 // ---------- panels ----------
@@ -344,7 +351,7 @@ function renderTree() {
 
 // ---------- part guide (hover help in the tree) ----------
 
-const GUIDE_DELAY_MS = 3000;
+const GUIDE_DELAY_MS = 2000;
 let guideTimer = 0;
 
 function scheduleGuide(p: PartInfo, row: HTMLElement) {
@@ -1095,7 +1102,7 @@ function legend(mode: Mode) {
     const [lo, hi] = live ? sc.temperature_range : sc.peak_range;
     l.innerHTML = `${live ? "Skin temperature" : "Peak skin temperature"}<div class="ramp" style="background:${css(HEAT)}"></div><div class="ends"><span>${fmt.c(lo)}</span><span>${fmt.c(hi)}</span></div>`;
   } else if (mode === "stress") {
-    l.innerHTML = `Stress × factor of safety ÷ strength<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>0</span><span>1, at the limit</span></div>`;
+    l.innerHTML = `Stress × factor of safety ÷ strength, log scale<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>1 %</span><span>10 %</span><span>100 %, at the limit</span></div>`;
   } else {
     l.innerHTML = `<div class="row">${(["pass", "marginal", "fail", "no_data"] as const).map((k) => `<span><i style="background:${STATUS[k]}"></i>${STATUS_LABEL[k]}</span>`).join("")}</div>`;
   }
@@ -1107,6 +1114,7 @@ function colourFor(mode: Mode): ColourMode {
 }
 
 function applyMode(mode: Mode) {
+  stage.invalidate(1200);
   const prev = state.mode;
   state.mode = mode;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
@@ -1246,6 +1254,7 @@ function renderTelemetry(t: Telemetry | null) {
       <div class="readout"><b>${t.altitude.toFixed(0)}<small>m</small></b><span>Altitude</span></div>
       <div class="readout"><b>${t.speed.toFixed(0)}<small>m/s</small></b><span>Speed</span></div>
       <div class="readout"><b>${t.mach.toFixed(2)}</b><span>Mach</span></div>
+      ${Number.isFinite(t.air) ? `<div class="readout"><b>${(t.air - 273.15).toFixed(0)}<small>°C</small></b><span>Outside air</span></div>` : ""}
       ${state.check ? `<div class="readout"><b>${hottest(t.time)}</b><span>Hottest skin</span></div>` : ""}`;
   } else if (state.mode === "heat" && state.check) {
     const shown = state.clock > 0 ? state.clock : null;
@@ -1306,7 +1315,7 @@ function seek(t: number) {
 stage.onFrame = (now) => {
   const dt = state.lastFrame ? Math.min(0.1, (now - state.lastFrame) / 1000) : 0;
   state.lastFrame = now;
-  if (!state.playing) return;
+  if (!state.playing) return false;
   const d = duration();
   if (d <= 0) return;
   let t = state.clock + dt * state.rate;
@@ -1316,6 +1325,7 @@ stage.onFrame = (now) => {
     updatePlayIcon();
   }
   seek(t);
+  return true;
 };
 
 $("play").addEventListener("click", () => {
@@ -1343,6 +1353,22 @@ function setCam(cam: "range" | "chase") {
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
   b.addEventListener("click", () => setCam(b.dataset.cam as "range" | "chase"));
 }
+function launchTitle(ws: Workspace): string {
+  const l = ws.launch;
+  const air = l.temperature == null ? "standard-day air" : `${(l.temperature - 273.15).toFixed(0)} °C air`;
+  return `Launch site: ${l.altitude.toFixed(0)} m up, ${air}, ${l.wind_speed} m/s wind, ${l.rod_length} m rail at ${l.rod_angle}°`;
+}
+
+$("launchBtn").addEventListener("click", async () => {
+  if (!state.ws?.editable) return;
+  const site = await editLaunchSite($<HTMLDialogElement>("launchDialog"), state.ws.launch, esc);
+  if (!site) return;
+  await applyEdit("set_launch_site", { site });
+  state.flight = null;
+  toast("Launch site set. Flights are flown again with it.");
+  if (state.check) await runCheck();
+});
+
 let lastSim = "";
 $("sim").addEventListener("change", async () => {
   const sel = $<HTMLSelectElement>("sim");

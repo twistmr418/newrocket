@@ -431,6 +431,7 @@ pub fn flight(design: &Design, sim: usize, max_points: usize) -> Value {
         ("thrust", "thrust_force"),
         ("acceleration", "acceleration_total"),
         ("aoa", "aoa"),
+        ("air", "air_temperature"),
     ];
     let branches: Vec<Value> = s
         .branches

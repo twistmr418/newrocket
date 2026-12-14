@@ -30,6 +30,7 @@
       <span>Flight</span>
       <select id="sim" disabled></select>
     </label>
+    <button id="launchBtn" class="ghost" title="Launch site: altitude, air temperature, wind and rail" disabled>Launch site</button>
     <details class="options" id="options">
       <summary title="Check settings">Settings</summary>
       <div class="pop">
@@ -70,8 +71,8 @@
       </div>
       <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
     </div>
-    <div class="telemetry" id="telemetry" hidden></div>
   </div>
+  <div class="telemetry" id="telemetry" hidden></div>
 
   <div id="legend" class="legend" hidden></div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
@@ -88,6 +89,7 @@
   </section>
 
   <dialog id="motorPicker" class="motor-picker" aria-label="Choose a motor"></dialog>
+  <dialog id="launchDialog" class="motor-picker step-dialog" aria-label="Launch site"></dialog>
   <dialog id="stepDialog" class="motor-picker step-dialog" aria-label="Add a 3D-printed part"></dialog>
 
   <section id="materials" class="materials-sheet" role="dialog" aria-modal="true" aria-label="Materials" hidden></section>
