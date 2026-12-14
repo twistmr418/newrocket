@@ -44,6 +44,11 @@ struct Session {
     dirty: bool,
     /// Flights the user imported from CSV, kept across edits.
     imported: Vec<nr_core::design::Simulation>,
+    /// Counts design changes, so a check's data sheet is kept only for the
+    /// design it checked.
+    revision: u64,
+    /// The data sheet of the last check of this revision of the design.
+    datasheet: Option<(u64, String)>,
 }
 
 impl Session {
@@ -51,6 +56,7 @@ impl Session {
     fn set_design(&mut self, mut d: Design) {
         d.simulations.extend(self.imported.iter().cloned());
         self.design = d;
+        self.revision += 1;
     }
 }
 
@@ -407,6 +413,8 @@ async fn open_design(path: String, state: St<'_>) -> Result<Workspace, String> {
         redo: Vec::new(),
         dirty: false,
         imported: Vec::new(),
+        revision: 0,
+        datasheet: None,
     };
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
@@ -426,6 +434,8 @@ async fn new_design(name: Option<String>, state: St<'_>) -> Result<Workspace, St
         redo: Vec::new(),
         dirty: true,
         imported: Vec::new(),
+        revision: 0,
+        datasheet: None,
     };
     let w = workspace(&s, &mats(&state));
     *state.session.lock().map_err(|e| e.to_string())? = Some(s);
@@ -903,14 +913,17 @@ async fn run_check(
     state: St<'_>,
 ) -> Result<CheckReply, String> {
     let m = mats(&state);
-    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    let (mut design, revision) = with_session(&state, |s, _| Ok((s.design.clone(), s.revision)))?;
     let plugins = match (&state.plugin_dir, use_plugins.unwrap_or(true)) {
         (Some(d), true) if d.is_dir() => nr_core::plugin::discover(d),
         _ => Vec::new(),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let reply = tauri::async_runtime::spawn_blocking(move || {
         let mut out = check::run(&mut design, &m.lib, &m.aliases, &options)?;
         let plugins = nr_core::plugin::run_all(&plugins, &design, &mut out);
+        let site =
+            nr_core::orkedit::LaunchSite::of(design.simulations.get(options.sim.unwrap_or(0)));
+        let sheet = nr_core::datasheet::markdown(&design, Some(&out), &site);
         let scene = nr_core::viewer::data(
             &design,
             &out.report,
@@ -918,16 +931,46 @@ async fn run_check(
             out.strength.as_ref(),
             options.fs,
         );
-        Ok(CheckReply {
-            scene,
-            flight: nr_core::viewer::flight(&design, out.sim, 800),
-            report: out.report,
-            notes: out.sim_notes,
-            plugins,
-        })
+        Ok::<_, String>((
+            CheckReply {
+                scene,
+                flight: nr_core::viewer::flight(&design, out.sim, 800),
+                report: out.report,
+                notes: out.sim_notes,
+                plugins,
+            },
+            sheet,
+        ))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    let (reply, sheet) = reply;
+    with_session(&state, |s, _| {
+        if s.revision == revision {
+            s.datasheet = Some((revision, sheet));
+        }
+        Ok(())
+    })?;
+    Ok(reply)
+}
+
+/// Writes a Markdown data sheet of the design for a person or an AI
+/// assistant to review: the last check's results when it checked this
+/// version of the design, otherwise the design and launch site alone.
+/// Returns whether the check results were included.
+#[tauri::command]
+async fn export_datasheet(path: String, state: St<'_>) -> Result<bool, String> {
+    let (text, checked) = with_session(&state, |s, _| {
+        Ok(match &s.datasheet {
+            Some((r, text)) if *r == s.revision => (text.clone(), true),
+            _ => {
+                let site = nr_core::orkedit::LaunchSite::of(s.design.simulations.first());
+                (nr_core::datasheet::markdown(&s.design, None, &site), false)
+            }
+        })
+    })?;
+    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(checked)
 }
 
 /// Where the materials library is: `NR_MATERIALS`, then the copy bundled
@@ -977,6 +1020,7 @@ fn main() {
             open_design,
             set_rating,
             set_launch_site,
+            export_datasheet,
             move_part,
             reset_size,
             set_fin_tabs,
@@ -1036,6 +1080,8 @@ mod tests {
             redo: Vec::new(),
             dirty: false,
             imported: Vec::new(),
+            revision: 0,
+            datasheet: None,
         }
     }
 
@@ -1221,6 +1267,8 @@ mod fixtures {
             redo: Vec::new(),
             dirty: true,
             imported: Vec::new(),
+            revision: 0,
+            datasheet: None,
         };
         write("new.json", &workspace(&fresh, &m));
         // The starter rocket with a 3D-printed av-bay sled from a STEP file.

@@ -6,6 +6,7 @@
 pub mod aero;
 pub mod aerothermal;
 pub mod atmosphere;
+pub mod datasheet;
 pub mod design;
 pub mod designfile;
 pub mod drag;

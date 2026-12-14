@@ -37,7 +37,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!("usage: nr inspect <design.ork>");
-    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--around N] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT]");
+    eprintln!("       nr check <design.ork> [--sim N | --flight FLIGHT.csv | --log ALTIMETER.csv | --simulate] [--fea] [--conduction] [--motors PATH]... [--plugin PY|DIR]... [--materials DIR] [--adhesive ID] [--resin ID] [--transition-re RE] [--tip-radius M] [--gust M/S] [--around N] [--fs F] [--opening-shock X] [--assign PART=ID]... [--json OUT] [--html OUT] [--datasheet OUT.md]");
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     eprintln!("       nr convert <design.ork> <design.nr.toml>");
@@ -66,6 +66,7 @@ struct CheckArgs {
     assign: Vec<(String, String)>,
     json: Option<PathBuf>,
     html: Option<PathBuf>,
+    datasheet: Option<PathBuf>,
 }
 
 fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
@@ -96,6 +97,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
         assign: Vec::new(),
         json: None,
         html: None,
+        datasheet: None,
     };
     while let Some(flag) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{flag} needs a value"));
@@ -145,6 +147,7 @@ fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
             }
             "--json" => a.json = Some(PathBuf::from(val()?)),
             "--html" => a.html = Some(PathBuf::from(val()?)),
+            "--datasheet" => a.datasheet = Some(PathBuf::from(val()?)),
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -222,6 +225,15 @@ fn check(mut a: CheckArgs) -> Result<report::Status, String> {
         eprintln!("note: {n}");
     }
     print_report(&out.report, &out.recovery, out.rail.as_ref());
+    if let Some(path) = &a.datasheet {
+        let site = nr_core::orkedit::LaunchSite::of(design.simulations.get(a.sim.unwrap_or(0)));
+        std::fs::write(
+            path,
+            nr_core::datasheet::markdown(&design, Some(&out), &site),
+        )
+        .map_err(|e| e.to_string())?;
+        println!("\ndata sheet written to {}", path.display());
+    }
     if let Some(path) = &a.json {
         std::fs::write(
             path,
