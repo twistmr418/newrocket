@@ -11,6 +11,7 @@ try:
     click(d, "#open"); dialog(EX); time.sleep(6)
     print("plain returns checked =", invoke(d, "export_datasheet", {"path": OUT1}))
     click(d, "#run"); wait_idle(d, 200); time.sleep(2)
+    js(d, "document.getElementById('exportMenu').open=true"); time.sleep(0.5)
     click(d, "#sheetBtn"); dialog(OUT2, save=True); time.sleep(3)
     print("checked toast:", toast(d))
     for p in (OUT1, OUT2):

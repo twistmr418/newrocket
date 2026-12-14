@@ -413,7 +413,7 @@ fn nose_shock_on_fins(design: &Design, main: &FlightBranch, nose_angle: f64) -> 
         .iter()
         .filter_map(|k| {
             let m = *k as f64 / 100.0;
-            shock::taylor_maccoll(m, nose_angle).map(|(beta, _)| (m, beta))
+            shock::taylor_maccoll_cached(m, nose_angle).map(|(beta, _)| (m, beta))
         })
         .collect();
     let mut out = Vec::new();

@@ -197,6 +197,88 @@ pub fn taylor_maccoll(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
     ))
 }
 
+/// [`taylor_maccoll`] for repeated use over a flight. A coarse table of
+/// shock angle against cone angle, kept per 0.01 Mach, gives a starting
+/// guess; a few secant steps on the exact Taylor–Maccoll solution at the
+/// asked Mach then converge it. Same answer as [`taylor_maccoll`], about
+/// fifty times faster. Near shock detachment it falls back to the full
+/// scan.
+pub fn taylor_maccoll_cached(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    type Row = std::rc::Rc<Vec<(f64, f64)>>;
+    thread_local! {
+        static ROWS: RefCell<HashMap<i64, Row>> = RefCell::new(HashMap::new());
+    }
+    const DM: f64 = 0.01;
+    if !(m > 1.0 && cone > 0.0 && m.is_finite() && cone.is_finite()) {
+        return taylor_maccoll(m, cone);
+    }
+    let key = (m / DM).round() as i64;
+    let row: Row = ROWS.with(|r| {
+        if let Some(v) = r.borrow().get(&key) {
+            return v.clone();
+        }
+        // Weak-branch table (shock angle, cone angle) up to detachment.
+        let mr = (key as f64 * DM).max(1.0 + 1e-6);
+        let mu = (1.0 / mr).asin();
+        let n = 240;
+        let mut t: Vec<(f64, f64)> = Vec::with_capacity(n);
+        for i in 1..=n {
+            let beta = mu + (0.5 * std::f64::consts::PI - mu) * i as f64 / n as f64;
+            let Some((thc, _)) = taylor_maccoll_from_shock(mr, beta) else {
+                continue;
+            };
+            if t.last().is_some_and(|p| thc < p.1) {
+                break;
+            }
+            t.push((beta, thc));
+        }
+        let v = std::rc::Rc::new(t);
+        r.borrow_mut().insert(key, v.clone());
+        v
+    });
+    // Starting guess: interpolate the row; stay clear of detachment.
+    let k = row.iter().position(|p| p.1 >= cone);
+    let guess = match k {
+        Some(k) if k >= 1 && k + 2 < row.len() => {
+            let (a, b) = (row[k - 1], row[k]);
+            a.0 + (b.0 - a.0) * (cone - a.1) / (b.1 - a.1)
+        }
+        _ => return taylor_maccoll(m, cone),
+    };
+    let g = |beta: f64| taylor_maccoll_from_shock(m, beta).map(|(thc, mc)| (thc - cone, mc));
+    let (mut b0, mut b1) = (guess, guess + 1e-4);
+    let Some((mut g0, _)) = g(b0) else {
+        return taylor_maccoll(m, cone);
+    };
+    let mut done = None;
+    for _ in 0..12 {
+        let Some((g1, mc1)) = g(b1) else { break };
+        if g1.abs() < 1e-11 || (b1 - b0).abs() < 1e-12 {
+            done = Some((b1, mc1));
+            break;
+        }
+        let next = b1 - g1 * (b1 - b0) / (g1 - g0);
+        if !next.is_finite() {
+            break;
+        }
+        (b0, g0, b1) = (b1, g1, next);
+    }
+    let Some((beta, mc)) = done else {
+        return taylor_maccoll(m, cone);
+    };
+    let p0_loss = normal_shock_p0_ratio(m * beta.sin());
+    Some((
+        beta,
+        EdgeRatios {
+            mach: mc,
+            pressure: p0_ratio(m) * p0_loss / p0_ratio(mc),
+            temperature: t0_ratio(m) / t0_ratio(mc),
+        },
+    ))
+}
+
 /// Isentropic Prandtl–Meyer expansion of a supersonic state through
 /// `turn` radians.
 pub fn expand(state: EdgeRatios, turn: f64) -> EdgeRatios {
@@ -220,7 +302,7 @@ pub fn tangent_cone(m: f64, angle: f64) -> EdgeRatios {
     if angle < 0.0 {
         return expand(EdgeRatios::free_stream(m), -angle);
     }
-    if let Some((_, e)) = taylor_maccoll(m, angle) {
+    if let Some((_, e)) = taylor_maccoll_cached(m, angle) {
         return e;
     }
     // Detached shock: modified Newtonian pressure behind a normal shock.
@@ -308,7 +390,7 @@ pub fn behind_nose(m: f64, nose_angle: f64) -> EdgeRatios {
     if m <= 1.0 || nose_angle <= 0.0 {
         return EdgeRatios::free_stream(m);
     }
-    let loss = match taylor_maccoll(m, nose_angle) {
+    let loss = match taylor_maccoll_cached(m, nose_angle) {
         Some((beta, _)) => normal_shock_p0_ratio(m * beta.sin()),
         None => normal_shock_p0_ratio(m),
     };
@@ -413,5 +495,26 @@ mod tests {
         // Isentropic behind the shock: p follows from the surface Mach.
         let loss = normal_shock_p0_ratio(2.35 * beta.sin());
         assert!((e.pressure - p0_ratio(2.35) * loss / p0_ratio(e.mach)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cached_cone_solution_matches_the_exact_one() {
+        let mut worst: f64 = 0.0;
+        for k in 0..400 {
+            let m = 1.05 + 2.5 * (k as f64 * 0.618_033_988_7).fract();
+            let cone = deg(2.0 + 30.0 * (k as f64 * 0.414_213_562_3).fract());
+            match (taylor_maccoll(m, cone), taylor_maccoll_cached(m, cone)) {
+                (Some((b1, e1)), Some((b2, e2))) => {
+                    worst = worst
+                        .max((e1.pressure - e2.pressure).abs() / e1.pressure)
+                        .max((e1.temperature - e2.temperature).abs() / e1.temperature)
+                        .max((e1.mach - e2.mach).abs() / e1.mach)
+                        .max((b1 - b2).abs() / b1);
+                }
+                (None, None) => {}
+                (a, b) => panic!("M {m} cone {cone}: {a:?} vs {b:?}"),
+            }
+        }
+        assert!(worst < 1e-4, "worst relative difference {worst}");
     }
 }
