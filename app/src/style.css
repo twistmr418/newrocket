@@ -480,3 +480,9 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 /* Parts catalogue */
 .cat-count { margin: 0; padding: 0 22px; }
 .cat-list .mp-name span { color: var(--muted); }
+.stage-list { display: grid; gap: 10px; }
+.stage-sep label { display: block; font-weight: 600; margin-bottom: 4px; }
+.stage-sep label small { color: var(--muted); font-weight: 500; }
+.stage-sep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; gap: 8px; align-items: center; }
+.stage-sep-row > span { color: var(--muted); font-size: 12.5px; }
+.stage-sep-row select { min-width: 0; width: 100%; }

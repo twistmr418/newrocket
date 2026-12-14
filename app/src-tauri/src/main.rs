@@ -151,6 +151,10 @@ struct Workspace {
 struct StageInfo {
     id: String,
     name: String,
+    /// When it drops away (OpenRocket's event name) and the delay, s.
+    separation: Option<(String, f64)>,
+    /// A side-booster set (strapped on) rather than a stage below.
+    parallel: bool,
 }
 
 #[derive(Serialize)]
@@ -311,6 +315,11 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             .map(|st| StageInfo {
                 id: st.id.clone(),
                 name: st.name.clone(),
+                separation: st.separation.as_ref().map(|e| {
+                    let d = e.get(design.default_config.as_deref());
+                    (d.event.clone(), d.delay)
+                }),
+                parallel: st.parallel_to.is_some(),
             })
             .collect(),
         launch: nr_core::orkedit::LaunchSite::of(design.simulations.first()),

@@ -111,7 +111,7 @@ export interface Workspace {
   can_redo: boolean;
   editable: boolean;
   untitled: boolean;
-  stages: { id: string; name: string }[];
+  stages: { id: string; name: string; separation: [string, number] | null; parallel: boolean }[];
   hardware: [string, number][];
   launch: LaunchSite;
   default_config: string | null;

@@ -68,6 +68,18 @@ pub const EDITABLE: &[&str] = &[
     "cant",
     "crosssection",
     "filletradius",
+    "separationevent",
+    "separationdelay",
+];
+
+/// When a stage drops away, as OpenRocket names the events.
+pub const SEPARATION_EVENTS: &[&str] = &[
+    "upperignition",
+    "ignition",
+    "burnout",
+    "ejection",
+    "launch",
+    "never",
 ];
 
 /// Fin cross-sections, as OpenRocket names them.
@@ -340,6 +352,8 @@ impl OrkFile {
                 .is_ok_and(|x| x.is_finite() && x.abs() <= 15.0)
         } else if property == "deployevent" {
             DEPLOY_EVENTS.contains(&v)
+        } else if property == "separationevent" {
+            SEPARATION_EVENTS.contains(&v)
         } else if property == "overridecd" {
             v.parse::<f64>()
                 .is_ok_and(|x| x.is_finite() && x > 0.0 && x < 10.0)
@@ -357,6 +371,9 @@ impl OrkFile {
         self.put(part_id, property, "", &escape(v))?;
         if property.starts_with("deploy") {
             self.set_in_configurations(part_id, "deploymentconfiguration", property, v)?;
+        }
+        if property.starts_with("separation") {
+            self.set_in_configurations(part_id, "separationconfiguration", property, v)?;
         }
         Ok(())
     }
@@ -606,6 +623,27 @@ impl OrkFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_separation_is_editable_in_every_configuration() {
+        let p = example()
+            .parent()
+            .unwrap()
+            .join("Two stage high power rocket.ork");
+        let mut f = OrkFile::open_path(&p).unwrap();
+        let d = f.design().unwrap();
+        let booster = d.stages[1].id.clone();
+        f.set(&booster, "separationevent", "burnout").unwrap();
+        f.set(&booster, "separationdelay", "1.5").unwrap();
+        assert!(f.set(&booster, "separationevent", "apogee").is_err());
+        let d = f.design().unwrap();
+        let sep = d.stages[1].separation.as_ref().unwrap();
+        assert_eq!(sep.default.event, "burnout");
+        assert_eq!(sep.default.delay, 1.5);
+        for e in sep.per_config.values() {
+            assert_eq!((e.event.as_str(), e.delay), ("burnout", 1.5));
+        }
+    }
 
     #[test]
     fn deployment_and_overrides_are_editable() {

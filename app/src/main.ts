@@ -473,8 +473,15 @@ function renderInspector() {
     b.addEventListener("click", () => select(Number(b.dataset.index), true));
   }
   if (part) wirePartPanel(part);
-  else
-    document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+  else document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+  for (const sel of document.querySelectorAll<HTMLSelectElement>("#inspector .sep-event")) {
+    sel.addEventListener("change", () => applyEdit("edit_part", { id: sel.dataset.stage, property: "separationevent", value: sel.value }));
+  }
+  for (const inp of document.querySelectorAll<HTMLInputElement>("#inspector .sep-delay")) {
+    inp.addEventListener("change", () => {
+      if (Number(inp.value) >= 0) void applyEdit("edit_part", { id: inp.dataset.stage, property: "separationdelay", value: String(Number(inp.value)) });
+    });
+  }
     document.getElementById("scaleGo")?.addEventListener("click", () => {
       const pct = Number($<HTMLInputElement>("scalePct").value);
       if (!(pct >= 5 && pct <= 2000) || pct === 100) return;
@@ -598,6 +605,7 @@ function designPanel(ws: Workspace): string {
       <option value="">Add to the airframe…</option>
       <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
       <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>
+      ${stagesSection(ws)}
       <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
       <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
       <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
@@ -926,6 +934,29 @@ function pickedFlight(): { name: string; config: string | null } {
   const d = ws?.default_config ?? null;
   const named = ws?.simulations.find((x) => x.config === d);
   return { name: named?.name ?? "the default flight", config: d };
+}
+
+const SEPARATION: [string, string][] = [
+  ["upperignition", "Stage above lights"],
+  ["ignition", "Its motor lights"],
+  ["burnout", "Its motor burns out"],
+  ["ejection", "Its ejection charge"],
+  ["launch", "At launch"],
+  ["never", "Never"],
+];
+
+/** Staging: when each lower stage or booster set drops away. */
+function stagesSection(ws: Workspace): string {
+  const lower = ws.stages.map((s, i) => ({ s, i })).filter(({ s, i }) => i > 0 || s.parallel);
+  if (!lower.length) return "";
+  return `<h3>Staging</h3><div class="stage-list">${lower
+    .map(({ s, i }) => {
+      const [ev, delay] = s.separation ?? ["upperignition", 0];
+      return `<div class="stage-sep"><label for="sep${i}">${esc(s.name)}${s.parallel ? " <small>boosters</small>" : ""} drops away</label>
+        <div class="stage-sep-row"><select id="sep${i}" data-stage="${esc(s.id)}" class="sep-event">${SEPARATION.map(([k, v]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <span>plus</span><div class="unit-input"><input id="sepd${i}" data-stage="${esc(s.id)}" class="sep-delay" type="number" min="0" step="0.1" value="${delay}" aria-label="Delay"><span>s</span></div></div></div>`;
+    })
+    .join("")}</div><p class="sub small">When each lower stage or booster set drops away. Every flight uses this; the simulation flies the dropped stage down on its own.</p>`;
 }
 
 function buildSection(p: PartInfo): string {
