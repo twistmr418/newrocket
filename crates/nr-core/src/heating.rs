@@ -386,6 +386,38 @@ fn col(b: &FlightBranch, name: &str, i: usize) -> f64 {
         .unwrap_or(f64::NAN)
 }
 
+/// `f` over `items` on every core, results in order.
+pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(items.len().max(1));
+    if threads <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut out: Vec<(usize, R)> = std::thread::scope(|sc| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(it) = items.get(i) else { break };
+                        mine.push((i, f(it)));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("worker panicked"))
+            .collect()
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
 /// Run the heating analysis for one simulation of a design.
 /// Fin sets whose leading edge the nose shock crosses at some point above
 /// Mach 1. Where a shock meets a leading edge, shock–shock interference can
@@ -504,83 +536,135 @@ pub fn analyse(
         })
         .unwrap_or(0.0);
     warnings.extend(nose_shock_on_fins(design, &branches[0], nose_angle));
+    // Plan every part, then run all stations (each angle round the body
+    // too) in parallel: they are independent.
+    enum Work<'a> {
+        Done,
+        Nose2d(f64, Vec<(&'a FlightBranch, usize)>),
+        Fin3d(f64, Vec<(&'a FlightBranch, usize)>),
+        Stations(Vec<StationSpec>, Vec<(&'a FlightBranch, usize)>),
+    }
     let mut parts = Vec::new();
+    let mut work: Vec<(Option<WallMaterial>, Work)> = Vec::new();
     for (ci, c) in design.components.iter().enumerate() {
         let specs = stations_for(c, opts);
         if specs.is_empty() {
             continue;
         }
-        let mut part = PartHeating {
+        parts.push(PartHeating {
             component: ci,
             name: c.name.clone(),
             kind: c.kind.clone(),
             material: None,
             skipped: None,
             stations: vec![],
-        };
+        });
         let mat = match wall_material(c, lib, aliases) {
             Ok(m) => m,
             Err(e) => {
-                part.skipped = Some(e);
-                parts.push(part);
+                parts.last_mut().expect("pushed").skipped = Some(e);
+                work.push((None, Work::Done));
                 continue;
             }
         };
         let history = stage_history(design, branches, c.stage);
-        if opts.nose_conduction {
-            if let Geometry::NoseCone {
+        let w = match &c.geometry {
+            Geometry::NoseCone {
                 thickness,
                 flipped: false,
                 ..
-            } = &c.geometry
-            {
-                if *thickness > 0.0 {
-                    part.stations = run_nose_2d(c, *thickness, &mat, &history, opts);
-                    part.material = Some(mat);
-                    parts.push(part);
-                    continue;
+            } if opts.nose_conduction && *thickness > 0.0 => Work::Nose2d(*thickness, history),
+            Geometry::FinSet { thickness, .. } if opts.fin_conduction => {
+                Work::Fin3d(*thickness, history)
+            }
+            _ => Work::Stations(specs, history),
+        };
+        work.push((Some(mat), w));
+    }
+    // One job per part (2D/3D conduction) or per station and angle.
+    let mut jobs: Vec<(usize, usize, usize)> = Vec::new(); // (part, station, angle)
+    for (pi, (_, w)) in work.iter().enumerate() {
+        match w {
+            Work::Done => {}
+            Work::Nose2d(..) | Work::Fin3d(..) => jobs.push((pi, 0, 0)),
+            Work::Stations(specs, _) => {
+                for (si, spec) in specs.iter().enumerate() {
+                    let round = matches!(spec.kind, StationKind::Surface { .. })
+                        && !matches!(spec.edge, Edge::Fin)
+                        && opts.windward;
+                    let n = if opts.around >= 2 && round {
+                        opts.around
+                    } else {
+                        1
+                    };
+                    jobs.extend((0..n).map(|k| (pi, si, k)));
                 }
             }
         }
-        if opts.fin_conduction {
-            if let Geometry::FinSet {
-                shape, thickness, ..
-            } = &c.geometry
-            {
-                part.stations = run_fin_3d(c, shape, *thickness, &mat, &history, opts, nose_angle);
-                part.material = Some(mat);
-                parts.push(part);
-                continue;
+    }
+    let ran = par_map(&jobs, |&(pi, si, k)| {
+        let (mat, w) = &work[pi];
+        let mat = mat.as_ref().expect("planned with a material");
+        let c = &design.components[parts[pi].component];
+        match w {
+            Work::Nose2d(t, h) => run_nose_2d(c, *t, mat, h, opts),
+            Work::Fin3d(t, h) => match &c.geometry {
+                Geometry::FinSet { shape, .. } => {
+                    run_fin_3d(c, shape, *t, mat, h, opts, nose_angle)
+                }
+                _ => Vec::new(),
+            },
+            Work::Stations(specs, h) => {
+                let side = if k == 0 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * k as f64 / (opts.around - 1) as f64).cos()
+                };
+                vec![run_station(&specs[si], mat, h, opts, nose_angle, side)]
             }
+            Work::Done => Vec::new(),
         }
-        for spec in specs {
-            let mut st = run_station(&spec, &mat, &history, opts, nose_angle, 1.0);
-            let round_body = matches!(spec.kind, StationKind::Surface { .. })
-                && !matches!(spec.edge, Edge::Fin)
-                && opts.windward;
-            if opts.around >= 2 && round_body {
-                let n = opts.around;
-                st.around = (0..n)
-                    .map(|k| {
-                        let phi = std::f64::consts::PI * k as f64 / (n - 1) as f64;
-                        let r = if k == 0 {
-                            st.clone()
-                        } else {
-                            run_station(&spec, &mat, &history, opts, nose_angle, phi.cos())
-                        };
-                        AroundResult {
-                            azimuth: phi,
-                            peak_surface_temperature: r.peak_surface_temperature,
-                            peak_inner_temperature: r.peak_inner_temperature,
-                            surface: r.history.iter().map(|h| h[1]).collect(),
+    });
+    // Put the results back in order; angle 0 is the station itself.
+    let mut results = jobs.iter().zip(ran).peekable();
+    for (pi, (mat, w)) in work.into_iter().enumerate() {
+        let part = &mut parts[pi];
+        match w {
+            Work::Done => continue,
+            Work::Nose2d(..) | Work::Fin3d(..) => {
+                if let Some((_, r)) = results.next() {
+                    part.stations = r;
+                }
+            }
+            Work::Stations(specs, _) => {
+                for si in 0..specs.len() {
+                    let mut angles: Vec<StationResult> = Vec::new();
+                    while let Some(((p, s, _), _)) = results.peek() {
+                        if *p != pi || *s != si {
+                            break;
                         }
-                    })
-                    .collect();
+                        let (_, mut r) = results.next().expect("peeked");
+                        angles.push(r.pop().expect("one station"));
+                    }
+                    let mut st = angles[0].clone();
+                    if angles.len() > 1 {
+                        let n = angles.len();
+                        st.around = angles
+                            .iter()
+                            .enumerate()
+                            .map(|(k, r)| AroundResult {
+                                azimuth: std::f64::consts::PI * k as f64 / (n - 1) as f64,
+                                peak_surface_temperature: r.peak_surface_temperature,
+                                peak_inner_temperature: r.peak_inner_temperature,
+                                surface: r.history.iter().map(|h| h[1]).collect(),
+                            })
+                            .collect();
+                    }
+                    part.stations.push(st);
+                }
             }
-            part.stations.push(st);
         }
-        part.material = Some(mat);
-        parts.push(part);
+        part.material = mat;
     }
     Ok(HeatingResult {
         parts,

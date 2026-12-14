@@ -35,6 +35,8 @@ pub struct Wall {
     pub emissivity: f64,
     /// Cell-centre temperatures, K.
     pub temperature: Vec<f64>,
+    /// Scratch for the tridiagonal solve (kept to avoid allocating per step).
+    scratch: Vec<[f64; 4]>,
 }
 
 impl Wall {
@@ -72,6 +74,7 @@ impl Wall {
             surface_cond,
             emissivity,
             temperature: vec![initial; n],
+            scratch: vec![[0.0; 4]; n],
         }
     }
 
@@ -107,38 +110,35 @@ impl Wall {
         let h_rad = 4.0 * self.emissivity * STEFAN_BOLTZMANN * t0.powi(3);
         let q_rad_lin =
             self.emissivity * STEFAN_BOLTZMANN * (t0.powi(4) - t_ambient.powi(4)) - h_rad * t0;
-        // Tridiagonal system a_i T_{i-1} + b_i T_i + c_i T_{i+1} = d_i.
-        let mut a = vec![0.0; n];
-        let mut b = vec![0.0; n];
-        let mut c = vec![0.0; n];
-        let mut d = vec![0.0; n];
-        for i in 0..n {
+        // Tridiagonal system a_i T_{i-1} + b_i T_i + c_i T_{i+1} = d_i,
+        // rows [a, b, c, d] in the scratch buffer.
+        let rows = &mut self.scratch;
+        for (i, row) in rows.iter_mut().enumerate().take(n) {
             let m = self.cap[i] / dt;
-            b[i] = m;
-            d[i] = m * self.temperature[i];
+            let mut r = [0.0, m, 0.0, m * self.temperature[i]];
             if i > 0 {
-                a[i] = -self.cond[i - 1];
-                b[i] += self.cond[i - 1];
+                r[0] = -self.cond[i - 1];
+                r[1] += self.cond[i - 1];
             }
             if i + 1 < n {
-                c[i] = -self.cond[i];
-                b[i] += self.cond[i];
+                r[2] = -self.cond[i];
+                r[1] += self.cond[i];
             }
+            *row = r;
         }
-        b[0] += h_eff + h_rad;
-        d[0] += h_eff * t_recovery - q_rad_lin;
+        rows[0][1] += h_eff + h_rad;
+        rows[0][3] += h_eff * t_recovery - q_rad_lin;
         // Thomas algorithm.
         for i in 1..n {
-            let w = a[i] / b[i - 1];
-            b[i] -= w * c[i - 1];
-            d[i] -= w * d[i - 1];
+            let w = rows[i][0] / rows[i - 1][1];
+            rows[i][1] -= w * rows[i - 1][2];
+            rows[i][3] -= w * rows[i - 1][3];
         }
-        let mut t = vec![0.0; n];
-        t[n - 1] = d[n - 1] / b[n - 1];
+        let t = &mut self.temperature;
+        t[n - 1] = rows[n - 1][3] / rows[n - 1][1];
         for i in (0..n - 1).rev() {
-            t[i] = (d[i] - c[i] * t[i + 1]) / b[i];
+            t[i] = (rows[i][3] - rows[i][2] * t[i + 1]) / rows[i][1];
         }
-        self.temperature = t;
     }
 }
 
