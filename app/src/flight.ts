@@ -60,6 +60,11 @@ export class Replay {
   private deployAt: number | null = null;
   private apogeeAt: number;
   private last = new THREE.Quaternion();
+  // Columns split once, not every frame.
+  private px: number[] = [];
+  private py: number[] = [];
+  private pz: number[] = [];
+  private maxThrust = 1;
 
   constructor(
     readonly flight: Flight,
@@ -73,6 +78,10 @@ export class Replay {
     const alt = col(main, "altitude");
     this.pos = this.t.map((_, i) => new THREE.Vector3(east[i] ?? 0, alt[i] ?? 0, -(north[i] ?? 0)));
     this.duration = this.t[this.t.length - 1] ?? 0;
+    this.px = this.pos.map((p) => p.x);
+    this.py = this.pos.map((p) => p.y);
+    this.pz = this.pos.map((p) => p.z);
+    this.maxThrust = Math.max(1, ...col(main, "thrust"));
     this.branchPaths = flight.branches.map((b) => {
       const e = col(b, "east");
       const n = col(b, "north");
@@ -133,17 +142,17 @@ export class Replay {
     const r = s.rocket;
     const main = this.flight.branches[0];
     const t = Math.max(0, Math.min(this.duration, time));
-    const x = at(this.t, this.pos.map((p) => p.x), t);
-    const y = at(this.t, this.pos.map((p) => p.y), t);
-    const z = at(this.t, this.pos.map((p) => p.z), t);
+    const x = at(this.t, this.px, t);
+    const y = at(this.t, this.py, t);
+    const z = at(this.t, this.pz, t);
     s.carrier.position.set(x, y, z);
     // Point along the velocity while climbing; hang under the canopy after.
     const deployed = this.deployAt != null && t >= this.deployAt;
     const dt = 0.05;
     const ahead = new THREE.Vector3(
-      at(this.t, this.pos.map((p) => p.x), t + dt) - x,
-      at(this.t, this.pos.map((p) => p.y), t + dt) - y,
-      at(this.t, this.pos.map((p) => p.z), t + dt) - z,
+      at(this.t, this.px, t + dt) - x,
+      at(this.t, this.py, t + dt) - y,
+      at(this.t, this.pz, t + dt) - z,
     );
     const target = new THREE.Quaternion();
     if (!deployed && t < this.apogeeAt + 1 && ahead.length() > 0.02) {
@@ -152,6 +161,11 @@ export class Replay {
       // Arcing over at apogee before the parachute opens.
       const k = Math.min(1, (t - this.apogeeAt) / 2);
       target.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * k);
+    } else if (deployed) {
+      // Swinging gently under the canopy.
+      const since = t - (this.deployAt ?? t);
+      const swing = 0.16 * Math.exp(-since / 6) + 0.05;
+      target.setFromEuler(new THREE.Euler(swing * 0.6 * Math.sin(t * 0.9 + 1), 0, swing * Math.sin(t * 1.3)));
     }
     this.last.slerp(target, t === 0 ? 1 : 0.25);
     s.carrier.quaternion.copy(this.last);
@@ -168,8 +182,7 @@ export class Replay {
       }
     }
     const thrust = at(this.t, col(main, "thrust"), t);
-    const maxThrust = Math.max(1, ...col(main, "thrust"));
-    r?.setPlume(thrust / maxThrust, performance.now() / 1000);
+    r?.setPlume(thrust / this.maxThrust, performance.now() / 1000);
     s.showRail(t < 1.5 || y < 2);
     const counts = this.branchTimes.map((ts) => {
       const i = ts.findIndex((v) => v > t);

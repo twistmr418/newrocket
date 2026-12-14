@@ -31,6 +31,20 @@ export const STRESS: Ramp = [
   [1.0, "#dc3c3d"],
 ];
 
+/**
+ * Temperature range the heat ramp spans: the flight's own range, but at
+ * least 40 K wide, so a flight that barely warms reads as cool rather than
+ * white-hot.
+ */
+export function heatSpan([lo, hi]: [number, number]): [number, number] {
+  return [lo, Math.max(hi, lo + 40)];
+}
+
+/** Glow from absolute temperature: none below 60 °C, full by about 310 °C. */
+export function heatGlow(kelvin: number): number {
+  return Math.max(0, Math.min(1, (kelvin - 333.15) / 250));
+}
+
 /** Position on the STRESS ramp for a utilisation: 1 % → 0, 10 % → 0.5, 100 % → 1. */
 export function stressPosition(u: number): number {
   return Math.max(0, Math.min(1, (Math.log10(Math.max(u, 1e-6)) + 2) / 2));

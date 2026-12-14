@@ -56,23 +56,28 @@
     <div class="modes" role="radiogroup" aria-label="View">
       <button role="radio" data-mode="model" aria-checked="true">Model</button>
       <button role="radio" data-mode="xray" aria-checked="false">Cut-away</button>
-      <button role="radio" data-mode="heat" aria-checked="false" disabled>Heat</button>
-      <button role="radio" data-mode="stress" aria-checked="false" disabled>Stress</button>
-      <button role="radio" data-mode="verdict" aria-checked="false" disabled>Verdict</button>
       <button role="radio" data-mode="flight" aria-checked="false">Flight</button>
       <button role="radio" data-mode="landings" aria-checked="false" title="Fly the design many times with wind, rail and build spreads, and map where it lands">Landings</button>
+    </div>
+    <div class="modes maps" id="maps" role="radiogroup" aria-label="Colour the rocket by" hidden>
+      <button role="radio" data-map="look" aria-checked="true" title="The parts' own colours and finishes">Look</button>
+      <button role="radio" data-map="heat" aria-checked="false" title="Skin temperature (live during the flight, peak otherwise)">Heat</button>
+      <button role="radio" data-map="stress" aria-checked="false" title="Share of each part's strength used, with the factor of safety">Stress</button>
+      <button role="radio" data-map="verdict" aria-checked="false" title="Pass, marginal, fail or no data for each part">Verdict</button>
     </div>
     <div class="timeline" id="timeline" hidden>
       <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 24 24" width="16" height="16"><path id="playIcon" d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Flight time">
       <div class="modes cams" role="radiogroup" aria-label="Camera">
-        <button role="radio" data-cam="range" aria-checked="true" title="A tracking camera out on the range (C)">Range</button>
+        <button role="radio" data-cam="director" aria-checked="true" title="Starts on the ground, flies up into a chase shot and stops at the peak moment (C)">Director</button>
+        <button role="radio" data-cam="range" aria-checked="false" title="A tracking camera out on the range (C)">Range</button>
         <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C)">Chase</button>
       </div>
       <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
     </div>
   </div>
   <div class="telemetry" id="telemetry" hidden></div>
+  <div class="moment" id="moment" role="status" hidden></div>
 
   <div id="legend" class="legend" hidden></div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>

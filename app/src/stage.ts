@@ -228,6 +228,11 @@ function launcher(height: number, L: number): THREE.Group {
   return g;
 }
 
+export type CamMode = "director" | "range" | "chase";
+
+/** Screen angle of the rocket in the director's chase shot, from horizontal. */
+const CHASE_TILT = THREE.MathUtils.degToRad(25);
+
 export interface Pick {
   index: number;
   point: THREE.Vector3;
@@ -270,7 +275,14 @@ export class Stage {
    * that pans and zooms to keep the rocket in frame, like launch footage.
    * "chase": rides along with the rocket; drag to orbit around it.
    */
-  camMode: "range" | "chase" = "range";
+  camMode: CamMode = "director";
+  /**
+   * Director camera state, set by the replay each frame: `blend` 0 (ground
+   * observer) to 1 (chase), `close` 0..1 eases in towards a paused moment,
+   * `hold` hands the camera to the user (orbit) while paused.
+   */
+  director = { blend: 0, close: 0, hold: false, free: false };
+  private directorDist = 1;
   private rangeCam = new THREE.Vector3();
   /** The tracking camera's aim and zoom, eased like a person on a tripod. */
   private aim: THREE.Vector3 | null = null;
@@ -355,6 +367,17 @@ export class Stage {
       },
       { capture: true, passive: false },
     );
+    // Paused on a moment: the first drag hands the camera to the user.
+    this.renderer.domElement.addEventListener(
+      "pointerdown",
+      () => {
+        if (this.follow && this.camMode === "director" && this.director.hold) {
+          this.director.free = true;
+          this.controls.enabled = true;
+        }
+      },
+      { capture: true },
+    );
     // Any input may change what is shown: draw for a moment after it.
     for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "input", "change", "click"]) {
       window.addEventListener(ev, () => this.invalidate(), { passive: true, capture: true });
@@ -391,6 +414,68 @@ export class Stage {
     }
     this.camera.updateProjectionMatrix();
     this.invalidate();
+  }
+
+  /**
+   * Director: starts as a ground observer (the range camera) and flies up
+   * into a chase shot with the rocket across the screen at 25° from
+   * horizontal, filling most of the frame; eases closer as a paused moment
+   * nears, and hands the camera to the user while paused. Smoothed in the
+   * rocket's frame so the rocket stays in shot at any speed.
+   */
+  private directorFrame(at: THREE.Vector3, L: number) {
+    const d = this.director;
+    const k = reduceMotion ? 1 : 1 - Math.exp(-this.frameDt / 0.35);
+    // Held: finish flying in first, then hand the camera over.
+    const arrived = d.blend >= 1 && this.camera.position.distanceTo(at) < this.directorDist * 1.15;
+    if (d.hold && !arrived) {
+      d.blend = Math.min(1, d.blend + this.frameDt / 1.2);
+      this.invalidate();
+    }
+    if (d.hold && arrived && d.free) {
+      // The user orbits; keep the rocket centred and the horizon level.
+      this.controls.enabled = true;
+      const delta = at.clone().sub(this.controls.target);
+      this.controls.target.add(delta);
+      this.camera.position.add(delta);
+      this.camera.up.lerp(new THREE.Vector3(0, 1, 0), k).normalize();
+      return;
+    }
+    this.controls.enabled = false;
+    const e = d.blend * d.blend * (3 - 2 * d.blend);
+    // Ground observer: the tracking camera's pose.
+    const rangeD = this.rangeCam.distanceTo(at);
+    const rangeFov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(L * 4, 2.2) / 2 / rangeD)), 0.2, 40);
+    // Chase: beside the rocket on the observer's side, rolled so the rocket lies at 25°.
+    const a = new THREE.Vector3(0, 1, 0).transformDirection(this.rocket!.group.matrixWorld);
+    const toCam = this.rangeCam.clone().sub(at);
+    const side = toCam.sub(a.clone().multiplyScalar(toCam.dot(a)));
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize();
+    const fov = 35;
+    const aspect = this.camera.aspect || 1.6;
+    // Side panels cover about 45 % of the width: fill the open middle.
+    const fill = 0.52;
+    const dist = Math.max(L * 0.7, ((L * Math.cos(CHASE_TILT)) / fill / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect)) * (1 - 0.12 * d.close));
+    this.directorDist = dist;
+    const chaseOff = side.clone().multiplyScalar(dist);
+    const back = side; // camera's backward axis (from the rocket towards the camera)
+    const v = back.clone().cross(a).normalize();
+    const chaseUp = a.clone().multiplyScalar(Math.sin(CHASE_TILT)).add(v.multiplyScalar(Math.cos(CHASE_TILT))).normalize();
+    // Blend the two poses, then ease the camera towards it.
+    const rangeOff = this.rangeCam.clone().sub(at);
+    const wantOff = rangeOff.lerp(chaseOff, e);
+    const off = this.camera.position.clone().sub(at);
+    if (off.lengthSq() > 1e6 * L * L || !Number.isFinite(off.x)) off.copy(wantOff);
+    off.lerp(wantOff, k);
+    this.camera.position.copy(at).add(off);
+    const wantUp = new THREE.Vector3(0, 1, 0).lerp(chaseUp, e).normalize();
+    this.camera.up.lerp(wantUp, k).normalize();
+    this.controls.target.copy(at);
+    this.camera.lookAt(at);
+    // Zoom follows the move directly (in log space, so wide and tele feel alike).
+    this.camera.fov = Math.exp(Math.log(rangeFov) + (Math.log(fov) - Math.log(rangeFov)) * e);
+    this.camera.updateProjectionMatrix();
   }
 
   /** Keep drawing frames for `ms` (the scene is only redrawn while something changes). */
@@ -611,12 +696,14 @@ export class Stage {
 
   stopFollow() {
     this.follow = false;
+    this.camera.up.set(0, 1, 0);
+    this.director = { blend: 0, close: 0, hold: false, free: false };
     this.controls.enabled = true;
     this.camera.fov = 35;
     this.camera.updateProjectionMatrix();
   }
 
-  setCamMode(mode: "range" | "chase") {
+  setCamMode(mode: CamMode) {
     this.camMode = mode;
     this.invalidate();
     if (this.follow) this.applyCamMode();
@@ -624,7 +711,8 @@ export class Stage {
 
   private applyCamMode() {
     this.flyTo = null;
-    this.controls.enabled = this.camMode === "chase";
+    this.camera.up.set(0, 1, 0);
+    this.controls.enabled = this.camMode === "chase" || (this.camMode === "director" && this.director.hold);
     if (this.camMode === "chase" && this.rocket) {
       this.camera.fov = 35;
       this.camera.updateProjectionMatrix();
@@ -758,7 +846,9 @@ export class Stage {
       const L = this.rocket.length;
       const at = new THREE.Vector3(0, L / 2, 0);
       this.rocket.group.localToWorld(at);
-      if (this.camMode === "chase") {
+      if (this.camMode === "director") {
+        this.directorFrame(at, L);
+      } else if (this.camMode === "chase") {
         // Keep the rocket centred; the user still orbits around it.
         const delta = at.clone().sub(this.controls.target);
         this.controls.target.add(delta);

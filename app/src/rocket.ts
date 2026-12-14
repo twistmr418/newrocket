@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { HEAT, STRESS, STATUS, sample, stressPosition } from "./ramps";
+import { HEAT, STRESS, STATUS, heatGlow, heatSpan, sample, stressPosition } from "./ramps";
 import type { CadPart } from "./step";
 import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
 import { hardware, type Hardware } from "./hardware";
@@ -431,7 +431,7 @@ export class Rocket {
     this.mode = mode;
     const byComp = new Map<number, ScenePart>();
     for (const sp of scene?.parts ?? []) byComp.set(sp.component, sp);
-    const [lo, hi] = scene ? (t == null ? scene.peak_range : scene.temperature_range) : [0, 1];
+    const [lo, hi] = scene ? heatSpan(t == null ? scene.peak_range : scene.temperature_range) : [0, 1];
     const tmp = new THREE.Color();
     for (const pm of this.meshes) {
       const sp = byComp.get(pm.part.index);
@@ -458,8 +458,8 @@ export class Rocket {
         } else {
           const temp = heatField ? heatAt(heatField, srcVals!, i) : NaN;
           if (Number.isFinite(temp)) {
-            h = (temp - lo) / (hi - lo || 1);
-            c = sample(HEAT, h, tmp);
+            c = sample(HEAT, (temp - lo) / (hi - lo || 1), tmp);
+            h = heatGlow(temp);
           } else {
             c = tmp.set(STATUS.no_data);
           }
