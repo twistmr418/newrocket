@@ -1027,6 +1027,16 @@ async fn export_step(path: String, state: St<'_>) -> Result<Vec<String>, String>
     Ok(out.skipped)
 }
 
+/// Writes printable building templates (fins, rings, fin-line guide) at
+/// true scale, as an HTML page to print from a browser.
+#[tauri::command]
+async fn export_templates(path: String, state: St<'_>) -> Result<(), String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    let page =
+        nr_core::templates::html(&design).ok_or("This design has no fins or rings to cut yet.")?;
+    std::fs::write(&path, page).map_err(|e| format!("{path}: {e}"))
+}
+
 /// Writes a Markdown data sheet of the design for a person or an AI
 /// assistant to review: the last check's results when it checked this
 /// version of the design, otherwise the design and launch site alone.
@@ -1095,6 +1105,7 @@ fn main() {
             set_launch_site,
             export_datasheet,
             export_step,
+            export_templates,
             fit_nose,
             clear_property,
             set_override_children,

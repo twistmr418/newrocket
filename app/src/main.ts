@@ -186,7 +186,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
-  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn"]) $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
   $("launchBtn").title = launchTitle(ws);
@@ -1869,6 +1869,20 @@ $("saveAs").addEventListener("click", () => saveDesign(true));
     if (state.mode === "landings" && landingsData) landingLegend(landingsData);
   });
 }
+$("tplBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base} templates.html`, filters: [{ name: "Web page", extensions: ["html"] }] });
+  if (!path) return;
+  try {
+    await invoke("export_templates", { path });
+  } catch (e) {
+    toast(String(e), "error", 7000);
+    return;
+  }
+  toast("Templates saved. Open them in a browser and print at 100 %: check the 100 mm bar with a ruler.", "info", 7000);
+});
 $("stepBtn").addEventListener("click", async () => {
   if (!state.ws) return;
   ($("exportMenu") as HTMLDetailsElement).open = false;

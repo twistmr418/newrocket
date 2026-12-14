@@ -402,7 +402,7 @@ fn shoulder_section(part_x: f64, sh: &crate::design::Shoulder, top: f64) -> Vec<
 }
 
 /// The fin outline with its through-the-wall tab cut into the root edge.
-fn fin_with_tab(outline: &[[f64; 2]], tab: Option<[f64; 3]>) -> Vec<[f64; 2]> {
+pub(crate) fn fin_with_tab(outline: &[[f64; 2]], tab: Option<[f64; 3]>) -> Vec<[f64; 2]> {
     let mut pts = outline.to_vec();
     let Some([h, l, front]) = tab else {
         return pts;
