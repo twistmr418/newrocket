@@ -188,7 +188,7 @@ export interface SceneData {
 export interface FlightBranch {
   name: string;
   columns: Partial<Record<
-    "time" | "altitude" | "east" | "north" | "zenith" | "azimuth" | "speed" | "mach" | "thrust" | "acceleration" | "aoa" | "air",
+    "time" | "altitude" | "east" | "north" | "zenith" | "azimuth" | "speed" | "mach" | "thrust" | "acceleration" | "aoa" | "air" | "pressure",
     number[]
   >>;
   events: { time: number; kind: string; part: number | null }[];

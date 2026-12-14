@@ -7,10 +7,10 @@ import "./style.css";
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Stage, BODY_COLOURS } from "./stage";
+import { Stage, BODY_COLOURS, type CamMode } from "./stage";
 import { Rocket, type ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
-import { HEAT, STRESS, STATUS, css } from "./ramps";
+import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
 import { FlightPlots } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
@@ -23,7 +23,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Mode = "model" | "xray" | "heat" | "stress" | "verdict" | "flight" | "landings";
+type Mode = "model" | "xray" | "flight" | "landings";
+type MapKind = "look" | "heat" | "stress" | "verdict";
 
 const state = {
   ws: null as Workspace | null,
@@ -39,6 +40,14 @@ const state = {
   log: null as FlightLog | null,
   playing: false,
   clock: 0,
+  /** What the rocket is coloured by, once checked. */
+  map: "look" as MapKind,
+  /** The moment the director camera slows down and stops at, if any. */
+  pauseAt: null as Moment | null,
+  /** Stopped at that moment (the user looks around, then resumes). */
+  held: false,
+  /** Wall time (ms) of lift-off in the replay, for the director's move. */
+  liftWall: 0,
   rate: 3,
   lastFrame: 0,
 };
@@ -135,9 +144,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     state.selected = null;
     state.flight = null;
     $("verdict").hidden = true;
-    for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) {
-      b.disabled = ["heat", "stress", "verdict"].includes(b.dataset.mode ?? "");
-    }
+    setMap("look");
   } else {
     // An edit changes the flight: fly it again when asked.
     state.flight = null;
@@ -303,7 +310,7 @@ async function runCheck() {
   state.clock = 0;
   renderTree();
   renderInspector();
-  applyMode("heat");
+  setMap("heat");
   stage.invalidate(1200);
 }
 
@@ -1171,27 +1178,43 @@ function legend(mode: Mode) {
   const l = $("legend");
   const sc: SceneData | null = state.check?.scene ?? null;
   if (mode === "landings") return;
-  const show = sc && (["heat", "stress", "verdict"].includes(mode) || (mode === "flight" && sc));
-  if (!show || !sc) {
+  if (!sc || state.map === "look") {
     l.hidden = true;
     return;
   }
   l.hidden = false;
-  if (mode === "heat" || mode === "flight") {
-    const live = mode === "flight" || state.clock > 0;
-    const [lo, hi] = live ? sc.temperature_range : sc.peak_range;
+  if (state.map === "heat") {
+    const live = mode === "flight";
+    const [lo, hi] = heatSpan(live ? sc.temperature_range : sc.peak_range);
     l.innerHTML = `${live ? "Skin temperature" : "Peak skin temperature"}<div class="ramp" style="background:${css(HEAT)}"></div><div class="ends"><span>${fmt.c(lo)}</span><span>${fmt.c(hi)}</span></div>`;
-  } else if (mode === "stress") {
-    l.innerHTML = `Stress × factor of safety ÷ strength, log scale<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>1 %</span><span>10 %</span><span>100 %, at the limit</span></div>`;
+  } else if (state.map === "stress") {
+    l.innerHTML = `${mode === "flight" ? "Peak stress over the flight" : "Peak stress"} × factor of safety ÷ strength, log scale<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>1 %</span><span>10 %</span><span>100 %, at the limit</span></div>`;
   } else {
     l.innerHTML = `<div class="row">${(["pass", "marginal", "fail", "no_data"] as const).map((k) => `<span><i style="background:${STATUS[k]}"></i>${STATUS_LABEL[k]}</span>`).join("")}</div>`;
   }
 }
 
-function colourFor(mode: Mode): ColourMode {
-  if (mode === "heat" || mode === "stress" || mode === "verdict") return mode;
-  return mode === "flight" && state.check ? "heat" : "model";
+function colourFor(_mode: Mode): ColourMode {
+  if (!state.check) return "model";
+  return state.map === "look" ? "model" : state.map;
 }
+
+/** Colour the rocket by heat, stress or verdict (after a check), in any view. */
+function setMap(map: MapKind) {
+  state.map = map;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.setAttribute("aria-checked", String(b.dataset.map === map));
+  $("maps").hidden = !state.check || state.mode === "landings";
+  const r = stage.rocket;
+  if (r) {
+    const cm = colourFor(state.mode);
+    r.colour(cm, state.check?.scene ?? null, state.mode === "flight" ? state.clock : null);
+    stage.setBloom(cm === "heat" ? 0.6 : 0.25);
+  }
+  state.pauseAt = state.mode === "flight" ? peakMoment() : null;
+  legend(state.mode);
+  stage.invalidate();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.addEventListener("click", () => setMap(b.dataset.map as MapKind));
 
 function applyMode(mode: Mode) {
   stage.invalidate(1200);
@@ -1203,20 +1226,22 @@ function applyMode(mode: Mode) {
     stage.setLandings(null);
     stage.toHero();
   }
-  if (mode !== "flight" && mode !== "heat") {
+  if (mode !== "flight") {
     state.playing = false;
     state.clock = 0;
   }
-  if (prev !== mode && (mode === "flight" || prev === "heat")) state.clock = 0;
+  if (prev !== mode && mode === "flight") state.clock = 0;
+  $("moment").hidden = true;
   const r = stage.rocket;
   if (!r) return;
   const sc = state.check?.scene ?? null;
   const cm = colourFor(mode);
   r.setXray(mode === "xray");
-  r.colour(cm, sc, mode === "flight" || state.clock > 0 ? state.clock : null);
-  stage.setBloom(cm === "heat" ? 0.9 : 0.25);
-  $("timeline").hidden = !(mode === "flight" || (mode === "heat" && sc));
-  $("telemetry").hidden = !(mode === "flight" || (mode === "heat" && sc));
+  r.colour(cm, sc, mode === "flight" ? state.clock : null);
+  stage.setBloom(cm === "heat" ? 0.6 : 0.25);
+  $("timeline").hidden = mode !== "flight";
+  $("telemetry").hidden = mode !== "flight";
+  $("maps").hidden = !sc || mode === "landings";
   $("dock").classList.toggle("compact", $("timeline").hidden);
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
   $<HTMLInputElement>("scrub").value = "0";
@@ -1294,6 +1319,7 @@ async function startFlight() {
   const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
   state.replay = new Replay(state.flight, stage, recovery);
   state.clock = 0;
+  restartDirector();
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
   state.playing = !reduceMotion;
   renderTelemetry(state.replay.seek(0));
@@ -1302,6 +1328,8 @@ async function startFlight() {
 }
 
 function stopFlight() {
+  state.held = false;
+  $("moment").hidden = true;
   state.replay?.reset();
   state.replay = null;
   state.plots = null;
@@ -1336,11 +1364,6 @@ function renderTelemetry(t: Telemetry | null) {
       <div class="readout"><b>${t.mach.toFixed(2)}</b><span>Mach</span></div>
       ${Number.isFinite(t.air) ? `<div class="readout"><b>${(t.air - 273.15).toFixed(0)}<small>°C</small></b><span>Outside air</span></div>` : ""}
       ${state.check ? `<div class="readout"><b>${hottest(t.time)}</b><span>Hottest skin</span></div>` : ""}`;
-  } else if (state.mode === "heat" && state.check) {
-    const shown = state.clock > 0 ? state.clock : null;
-    el.innerHTML = `
-      <div class="readout"><b>${shown == null ? "Peak" : `T+${shown.toFixed(1)}<small>s</small>`}</b><span>${shown == null ? "Hottest moment of each part" : "Flight time"}</span></div>
-      <div class="readout"><b>${hottest(shown)}</b><span>Hottest skin</span></div>`;
   } else {
     el.innerHTML = "";
   }
@@ -1374,6 +1397,71 @@ function updatePlayIcon() {
   $("play").setAttribute("aria-label", state.playing ? "Pause" : "Play");
 }
 
+interface Moment {
+  time: number;
+  title: string;
+  detail: string;
+}
+
+/**
+ * Where the director stops: the hottest moment for the heat map, the
+ * moment of maximum dynamic pressure (the peak aerodynamic load, which
+ * drives most structural stress) for the stress map.
+ */
+function peakMoment(): Moment | null {
+  const sc = state.check?.scene;
+  const f = state.flight?.branches[0];
+  if (!f || state.map === "look" || state.map === "verdict") return null;
+  if (state.map === "heat" && sc) {
+    let best: { t: number; k: number; part: string } | null = null;
+    for (const p of sc.parts)
+      for (const s of p.stations)
+        for (const [t, k] of s.history) if (!best || k > best.k) best = { t, k, part: p.name };
+    if (!best) return null;
+    return { time: best.t, title: "Peak heating", detail: `Hottest skin ${(best.k - 273.15).toFixed(0)} °C, on the ${shown(best.part).toLowerCase()}.` };
+  }
+  if (state.map === "stress") {
+    const t = f.columns.time ?? [];
+    const p = f.columns.pressure ?? [];
+    const m = f.columns.mach ?? [];
+    let bi = -1;
+    let bq = 0;
+    for (let i = 0; i < t.length; i++) {
+      // q = γ/2 · p · M² for air.
+      const q = 0.7 * (p[i] ?? NaN) * (m[i] ?? 0) ** 2;
+      if (q > bq) {
+        bq = q;
+        bi = i;
+      }
+    }
+    if (bi < 0) return null;
+    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${(bq / 1000).toFixed(1)} kPa dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
+  }
+  return null;
+}
+
+function showMoment(m: Moment | null) {
+  const el = $("moment");
+  if (!m) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<div><b>${esc(m.title)}</b><span>T+${m.time.toFixed(2)} s. ${esc(m.detail)} Drag to look around.</span></div><button class="primary" id="resume">Resume</button>`;
+  $("resume").addEventListener("click", resume);
+}
+
+function resume() {
+  state.held = false;
+  stage.director.hold = false;
+  stage.director.free = false;
+  $("moment").hidden = true;
+  state.pauseAt = null; // stop once per run
+  state.playing = true;
+  updatePlayIcon();
+  stage.invalidate();
+}
+
 function seek(t: number) {
   state.clock = t;
   const d = duration();
@@ -1382,13 +1470,9 @@ function seek(t: number) {
   const sc = state.check?.scene ?? null;
   if (state.mode === "flight" && state.replay) {
     const tel = state.replay.seek(t);
-    if (sc && r) r.colour("heat", sc, t);
+    if (sc && r && state.map === "heat") r.colour("heat", sc, t);
     renderTelemetry(tel);
     state.plots?.cursor(t);
-  } else if (state.mode === "heat" && sc && r) {
-    r.colour("heat", sc, t);
-    renderTelemetry(null);
-    legend("heat");
   }
 }
 
@@ -1397,24 +1481,71 @@ stage.onFrame = (now) => {
   state.lastFrame = now;
   if (!state.playing) return false;
   const d = duration();
-  if (d <= 0) return;
-  let t = state.clock + dt * state.rate;
+  if (d <= 0) return false;
+  let rate = state.rate;
+  const pause = state.mode === "flight" && stage.camMode === "director" ? state.pauseAt : null;
+  if (pause && state.clock < pause.time) {
+    // Slow down over the last stretch before the moment (about 1.5 s of
+    // screen time at full speed), and ease the camera in.
+    const left = (pause.time - state.clock) / state.rate;
+    const s = Math.min(1, left / 1.5);
+    rate = state.rate * Math.max(0.06, s * s);
+    stage.director.close = 1 - s;
+  }
+  let t = state.clock + dt * rate;
+  if (pause && state.clock < pause.time && t >= pause.time) {
+    t = pause.time;
+    state.playing = false;
+    state.held = true;
+    stage.director.hold = true;
+    updatePlayIcon();
+    showMoment(pause);
+  }
   if (t >= d) {
     t = d;
     state.playing = false;
     updatePlayIcon();
   }
+  if (state.clock <= 0.02 && t > 0.02) state.liftWall = now;
+  // The director rises from the ground into the chase over about 3.5 s.
+  // The director rises from the ground into the chase over about 3.5 s, and
+  // always arrives by the moment it stops at.
+  if (state.liftWall) {
+    const byWall = (now - state.liftWall) / 3500;
+    const byMoment = pause ? t / Math.max(0.1, pause.time * 0.85) : 0;
+    stage.director.blend = Math.min(1, Math.max(byWall, byMoment));
+  }
   seek(t);
   return true;
 };
 
+function restartDirector() {
+  state.liftWall = 0;
+  state.held = false;
+  stage.director.blend = 0;
+  stage.director.close = 0;
+  stage.director.hold = false;
+  stage.director.free = false;
+  state.pauseAt = peakMoment();
+  $("moment").hidden = true;
+}
+
 $("play").addEventListener("click", () => {
   if (duration() <= 0) return;
-  if (!state.playing && state.clock >= duration() - 1e-6) seek(0);
+  if (state.held) return resume();
+  if (!state.playing && state.clock >= duration() - 1e-6) {
+    restartDirector();
+    seek(0);
+  }
   state.playing = !state.playing;
   updatePlayIcon();
 });
 $("scrub").addEventListener("input", (e) => {
+  if (state.held) {
+    state.held = false;
+    stage.director.hold = false;
+    $("moment").hidden = true;
+  }
   state.playing = false;
   updatePlayIcon();
   seek((Number((e.target as HTMLInputElement).value) / 1000) * duration());
@@ -1426,12 +1557,12 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data
     applyMode(b.dataset.mode as Mode);
   });
 }
-function setCam(cam: "range" | "chase") {
+function setCam(cam: CamMode) {
   stage.setCamMode(cam);
   for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) b.setAttribute("aria-checked", String(b.dataset.cam === cam));
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
-  b.addEventListener("click", () => setCam(b.dataset.cam as "range" | "chase"));
+  b.addEventListener("click", () => setCam(b.dataset.cam as CamMode));
 }
 function launchTitle(ws: Workspace): string {
   const l = ws.launch;
@@ -1534,8 +1665,8 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "f") {
     stage.frame(state.selected);
   } else if (k === "c" && state.mode === "flight") {
-    setCam(stage.camMode === "range" ? "chase" : "range");
-  } else if (e.key === " " && (state.mode === "flight" || state.mode === "heat")) {
+    setCam(stage.camMode === "director" ? "range" : stage.camMode === "range" ? "chase" : "director");
+  } else if (e.key === " " && state.mode === "flight") {
     e.preventDefault();
     $("play").click();
   }

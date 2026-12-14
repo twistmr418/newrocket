@@ -6,7 +6,7 @@ try:
     time.sleep(5); hook(d)
     click(d, "#open"); dialog(EX); time.sleep(6); report(d, "open")
     click(d, "#run"); time.sleep(25); report(d, "check")
-    click(d, "[data-mode=stress]"); time.sleep(2); shot(d, "50-stress")
+    js(d, "document.querySelector('[data-map=stress]').click()"); time.sleep(2); shot(d, "50-stress")
     print("legend:", js(d, "return document.getElementById('legend').innerText"))
     # launch site
     js(d, "document.getElementById('launchBtn').click()"); time.sleep(1)
