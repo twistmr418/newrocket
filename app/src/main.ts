@@ -16,7 +16,7 @@ import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
-import { AXES, longestAxis, measure, readStep, type Axis, type CadPart, type RawMesh } from "./step";
+import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -104,6 +104,22 @@ const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" | "g" | "
   cordlength: { label: "Cord length", unit: "m" },
   tabheight: { label: "Tab height", unit: "mm" },
   tablength: { label: "Tab length", unit: "mm" },
+  aftshoulderlength: { label: "Shoulder length", unit: "mm" },
+  aftshoulderradius: { label: "Shoulder radius", unit: "mm" },
+  aftshoulderthickness: { label: "Shoulder wall", unit: "mm" },
+  foreshoulderlength: { label: "Fore shoulder length", unit: "mm" },
+  foreshoulderradius: { label: "Fore shoulder radius", unit: "mm" },
+  foreshoulderthickness: { label: "Fore shoulder wall", unit: "mm" },
+};
+
+/** Nose and transition profiles, with what their shape parameter does. */
+const SHAPES: Record<string, { label: string; param?: [number, number, string] }> = {
+  conical: { label: "Conical" },
+  ogive: { label: "Ogive", param: [0, 1, "1 is a tangent ogive; smaller values blend towards a cone."] },
+  ellipsoid: { label: "Ellipsoid" },
+  power: { label: "Power series", param: [0, 1, "0.5 is a ½-power nose; 1 is a cone."] },
+  parabolic: { label: "Parabolic series", param: [0, 1, "1 is a full parabola; 0 is a cone."] },
+  haack: { label: "Haack series", param: [0, 1 / 3, "0 is Von Kármán (least drag for its length and base); 0.333 is LV-Haack."] },
 };
 
 const KIND: Record<string, string> = {
@@ -626,6 +642,16 @@ function partPanel(p: PartInfo): string {
     out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
     if (resettable) out += `<div class="build-row"><button id="resetSize" class="ghost" title="${p.kind === "parachute" ? "Size the canopy for about 5 m/s descent with the rocket's dry mass" : "Back to the size this part gets when added, for the tube it sits in"}">Reset to recommended size</button></div>`;
   }
+  if (state.ws?.editable && (p.kind === "nosecone" || p.kind === "transition")) {
+    const shape = p.properties.find(([k]) => k === "shape")?.[1] ?? "ogive";
+    const param = Number(p.properties.find(([k]) => k === "shapeparameter")?.[1] ?? 1);
+    const meta = SHAPES[shape];
+    out += `<h3>Shape</h3><div class="fields">
+      <label for="pShape">Profile</label><select id="pShape">${Object.entries(SHAPES).map(([k, v]) => `<option value="${k}" ${k === shape ? "selected" : ""}>${v.label}</option>`).join("")}</select>
+      ${meta?.param ? `<label for="pParam">Shape parameter</label><div class="unit-input"><input id="pParam" type="number" min="${meta.param[0]}" max="${meta.param[1].toFixed(3)}" step="0.01" value="${Number.isFinite(param) ? Number(param.toFixed(3)) : 1}"></div>` : ""}
+    </div>${meta?.param ? `<p class="sub small">${meta.param[2]}</p>` : ""}`;
+    if (p.kind === "nosecone") out += `<div class="build-row"><button id="matchCad" class="ghost" title="Read a nose cone from a STEP file and set this nose to the closest shape, length and diameter">Match a CAD nose (STEP)…</button></div>`;
+  }
   if (state.ws?.editable && /finset$/.test(p.kind) && p.kind !== "tubefinset") {
     const tabs = Number(p.properties.find(([k]) => k === "tabheight")?.[1] ?? 0) > 0;
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
@@ -816,6 +842,20 @@ function wireBuildSection(p: PartInfo) {
   document.getElementById("moveFwd")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: -1 }));
   document.getElementById("moveAft")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: 1 }));
   document.getElementById("resetSize")?.addEventListener("click", () => applyEdit("reset_size", { id: p.id }));
+  document.getElementById("pShape")?.addEventListener("change", (e) => {
+    const shape = (e.target as HTMLSelectElement).value;
+    void applyEdit("edit_part", { id: p.id, property: "shape", value: shape }).then(() => {
+      // Each shape's own default: a tangent ogive, a ½-power, a full parabola, Von Kármán.
+      const d: Record<string, string> = { ogive: "1", power: "0.5", parabolic: "1", haack: "0" };
+      if (d[shape]) return applyEdit("edit_part", { id: p.id, property: "shapeparameter", value: d[shape] });
+    });
+  });
+  const param = document.getElementById("pParam") as HTMLInputElement | null;
+  param?.addEventListener("change", () => {
+    const v = Math.min(Number(param.max), Math.max(0, Number(param.value)));
+    if (Number.isFinite(v)) applyEdit("edit_part", { id: p.id, property: "shapeparameter", value: String(v) });
+  });
+  document.getElementById("matchCad")?.addEventListener("click", () => matchCadNose(p));
   document.getElementById("finTabs")?.addEventListener("change", (e) => void applyEdit("set_fin_tabs", { id: p.id, on: (e.target as HTMLInputElement).checked }).then(renderInspector));
   const off = document.getElementById("placeOff") as HTMLInputElement | null;
   const method = document.getElementById("placeMethod") as HTMLSelectElement | null;
@@ -895,6 +935,90 @@ async function loadCad(ws: Workspace) {
   stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
+}
+
+interface NoseFit {
+  shape: string;
+  parameter: number;
+  length: number;
+  radius: number;
+  rms: number;
+  max_error: number;
+  shoulder: [number, number] | null;
+  others: [string, number, number][];
+  curve: [number, number][];
+}
+
+/** The measured part with its narrow end forward, along its longest axis. */
+function noseAlong(meshes: RawMesh[]): CadPart {
+  const a = longestAxis(meshes).replace("-", "");
+  const ends = (part: CadPart) => {
+    const prof = radiusProfile(part);
+    const n = Math.max(1, Math.floor(prof.length / 10));
+    const avg = (q: [number, number][]) => q.reduce((s, x) => s + x[1], 0) / q.length;
+    return avg(prof.slice(0, n)) - avg(prof.slice(-n));
+  };
+  const fwd = measure(meshes, a as Axis);
+  const back = measure(meshes, `-${a}` as Axis);
+  return ends(fwd) <= ends(back) ? fwd : back;
+}
+
+function fitChart(profile: [number, number][], fit: NoseFit): string {
+  const L = Math.max(fit.length + (fit.shoulder?.[0] ?? 0), ...profile.map((q) => q[0]));
+  const R = fit.radius * 1.15;
+  const W = 520, H = Math.max(90, Math.min(220, (W * R) / L + 20));
+  const x = (v: number) => 10 + (v / L) * (W - 20);
+  const y = (v: number) => H - 10 - (v / R) * (H - 20);
+  const dots = profile.map(([a, b]) => `<circle cx="${x(a).toFixed(1)}" cy="${y(b).toFixed(1)}" r="2.2"/>`).join("");
+  const line = fit.curve.map(([a, b], i) => `${i ? "L" : "M"}${x(a).toFixed(1)},${y(b).toFixed(1)}`).join("");
+  const sh = fit.shoulder ? `<path class="fit-sh" d="M${x(fit.length).toFixed(1)},${y(fit.shoulder[1]).toFixed(1)}H${x(fit.length + fit.shoulder[0]).toFixed(1)}"/>` : "";
+  return `<svg class="fit-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Measured profile and the matched shape">
+    <path class="fit-axis" d="M10,${H - 10}H${W - 10}"/>${dots}<path class="fit-line" d="${line}"/>${sh}</svg>
+    <div class="fit-key"><span class="k-dot"></span>Your CAD model <span class="k-line"></span>Matched shape</div>`;
+}
+
+async function matchCadNose(p: PartInfo) {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "STEP CAD file", extensions: ["step", "stp", "STEP", "STP"] }] });
+  if (typeof path !== "string") return;
+  const file = path.split(/[\\/]/).pop() ?? path;
+  toast(`Reading ${file}…`, "info", 20000);
+  let part: CadPart;
+  try {
+    const bytes = await invoke<ArrayBuffer>("read_step", { path });
+    part = noseAlong(await readStep(new Uint8Array(bytes)));
+  } catch (e) {
+    toast(`Can't read ${file}: ${String(e)}`, "error", 9000);
+    return;
+  }
+  const profile = radiusProfile(part);
+  const fit = await call<NoseFit>("fit_nose", { profile });
+  $("toast").hidden = true;
+  if (!fit) return;
+  const d = $<HTMLDialogElement>("stepDialog");
+  const name = (s: string, q: number) => `${SHAPES[s]?.label ?? s}${SHAPES[s]?.param ? `, parameter ${q.toFixed(2)}` : ""}`;
+  const good = fit.max_error < 0.02 * fit.radius;
+  d.innerHTML = `<form method="dialog" class="mp-head">
+      <h2>Match a CAD nose</h2>
+      <p class="sub small">${esc(file)}: the closest of OpenRocket's nose shapes, for the aerodynamics, heating and stress checks.</p>
+    </form>
+    <div class="step-body">
+      ${fitChart(profile, fit)}
+      <div class="readouts">
+        <div class="readout"><b>${esc(SHAPES[fit.shape]?.label ?? fit.shape)}</b><span>${SHAPES[fit.shape]?.param ? `Parameter ${fit.parameter.toFixed(2)}` : "Shape"}</span></div>
+        <div class="readout"><b>${fmt.mm(fit.length)}<small>mm</small></b><span>Long, tip to base</span></div>
+        <div class="readout"><b>${fmt.mm(fit.radius * 2)}<small>mm</small></b><span>Base diameter</span></div>
+        <div class="readout"><b>${(fit.max_error * 1000).toFixed(2)}<small>mm</small></b><span>Largest difference</span></div>
+      </div>
+      <p class="sub small">${good ? "A close match." : "Not a close match: the checks will use the nearest shape, so treat heating and drag near the tip as approximate."} ${fit.shoulder ? `Shoulder behind the base: ${fmt.mm(fit.shoulder[0])} mm long, ${fmt.mm(fit.shoulder[1] * 2)} mm across. ` : ""}Next closest: ${fit.others.slice(0, 2).map(([s, q, e]) => `${name(s, q)} (${(e * 1000).toFixed(2)} mm RMS)`).join("; ")}.</p>
+    </div>
+    <div class="step-actions"><button class="ghost" id="fitCancel">Cancel</button><button class="primary" id="fitUse">Use this shape</button></div>`;
+  d.showModal();
+  $("fitCancel").addEventListener("click", () => d.close());
+  $("fitUse").addEventListener("click", async () => {
+    await applyEdit("apply_nose_fit", { id: p.id, shape: fit.shape, parameter: fit.parameter, length: fit.length, radius: fit.radius, shoulder: fit.shoulder });
+    d.close();
+    toast(`${p.name}: ${name(fit.shape, fit.parameter)}, ${fmt.mm(fit.length)} mm long, ${fmt.mm(fit.radius * 2)} mm across.`);
+  });
 }
 
 async function importStep(parent: PartInfo) {
