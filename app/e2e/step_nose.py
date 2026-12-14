@@ -8,6 +8,7 @@ try:
     click(d, "#open"); dialog(EX); time.sleep(6)
     select_part(d, "Nose cone"); time.sleep(1.5)
     shot(d, "91-shape-section")
+    js(d, "document.getElementById('matchCad').scrollIntoView({block:'center'})"); time.sleep(0.5)
     click(d, "#matchCad"); dialog("/tmp/nosecad/vk-nose.step")
     env = dict(os.environ, DISPLAY=":99")
     for w in subprocess.run(["xdotool", "search", "--name", "^(Open|Select).*"], env=env, capture_output=True, text=True).stdout.split():

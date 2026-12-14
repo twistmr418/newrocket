@@ -51,7 +51,7 @@ def hook(d, _unused=None):
       new MutationObserver(()=>{const t=document.getElementById('toast');if(!t.hidden&&t.textContent!==__toasts[__toasts.length-1])__toasts.push(t.textContent)}).observe(document.getElementById('toast'),{attributes:true,childList:true,subtree:true,characterData:true});""")
 
 def _dialog_open(env):
-    r = subprocess.run(["xdotool", "search", "--name", "^(Open|Save|Choose|Select).*"], env=env, capture_output=True, text=True)
+    r = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^(Open|Save|Choose|Select).*"], env=env, capture_output=True, text=True)
     return bool(r.stdout.strip())
 
 def dialog(path, wait=2.5, save=False):
@@ -60,7 +60,7 @@ def dialog(path, wait=2.5, save=False):
     time.sleep(wait)
     subprocess.run(["xclip", "-selection", "clipboard"], input=path.encode(), env=env)
     for attempt in range(4):
-        w = subprocess.run(["xdotool", "search", "--name", "^(Open|Save|Choose|Select).*"], env=env, capture_output=True, text=True).stdout.split()
+        w = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^(Open|Save|Choose|Select).*"], env=env, capture_output=True, text=True).stdout.split()
         if not w and attempt > 0: return
         if w: subprocess.run(["xdotool", "windowfocus", w[-1]], env=env, stderr=subprocess.DEVNULL); time.sleep(0.3)
         if not save:
