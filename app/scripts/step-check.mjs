@@ -11,7 +11,7 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const out = path.join(os.tmpdir(), "nr-step-check.mjs");
 await build({ entryPoints: ["src/step.ts"], bundle: true, format: "esm", platform: "node", outfile: out, external: ["occt-import-js", "*.wasm?url"], logLevel: "error" });
-const { measure, longestAxis } = await import(out);
+const { measure, longestAxis, radiusProfile } = await import(out);
 const occt = await require("occt-import-js")();
 const dir = path.dirname(require.resolve("occt-import-js/package.json")) + "/test/testfiles";
 const read = (f) => {
@@ -76,6 +76,17 @@ const readOwn = (f) => {
   const q = measure(sled, "-z");
   near("sled volume m³", q.volume, 36986.94e-9, 5e-3);
   near("sled cg m", q.cg, 0.06, 2e-3);
+}
+{
+  // Von Kármán nose made in CadQuery: 160 mm long, 54 mm base, tip towards
+  // −Y, with a 40 mm shoulder. The measured outline follows the formula.
+  const p = measure(readOwn("vk-nose.step"), "-y");
+  const L = 0.16, R = 0.027;
+  const vk = (x) => { const th = Math.acos(1 - 2 * x / L); return R * Math.sqrt((th - Math.sin(2 * th) / 2) / Math.PI); };
+  let worst = 0;
+  for (const [x, r] of radiusProfile(p)) if (x < L) worst = Math.max(worst, Math.abs(r - vk(x)));
+  near("nose outline worst error m (want ≤ 0.1 mm)", Math.max(worst, 1e-4), 1e-4, 1e-9);
+  near("nose with shoulder length m", p.length, 0.2, 1e-4);
 }
 // Our own STEP export, read back by OpenCascade: every solid closed, named
 // and with the volume of the part it stands for.

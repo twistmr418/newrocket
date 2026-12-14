@@ -186,3 +186,44 @@ export async function readStep(bytes: Uint8Array): Promise<RawMesh[]> {
   if (!r.success || !r.meshes.length) throw new Error("this file has no solid parts OpenCascade can read");
   return r.meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array }));
 }
+
+/**
+ * The outside radius along a measured part, from its front end: the
+ * largest distance from the axis in each of `bins` slices (at the point
+ * where it was found), sampling along
+ * every triangle edge so long faces with few vertices still count. Pairs
+ * of (distance from the front, radius), m; empty slices are left out.
+ */
+export function radiusProfile(part: CadPart, bins = 160): [number, number][] {
+  const pos = part.geometry.getAttribute("position");
+  const index = part.geometry.getIndex();
+  const L = part.length;
+  if (!index || !(L > 0)) return [];
+  const best = new Float64Array(bins).fill(-1);
+  const at = new Float64Array(bins);
+  const step = L / bins / 4;
+  const add = (x: number, r: number) => {
+    const k = Math.min(bins - 1, Math.max(0, Math.floor((x / L) * bins)));
+    if (r > best[k]) {
+      best[k] = r;
+      at[k] = x;
+    }
+  };
+  const ix = index.array;
+  for (let t = 0; t < ix.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const i = ix[t + e], j = ix[t + ((e + 1) % 3)];
+      const ax = pos.getX(i), ay = -pos.getY(i), az = pos.getZ(i);
+      const bx = pos.getX(j), by = -pos.getY(j), bz = pos.getZ(j);
+      const n = Math.max(1, Math.ceil(Math.abs(by - ay) / step));
+      for (let s = 0; s <= n; s++) {
+        const f = s / n;
+        add(ay + (by - ay) * f, Math.hypot(ax + (bx - ax) * f, az + (bz - az) * f));
+      }
+    }
+  }
+  const out: [number, number][] = [];
+  // Each slice's widest point, where it was found.
+  for (let k = 0; k < bins; k++) if (best[k] >= 0) out.push([at[k], best[k]]);
+  return out;
+}

@@ -954,6 +954,43 @@ async fn run_check(
     Ok(reply)
 }
 
+/// The OpenRocket nose shape closest to a profile measured from a CAD
+/// model: (distance from the tip, radius) pairs in m.
+#[tauri::command]
+fn fit_nose(profile: Vec<[f64; 2]>) -> Result<nr_core::nosefit::NoseFit, String> {
+    nr_core::nosefit::fit(&profile)
+        .ok_or_else(|| "The model has no nose-like profile to match.".into())
+}
+
+/// Gives a nose cone a fitted shape, length and base radius (and the
+/// shoulder found behind the base), as one undo step.
+#[tauri::command]
+async fn apply_nose_fit(
+    id: String,
+    shape: String,
+    parameter: f64,
+    length: f64,
+    radius: f64,
+    shoulder: Option<[f64; 2]>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        f.set(&id, "shape", &shape)?;
+        f.set(
+            &id,
+            "shapeparameter",
+            &format!("{:.4}", parameter.clamp(0.0, 1.0)),
+        )?;
+        f.set(&id, "length", &format!("{length:.6}"))?;
+        f.set(&id, "aftradius", &format!("{radius:.6}"))?;
+        if let Some([l, r]) = shoulder {
+            f.set(&id, "aftshoulderlength", &format!("{l:.6}"))?;
+            f.set(&id, "aftshoulderradius", &format!("{r:.6}"))?;
+        }
+        Ok(())
+    })
+}
+
 /// Writes the rocket's solid parts as a STEP file for CAD; returns the
 /// names of the parts with no solid shape to write.
 #[tauri::command]
@@ -1035,6 +1072,8 @@ fn main() {
             set_launch_site,
             export_datasheet,
             export_step,
+            fit_nose,
+            apply_nose_fit,
             move_part,
             reset_size,
             set_fin_tabs,

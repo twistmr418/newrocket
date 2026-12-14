@@ -51,6 +51,24 @@ pub const EDITABLE: &[&str] = &[
     "cordlength",
     "tabheight",
     "tablength",
+    "shape",
+    "shapeparameter",
+    "aftshoulderradius",
+    "aftshoulderlength",
+    "aftshoulderthickness",
+    "foreshoulderradius",
+    "foreshoulderlength",
+    "foreshoulderthickness",
+];
+
+/// Nose cone and transition shapes, as OpenRocket names them.
+pub const SHAPES: &[&str] = &[
+    "conical",
+    "ogive",
+    "ellipsoid",
+    "power",
+    "parabolic",
+    "haack",
 ];
 
 fn escape(s: &str) -> String {
@@ -284,6 +302,10 @@ impl OrkFile {
         let v = value.trim();
         let ok = if property.ends_with("radius") && v == "auto" {
             true
+        } else if property == "shape" {
+            SHAPES.contains(&v)
+        } else if property == "shapeparameter" {
+            v.parse::<f64>().is_ok_and(|x| (0.0..=1.0).contains(&x))
         } else if property == "fincount" {
             v.parse::<u32>().is_ok_and(|n| (1..=64).contains(&n))
         } else {
@@ -470,6 +492,30 @@ impl OrkFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nose_shape_and_shoulder_are_editable() {
+        let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();
+        let d = crate::ork::parse_xml(&f.xml).unwrap();
+        let nose = d
+            .components
+            .iter()
+            .find(|c| c.kind == "nosecone")
+            .unwrap()
+            .id
+            .clone();
+        f.set(&nose, "shape", "haack").unwrap();
+        f.set(&nose, "shapeparameter", "0").unwrap();
+        f.set(&nose, "aftshoulderlength", "0.05").unwrap();
+        assert!(f.set(&nose, "shape", "banana").is_err());
+        assert!(f.set(&nose, "shapeparameter", "2").is_err());
+        let d = crate::ork::parse_xml(&f.xml).unwrap();
+        let c = d.components.iter().find(|c| c.id == nose).unwrap();
+        assert!(
+            matches!(&c.geometry, crate::design::Geometry::NoseCone { shape, .. } if shape == "haack")
+        );
+        assert!((c.shoulders[0].length - 0.05).abs() < 1e-12);
+    }
 
     #[test]
     fn launch_site_round_trips_and_drops_stale_flights() {

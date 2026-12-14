@@ -380,3 +380,12 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 #exportMenu .pop { left: 0; right: auto; gap: 4px; padding: 8px; }
 #exportMenu .pop button { display: grid; gap: 2px; text-align: left; white-space: normal; padding: 8px 10px; font-weight: 600; }
 #exportMenu .pop button small { font-weight: 400; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.fit-chart { width: 100%; height: auto; display: block; margin: 4px 0 2px; }
+.fit-chart circle { fill: var(--muted); opacity: .55; }
+.fit-chart .fit-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.fit-chart .fit-sh { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
+.fit-chart .fit-axis { stroke: var(--line-2); stroke-width: 1; }
+.fit-key { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.fit-key .k-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .55; }
+.fit-key .k-line { width: 16px; height: 2px; background: var(--accent); margin-left: 10px; }
+#pShape { min-width: 160px; }
