@@ -200,10 +200,33 @@ pub fn taylor_maccoll(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
 /// [`taylor_maccoll`] for repeated use over a flight. A coarse table of
 /// shock angle against cone angle, kept per 0.01 Mach, gives a starting
 /// guess; a few secant steps on the exact Taylor–Maccoll solution at the
-/// asked Mach then converge it. Same answer as [`taylor_maccoll`], about
-/// fifty times faster. Near shock detachment it falls back to the full
+/// asked Mach then converge it. Same answer as [`taylor_maccoll`], much
+/// faster, and repeated questions are remembered. Near shock detachment it falls back to the full
 /// scan.
 pub fn taylor_maccoll_cached(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    type Memo = HashMap<(u64, u64), Option<(f64, EdgeRatios)>>;
+    thread_local! {
+        // Flights ask the same (Mach, cone) many times over.
+        static MEMO: RefCell<Memo> = RefCell::new(HashMap::new());
+    }
+    let key = (m.to_bits(), cone.to_bits());
+    if let Some(v) = MEMO.with(|c| c.borrow().get(&key).copied()) {
+        return v;
+    }
+    let v = cone_solution_from_table(m, cone);
+    MEMO.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() > 200_000 {
+            c.clear();
+        }
+        c.insert(key, v);
+    });
+    v
+}
+
+fn cone_solution_from_table(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
     use std::cell::RefCell;
     use std::collections::HashMap;
     type Row = std::rc::Rc<Vec<(f64, f64)>>;
@@ -215,39 +238,56 @@ pub fn taylor_maccoll_cached(m: f64, cone: f64) -> Option<(f64, EdgeRatios)> {
         return taylor_maccoll(m, cone);
     }
     let key = (m / DM).round() as i64;
-    let row: Row = ROWS.with(|r| {
-        if let Some(v) = r.borrow().get(&key) {
-            return v.clone();
-        }
-        // Weak-branch table (shock angle, cone angle) up to detachment.
-        let mr = (key as f64 * DM).max(1.0 + 1e-6);
-        let mu = (1.0 / mr).asin();
-        let n = 240;
-        let mut t: Vec<(f64, f64)> = Vec::with_capacity(n);
-        for i in 1..=n {
-            let beta = mu + (0.5 * std::f64::consts::PI - mu) * i as f64 / n as f64;
-            let Some((thc, _)) = taylor_maccoll_from_shock(mr, beta) else {
-                continue;
-            };
-            if t.last().is_some_and(|p| thc < p.1) {
-                break;
+    let row_for = |key: i64| -> Row {
+        ROWS.with(|r| {
+            if let Some(v) = r.borrow().get(&key) {
+                return v.clone();
             }
-            t.push((beta, thc));
+            // Weak-branch table (shock angle, cone angle) up to detachment.
+            let mr = (key as f64 * DM).max(1.0 + 1e-6);
+            let mu = (1.0 / mr).asin();
+            let n = 240;
+            let mut t: Vec<(f64, f64)> = Vec::with_capacity(n);
+            for i in 1..=n {
+                let beta = mu + (0.5 * std::f64::consts::PI - mu) * i as f64 / n as f64;
+                let Some((thc, _)) = taylor_maccoll_from_shock(mr, beta) else {
+                    continue;
+                };
+                if t.last().is_some_and(|p| thc < p.1) {
+                    break;
+                }
+                t.push((beta, thc));
+            }
+            let v = std::rc::Rc::new(t);
+            r.borrow_mut().insert(key, v.clone());
+            v
+        })
+    };
+    let row = row_for(key);
+    // Detached for sure: steeper than the largest attached cone one row up
+    // in Mach (detachment angle grows with Mach), with a small margin for
+    // the table's sampling of that maximum.
+    if let Some(top) = row_for(key + 1).last() {
+        if cone > top.1 * 1.002 + 1e-4 {
+            return None;
         }
-        let v = std::rc::Rc::new(t);
-        r.borrow_mut().insert(key, v.clone());
-        v
-    });
+    }
     // Starting guess: interpolate the row; stay clear of detachment.
     let k = row.iter().position(|p| p.1 >= cone);
     let guess = match k {
-        Some(k) if k >= 1 && k + 2 < row.len() => {
-            let (a, b) = (row[k - 1], row[k]);
+        Some(k) if k + 2 < row.len() => {
+            let a = if k == 0 {
+                ((1.0 / (key as f64 * DM).max(1.0 + 1e-6)).asin(), 0.0)
+            } else {
+                row[k - 1]
+            };
+            let b = row[k];
             a.0 + (b.0 - a.0) * (cone - a.1) / (b.1 - a.1)
         }
         _ => return taylor_maccoll(m, cone),
     };
     let g = |beta: f64| taylor_maccoll_from_shock(m, beta).map(|(thc, mc)| (thc - cone, mc));
+    let guess = guess.max((1.0 / m).asin() + 2e-4);
     let (mut b0, mut b1) = (guess, guess + 1e-4);
     let Some((mut g0, _)) = g(b0) else {
         return taylor_maccoll(m, cone);
