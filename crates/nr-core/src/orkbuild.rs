@@ -136,7 +136,7 @@ pub fn starter(name: &str) -> String {
                 <radialposition>0.0</radialposition>
                 <radialdirection>0.0</radialdirection>
                 <cordlength>4.0</cordlength>
-                <material type="line" density="0.0034">Kevlar 1/8 in</material>
+                <material type="line" density="0.0034">Tubular Kevlar shock cord, LOC Precision, 1/8 in [loc-kevlar-tubular-1-8]</material>
               </shockcord>
               <parachute>
                 <name>Parachute</name>
@@ -332,13 +332,23 @@ pub fn part_xml(kind: &str, r: f64, ri: f64, label: Option<&str>) -> Result<Stri
             pos("top", 0.05), ri * 0.85
         ),
         "shockcord" => format!(
-            "<shockcord><name>Kevlar shock cord</name><id>{id}</id>{}<packedlength>0.06</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><cordlength>3.0</cordlength><material type=\"line\" density=\"0.0034\">Kevlar 1/8 in</material></shockcord>",
+            "<shockcord><name>Kevlar shock cord</name><id>{id}</id>{}<packedlength>0.06</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><cordlength>3.0</cordlength><material type=\"line\" density=\"0.0034\">Tubular Kevlar shock cord, LOC Precision, 1/8 in [loc-kevlar-tubular-1-8]</material></shockcord>",
             pos("top", 0.02), ri * 0.6
         ),
         "masscomponent" => {
             let (name, mass, len) = label
                 .and_then(|l| HARDWARE.iter().find(|h| h.0 == l))
-                .map(|h| (h.0.to_string(), h.1, h.2))
+                .map(|h| {
+                    // Presets with a rated library entry carry its id, so the
+                    // check knows their strength.
+                    let name = match h.0 {
+                        n if n.starts_with("Eye bolt, 1/4 in forged") => {
+                            format!("{n} [eye-bolt-forged-1-4]")
+                        }
+                        n => n.to_string(),
+                    };
+                    (name, h.1, h.2)
+                })
                 .unwrap_or_else(|| (label.unwrap_or("Mass").to_string(), 0.02, 0.03));
             format!(
                 "<masscomponent><name>{}</name><id>{id}</id>{}<packedlength>{len}</packedlength><packedradius>{}</packedradius><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><mass>{mass}</mass><masscomponenttype>masscomponent</masscomponenttype></masscomponent>",
@@ -710,6 +720,18 @@ impl OrkFile {
             &escape(&format!("{STEP_TAG}{} | axis={}", part.path, part.axis)),
         )?;
         Ok(id)
+    }
+
+    /// Text of a child element of a part, such as a parachute's
+    /// `linematerial`.
+    pub fn child_text(&self, id: &str, element: &str) -> Option<String> {
+        let (range, _) = self.element(id).ok()?;
+        let doc = self.doc().ok()?;
+        let node = doc.descendants().find(|n| n.range() == range)?;
+        node.children()
+            .find(|c| c.has_tag_name(element))
+            .and_then(|c| c.text())
+            .map(|t| t.trim().to_string())
     }
 
     /// The STEP file and axis of a part added by [`OrkFile::add_step_part`].

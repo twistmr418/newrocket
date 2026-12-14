@@ -60,6 +60,8 @@ export interface PartInfo {
   motor: string | null;
   /** A part imported from CAD: [STEP file, CAD axis along the rocket]. */
   step: [string, string] | null;
+  /** A parachute's shroud-line material. */
+  line_material: string | null;
 }
 
 export interface SimulationInfo {
@@ -101,6 +103,12 @@ export interface Workspace {
   hardware: [string, number][];
 }
 
+export interface MotorSearch {
+  motors: MotorChoice[];
+  /** Why ThrustCurve.org could not be searched, if it could not. */
+  offline: string | null;
+}
+
 export interface MotorChoice {
   manufacturer: string;
   designation: string;
@@ -120,6 +128,8 @@ export interface MaterialInfo {
   category: string;
   description: string | null;
   density: number | null;
+  /** Rated breaking load, N. */
+  breaking_load?: number | null;
   user?: boolean;
 }
 

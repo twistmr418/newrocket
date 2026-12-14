@@ -278,6 +278,18 @@ impl OrkFile {
         name: &str,
         density: Option<f64>,
     ) -> Result<(), String> {
+        self.set_material_of(part_id, "material", name, density)
+    }
+
+    /// Like [`OrkFile::set_material`] for another material element of the
+    /// part, such as a parachute's `linematerial` (its shroud lines).
+    pub fn set_material_of(
+        &mut self,
+        part_id: &str,
+        element: &str,
+        name: &str,
+        density: Option<f64>,
+    ) -> Result<(), String> {
         if let Some(d) = density {
             if !(d.is_finite() && d > 0.0) {
                 return Err(format!("material density {d} is not valid"));
@@ -290,7 +302,7 @@ impl OrkFile {
                 .descendants()
                 .find(|n| n.range() == range)
                 .expect("found above");
-            let mat = node.children().find(|c| c.has_tag_name("material"));
+            let mat = node.children().find(|c| c.has_tag_name(element));
             (
                 mat.and_then(|m| m.attribute("type"))
                     .unwrap_or("bulk")
@@ -304,7 +316,7 @@ impl OrkFile {
         };
         self.put(
             part_id,
-            "material",
+            element,
             &format!(
                 " type=\"{}\" density=\"{}\"",
                 escape(&kind),

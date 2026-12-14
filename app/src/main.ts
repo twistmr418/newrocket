@@ -16,7 +16,7 @@ import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { AXES, longestAxis, measure, readStep, type Axis, type CadPart, type RawMesh } from "./step";
-import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
+import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -154,11 +154,18 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   loadCad(ws);
 }
 
+/** A part name as shown: without a trailing "[library-id]" tag, which
+ * only tells the check which rated library entry the part is. */
+const shown = (name: string) => name.replace(/\s*\[[a-z0-9._-]+\]\s*$/i, "");
+
+/** A warning that a motor has no thrust curve (not the note saying where one came from). */
+const missingCurve = (w: string) => /no thrust curve|without thrust curves/i.test(w);
+
 async function openPath(path: string) {
   const ws = await call<Workspace>("open_design", { path });
   if (ws) {
     setWorkspace(ws, true);
-    const motor = ws.warnings.find((w) => w.includes("thrust curve"));
+    const motor = ws.warnings.find((w) => missingCurve(w));
     if (motor) toast(`${motor}. Add the motor's .eng or .rse file under Settings, Add motor thrust curves, to fly it here.`, "error", 12000);
     else if (ws.warnings.length) toast(`Opened with a warning: ${ws.warnings[0]}`);
   }
@@ -172,7 +179,7 @@ async function addMotors() {
   if (!ws) return;
   if (state.check) state.stale = true;
   setWorkspace(ws, false);
-  const still = ws.warnings.find((w) => w.includes("thrust curve"));
+  const still = ws.warnings.find((w) => missingCurve(w));
   toast(still ? `Added. Still missing: ${still}` : `Added ${paths.length} thrust curve${paths.length === 1 ? "" : "s"}.`, still ? "error" : "info");
 }
 $("addMotors").addEventListener("click", addMotors);
@@ -319,7 +326,7 @@ function renderTree() {
     b.style.paddingLeft = `${8 + p.depth * 14}px`;
     b.setAttribute("aria-selected", String(p.index === state.selected));
     const r = partResult(p.index);
-    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(p.name)}</span><span class="kd">${p.step ? "3D print" : esc(KIND[p.kind] ?? p.kind)}</span>`;
+    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(shown(p.name))}</span><span class="kd">${p.step ? "3D print" : esc(KIND[p.kind] ?? p.kind)}</span>`;
     b.addEventListener("click", () => select(p.index === state.selected ? null : p.index, true));
     // Rest the pointer (or keyboard focus) on a part for a moment to read
     // what it is, what it does and where it goes.
@@ -360,7 +367,7 @@ function showGuide(p: PartInfo, row: HTMLElement) {
     p.mass > 0 ? `Mass: ${fmt.kg(p.mass)}` : "",
     geo ? `${fmt.mm(geo.x)} mm from the nose tip${parent ? `, in ${esc(parent.name)}` : ""}` : "",
   ].filter(Boolean);
-  box.innerHTML = `<h4>${esc(p.name)}<small>${esc(KIND[p.kind] ?? p.kind)}</small></h4>
+  box.innerHTML = `<h4>${esc(shown(p.name))}<small>${esc(KIND[p.kind] ?? p.kind)}</small></h4>
     ${g ? `<dl><dt>What it is</dt><dd>${esc(g.what)}</dd><dt>What it does</dt><dd>${esc(g.does)}</dd><dt>Where it goes</dt><dd>${esc(g.where)}</dd></dl>` : ""}
     ${facts.length ? `<p class="facts">${facts.join("<br>")}</p>` : ""}`;
   box.hidden = false;
@@ -543,7 +550,7 @@ function designPanel(ws: Workspace): string {
           const parts = c.scene.parts.filter((p) => p.status === k);
           // Problems open by default; the passing list stays folded.
           return `<li style="--c:${STATUS[k]}"><details${k === "pass" ? "" : " open"}><summary class="h"><span>${counts[k]} ${counts[k] === 1 ? "part" : "parts"}</span><em>${STATUS_LABEL[k]}</em></summary>
-            <ol>${parts.map((p) => `<li><button class="link part-jump" data-index="${p.component}">${esc(p.name)}</button><span>${esc(reason(p, k))}</span></li>`).join("")}</ol></details></li>`;
+            <ol>${parts.map((p) => `<li><button class="link part-jump" data-index="${p.component}">${esc(shown(p.name))}</button><span>${esc(reason(p, k))}</span></li>`).join("")}</ol></details></li>`;
         })
         .join("")}</ul>
       ${state.stale ? `<p class="note">You changed the design after this check. Run it again to update the results.</p>` : ""}
@@ -578,13 +585,14 @@ function partPanel(p: PartInfo): string {
         <div class="unit-input"><input id="f-${k}" data-prop="${k}" data-unit="${meta.unit}" type="number" step="${step}" min="0" value="${v.value}" ${v.auto ? 'title="Automatic: matches the part next to it"' : ""}>${meta.unit && meta.unit !== "count" ? `<span>${meta.unit}</span>` : ""}</div>`;
     })
     .join("");
-  let out = `<input class="title-input" id="pname" value="${esc(p.name)}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
+  let out = `<input class="title-input" id="pname" value="${esc(shown(p.name))}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
     <p class="sub">${esc(KIND[p.kind] ?? p.kind)}${p.mass > 0 ? `, ${fmt.kg(p.mass)}` : ""}${r ? `. <span style="color:${STATUS[r.status]}">${STATUS_LABEL[r.status]}</span>` : ""}</p>`;
   if (mats) {
     const lib = state.library.find((m) => m.id === p.library_id);
     out += `<h3>Material</h3><div class="material">${mats}
       <p>${p.library_id ? `Checked as ${esc(lib?.name ?? p.library_id)}${lib?.density ? `, ${lib.density.toFixed(0)} kg/m³` : ""}. <button class="link" id="pmatInfo">See its data</button>` : "Not in the materials library, so its strength can't be checked. Pick a library material, or <button class=\"link\" id=\"pmatAdd\">add yours</button>."}</p></div>`;
   }
+  if (ratedKind(p)) out += ratingSection(p);
   if (p.step) {
     const cad = cadCache.get(cadKey(p.step));
     out += `<p class="sub small">3D-printed part from <b>${esc(p.step[0].split(/[\\/]/).pop() ?? "")}</b>${cad ? `, ${fmt.mm(cad.length)} mm long, centre of mass ${fmt.mm(cad.cg)} mm from its front` : cad === null ? ". The file can't be read, so it is drawn as a plain mass" : ""}.</p>`;
@@ -620,7 +628,7 @@ function wirePartPanel(p: PartInfo) {
   const name = $<HTMLInputElement>("pname");
   name.addEventListener("change", () => {
     const v = name.value.trim();
-    if (v && v !== p.name) applyEdit("rename_part", { id: p.id, name: v });
+    if (v && v !== shown(p.name)) applyEdit("rename_part", { id: p.id, name: v });
   });
   name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
   document.getElementById("pmatInfo")?.addEventListener("click", () => materials.open(state.library, p.library_id ?? undefined));
@@ -640,6 +648,68 @@ function wirePartPanel(p: PartInfo) {
     input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
   }
   if (state.ws?.editable) wireBuildSection(p);
+  wireRating(p);
+}
+
+// ---------- rated strength (cords, shroud lines, recovery hardware) ----------
+
+const ANCHOR = /eye ?bolt|u-?bolt|quick ?link|swivel|screw ?eye|eye ?nut/i;
+const LB = 4.4482216152605;
+
+/** Which rated part this is: its cord, its shroud lines or its anchor hardware. */
+function ratedKind(p: PartInfo): "cord" | "lines" | "anchor" | null {
+  if (p.kind === "shockcord") return "cord";
+  if (p.kind === "parachute") return "lines";
+  if (p.kind === "masscomponent" && ANCHOR.test(p.name)) return "anchor";
+  return null;
+}
+
+/** Where the rating is written: the cord's material, the lines' material or the hardware's name. */
+function ratingSource(p: PartInfo): string {
+  const k = ratedKind(p);
+  return (k === "cord" ? p.material : k === "lines" ? p.line_material : p.name) ?? "";
+}
+
+function currentRating(p: PartInfo): { lib: MaterialInfo | null; newtons: number | null } {
+  const src = ratingSource(p);
+  const tag = /\[([a-z0-9._-]+)\]\s*$/i.exec(src)?.[1];
+  const lib = tag ? state.library.find((m) => m.id === tag) ?? null : null;
+  if (lib?.breaking_load) return { lib, newtons: lib.breaking_load };
+  const lb = /(\d+(?:\.\d+)?)\s*(?:lb|lbs|lbf)\b/i.exec(src)?.[1];
+  return { lib: null, newtons: lb ? Number(lb) * LB : null };
+}
+
+function ratingSection(p: PartInfo): string {
+  const k = ratedKind(p)!;
+  const { lib, newtons } = currentRating(p);
+  const cat = k === "anchor" ? "hardware" : "line";
+  const opts = state.library
+    .filter((m) => m.category === cat && m.breaking_load)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((m) => `<option value="${m.id}" ${lib?.id === m.id ? "selected" : ""}>${esc(m.name)}, ${(m.breaking_load! / LB).toFixed(0)} lb</option>`)
+    .join("");
+  const what = k === "cord" ? "The shock cord" : k === "lines" ? "Each shroud line" : "This part";
+  const now = newtons
+    ? `${what} is rated ${(newtons / LB).toFixed(0)} lb (${(newtons / 1000).toFixed(2)} kN)${lib ? `: ${esc(lib.name)}` : ", as you entered it"}.`
+    : `${what} has no rated strength yet, so it can't be checked. Pick it from the library or type the breaking load on its label.`;
+  const ed = state.ws?.editable ? "" : "disabled";
+  return `<h3>Rated strength</h3>
+    <div class="material"><select id="rateLib" aria-label="Rated part from the library" ${ed}><option value="">${lib ? "Rated from the library" : "Pick a rated part…"}</option>${opts}</select>
+    <div class="build-row rate-row"><span>Or its label says</span><div class="unit-input"><input id="rateLb" type="number" min="1" step="1" value="${!lib && newtons ? (newtons / LB).toFixed(0) : ""}" aria-label="Breaking load" ${ed}><span>lb</span></div></div>
+    <p>${now}</p></div>`;
+}
+
+function wireRating(p: PartInfo) {
+  document.getElementById("rateLib")?.addEventListener("change", (e) => {
+    const id = (e.target as HTMLSelectElement).value;
+    if (id) applyEdit("set_rating", { id: p.id, libraryId: id, ratingLb: null });
+  });
+  const lb = document.getElementById("rateLb") as HTMLInputElement | null;
+  lb?.addEventListener("change", () => {
+    const v = Number(lb.value);
+    if (v > 0) applyEdit("set_rating", { id: p.id, libraryId: null, ratingLb: v });
+  });
+  lb?.addEventListener("keydown", (e) => e.key === "Enter" && lb.blur());
 }
 
 // ---------- building from scratch ----------
@@ -736,7 +806,8 @@ async function addPart(parent: string, kind: string, label?: string) {
   const added = state.ws?.parts.find((q) => !before.has(q.id));
   if (added) {
     select(added.index, false);
-    toast(`Added ${added.name}. Set its size, material and position on the right.`);
+    const what = MATERIAL_KINDS.has(added.kind) ? "size, material and position" : added.kind === "masscomponent" ? "mass and position" : "size and position";
+    toast(`Added ${shown(added.name)}. Set its ${what} on the right.`);
   }
 }
 
@@ -886,7 +957,7 @@ function openMotorPicker(p: PartInfo) {
   const dia = motorDiameter(p);
   d.innerHTML = `<form method="dialog" class="mp-head">
       <h2>Choose a motor</h2>
-      <p class="sub small">For ${esc(p.name)}${dia ? `, about ${(dia * 1000).toFixed(0)} mm inside` : ""}. Type a motor like I211 or H128, or an impulse class like H.</p>
+      <p class="sub small">For ${esc(shown(p.name))}${dia ? `, about ${(dia * 1000).toFixed(0)} mm inside` : ""}. Type a motor like I211 or H128, or an impulse class like H.</p>
       <div class="mp-search"><input id="mpQuery" type="search" placeholder="I211, H, J350…" aria-label="Motor" autocomplete="off">
       <button id="mpGo" class="primary" type="button">Search</button><button class="ghost" value="close" aria-label="Close">Close</button></div>
     </form>
@@ -905,20 +976,32 @@ function openMotorPicker(p: PartInfo) {
   d.addEventListener("click", (e) => e.target === d && d.close());
 }
 
+let motorSearch = 0;
+
+/** Motors on this computer first (instant), then ThrustCurve.org's. */
 async function searchMotors(p: PartInfo, query: string, dia: number | null) {
   if (!query) return;
+  const run = ++motorSearch;
   const list = $("mpList");
   list.innerHTML = `<li class="mp-empty">Searching…</li>`;
-  const found = await call<MotorChoice[]>("search_motors", { query, diameter: /^[a-o]$/i.test(query) && dia ? dia : null });
-  if (!found) {
-    list.innerHTML = `<li class="mp-empty">The search failed. Add the motor's .eng file under Settings instead.</li>`;
-    return;
-  }
+  const args = { query, diameter: /^[a-o]$/i.test(query) && dia ? dia : null };
+  const local = await call<MotorSearch>("search_motors", { ...args, online: false });
+  if (run !== motorSearch) return;
+  if (local?.motors.length) renderMotors(p, local.motors, dia, "Looking on ThrustCurve.org too…");
+  const all = await call<MotorSearch>("search_motors", { ...args, online: true });
+  if (run !== motorSearch || !$<HTMLDialogElement>("motorPicker").open) return;
+  const found = all?.motors ?? local?.motors ?? [];
+  const note = all?.offline ? `ThrustCurve.org can't be reached, so only motors on this computer are listed. Add a motor's .eng file under Settings.` : "";
   if (!found.length) {
-    list.innerHTML = `<li class="mp-empty">No motor called ${esc(query)}. Try the designation printed on the motor, like I211W, or just its class, like I.</li>`;
+    list.innerHTML = `<li class="mp-empty">${note || `No motor called ${esc(query)}. Try the designation printed on the motor, like I211W, or just its class, like I.`}</li>`;
     return;
   }
-  list.innerHTML = found
+  renderMotors(p, found, dia, note);
+}
+
+function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, note: string) {
+  const list = $("mpList");
+  list.innerHTML = (note ? `<li class="mp-empty mp-note">${esc(note)}</li>` : "") + found
     .map((m, i) => {
       const fits = dia == null || m.diameter <= dia + 0.0005;
       const delays = m.delays.length
@@ -946,7 +1029,7 @@ async function searchMotors(p: PartInfo, query: string, dia: number | null) {
       b.textContent = "Getting its thrust curve…";
       await applyEdit("set_motor", { mount: p.id, manufacturer: m.manufacturer, designation: m.designation, diameter: m.diameter, length: m.length, delay });
       $<HTMLDialogElement>("motorPicker").close();
-      const missing = state.ws?.warnings.find((w) => w.includes("thrust curve"));
+      const missing = state.ws?.warnings.find((w) => missingCurve(w));
       if (missing) toast(`${missing}. Add its .eng file under Settings to fly it.`, "error", 10000);
       else toast(`${m.common_name ?? m.designation} loaded. Run the check to fly it.`);
     });
@@ -988,7 +1071,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (r?.utilisation != null) facts.push(`${Math.min(999, r.utilisation * 100).toFixed(0)} % of strength`);
   if (r) facts.push(STATUS_LABEL[r.status].toLowerCase());
   const lib = state.library.find((m) => m.id === p.library_id);
-  tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(KIND[p.kind] ?? p.kind)}${lib ? `, ${esc(lib.name)}` : ""}${facts.length ? `<br>${facts.join(", ")}` : ""}</span>`;
+  tip.innerHTML = `<b>${esc(shown(p.name))}</b><span>${esc(KIND[p.kind] ?? p.kind)}${lib ? `, ${esc(lib.name)}` : ""}${facts.length ? `<br>${facts.join(", ")}` : ""}</span>`;
   tip.hidden = false;
   tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - 280)}px`;
   tip.style.top = `${e.clientY + 14}px`;

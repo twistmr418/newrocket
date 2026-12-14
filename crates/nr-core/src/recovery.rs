@@ -88,6 +88,10 @@ impl<'a> Ctx<'a> {
         material
             .and_then(rating_in_name)
             .map(|v| (v, "breaking load stated in the material name".to_string()))
+            .or_else(|| {
+                part.and_then(rating_in_name)
+                    .map(|v| (v, "breaking load stated in the part name".to_string()))
+            })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -168,6 +172,10 @@ pub fn plate_central_load_stress(w: f64, a: f64, t: f64, r0: f64, nu: f64) -> f6
     let r0 = r0.min(a);
     3.0 * w / (2.0 * PI * t * t) * ((1.0 + nu) * (a / r0).ln() + 1.0)
 }
+
+/// Deployment speed above which OpenRocket warns of a high-speed
+/// deployment, m/s (its default `RecoverySpeedWarning` preference, 20 m/s).
+pub const HIGH_SPEED_DEPLOYMENT: f64 = 20.0;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Deployment {
@@ -336,6 +344,12 @@ pub fn analyse(
                     thickness,
                 } = pc.geometry
                 {
+                    // A tube drawn with no wall (a placeholder coupler)
+                    // carries nothing: the load goes to the tube around it.
+                    if !(thickness > 0.0 && outer_radius > 0.0) {
+                        parent = pc.parent;
+                        continue;
+                    }
                     let tube = Tube {
                         outer_diameter: 2.0 * outer_radius,
                         wall: thickness.min(outer_radius),
@@ -402,7 +416,7 @@ pub fn analyse(
                     per_line,
                     ctx.line_rating(None, mat),
                     Unit::N,
-                    "no breaking load known for the line; name its rating in the material (\"... 110 lb\") or add it to the library",
+                    "no breaking load known for the shroud lines: give their rated strength (app: Rated strength; or end the line material's name with \"... 110 lb\")",
                 ));
             }
             // Shock cords and bulkheads packed beside the device take the full load.
@@ -426,7 +440,7 @@ pub fn analyse(
                             peak,
                             ctx.line_rating(Some(&k.name), mat),
                             Unit::N,
-                            "no breaking load known for the cord; assign a rated library entry (for example --assign \"Shock cord=mil-w-5625-9-16\") or name its rating in the material",
+                            "no breaking load known for the cord: pick a rated cord from the library or give its rated strength (app: Rated strength; command line: --assign \"Shock cord=mil-w-5625-9-16\" or \"... 1500 lb\" in the material name)",
                         ));
                     }
                     Geometry::Ring {
@@ -518,13 +532,46 @@ pub fn analyse(
                             ctx.line_rating(Some(&k.name), mat),
                             Unit::N,
                             &format!(
-                                "no rating known; assign one from the library (for example --assign \"{}=eye-bolt-forged-1-4\") or name its rating (\"... 500 lb\")",
+                                "no rating known: pick a rated part from the library or give its rated strength (app: Rated strength; command line: --assign \"{}=eye-bolt-forged-1-4\" or \"... 500 lb\" in its name)",
                                 k.name
                             ),
                         ));
                     }
                     _ => {}
                 }
+            }
+            // Opening fast is what breaks recovery gear: say when and why,
+            // and what delay would open it near apogee.
+            if v > HIGH_SPEED_DEPLOYMENT {
+                // The simulation's apogee comes after the chute opened, so
+                // judge the timing from the vertical speed at opening.
+                let vz = at(b, "velocity_z", e.time);
+                let advice = if !vz.is_finite() {
+                    String::new()
+                } else if vz > 10.0 {
+                    format!(
+                        " It is still climbing at {vz:.0} m/s, so the ejection delay is too short: without drag it would coast about {:.0} s more. Pick a longer delay, or fire at apogee with an altimeter.",
+                        vz / G0
+                    )
+                } else if vz < -10.0 {
+                    format!(
+                        " It is already falling at {:.0} m/s, so the ejection delay is too long. Pick a shorter one, or fire at apogee with an altimeter.",
+                        -vz
+                    )
+                } else {
+                    " It is near apogee but still moving fast sideways: the flight arcs over (it weathercocks into the wind), so even opening at apogee is fast. A drogue first, or less weathercocking, brings it down.".to_string()
+                };
+                checks.push(PartCheck {
+                    component: ci,
+                    check: Check {
+                        name: "deployment speed".into(),
+                        status: Status::Marginal,
+                        detail: format!(
+                            "opens at {v:.0} m/s; OpenRocket warns above {HIGH_SPEED_DEPLOYMENT:.0} m/s, and the opening load grows with the square of the speed.{advice}"
+                        ),
+                        time: Some(e.time),
+                    },
+                });
             }
             deployments.push(Deployment {
                 component: ci,

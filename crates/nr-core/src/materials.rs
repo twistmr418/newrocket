@@ -499,16 +499,22 @@ impl Aliases {
     /// end of the name, else the first rule whose pattern occurs in the
     /// lower-cased name as a whole word (not inside a longer word, so "pla"
     /// does not match "plastic").
-    pub fn resolve(&self, name: &str) -> Option<&str> {
-        let trimmed = name.trim();
-        if let Some(tag) = trimmed
+    /// The library id in a trailing `[id]` tag of a name, if it is one.
+    pub fn tagged(&self, name: &str) -> Option<&str> {
+        let tag = name
+            .trim()
             .strip_suffix(']')
             .and_then(|s| s.rsplit_once('['))
-            .map(|(_, id)| id.trim())
-        {
-            if let Some(id) = self.ids.iter().find(|i| i.as_str() == tag) {
-                return Some(id);
-            }
+            .map(|(_, id)| id.trim())?;
+        self.ids
+            .iter()
+            .find(|i| i.as_str() == tag)
+            .map(String::as_str)
+    }
+
+    pub fn resolve(&self, name: &str) -> Option<&str> {
+        if let Some(id) = self.tagged(name) {
+            return Some(id);
         }
         let lower = name.to_lowercase();
         self.alias
@@ -526,6 +532,7 @@ impl Aliases {
             .iter()
             .find(|(p, _)| p.eq_ignore_ascii_case(part_name.trim()))
             .map(|(_, id)| id.as_str())
+            .or_else(|| self.tagged(part_name))
             .or_else(|| material_name.and_then(|n| self.resolve(n)))
     }
 }
