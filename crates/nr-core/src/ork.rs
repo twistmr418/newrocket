@@ -921,6 +921,16 @@ fn parse_simulation(n: Node) -> Simulation {
     if let Some(c) = child(n, "conditions") {
         for e in c.children().filter(|e| e.is_element()) {
             let key = e.tag_name().name().to_string();
+            if let Some(m) = e.attribute("model") {
+                // e.g. <atmosphere model="extendedisa"><basetemperature>…
+                sim.condition_text.insert(key, m.to_string());
+                for f in e.children().filter(|f| f.is_element()) {
+                    if let Some(v) = f.text().and_then(|t| t.trim().parse::<f64>().ok()) {
+                        sim.conditions.insert(f.tag_name().name().to_string(), v);
+                    }
+                }
+                continue;
+            }
             match e.text().map(str::trim) {
                 Some(t) => match t.parse::<f64>() {
                     Ok(v) => {

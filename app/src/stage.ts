@@ -252,7 +252,17 @@ export class Stage {
   private flyTo: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; start: number; dur: number } | null = null;
   private trails = new THREE.Group();
   private landings = new THREE.Group();
-  onFrame: ((now: number) => void) | null = null;
+  /** Per-frame hook; return true while it animates something (keeps frames coming). */
+  onFrame: ((now: number) => boolean | void) | null = null;
+  /** Render frames until this time (ms); otherwise the scene is idle and not redrawn. */
+  private activeUntil = 0;
+  private lastRender = 0;
+  /** Frame-time average (ms) for the automatic resolution. */
+  private frameMs = 16;
+  private slowFor = 0;
+  private fastFor = 0;
+  private quality = 0;
+  private readonly ratios: number[];
   /** Follow the carrier with the camera (flight replay). */
   follow = false;
   /**
@@ -270,7 +280,10 @@ export class Stage {
 
   constructor(readonly host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Resolution steps the app may drop to when frames run slow.
+    const top = Math.min(window.devicePixelRatio, 2);
+    this.ratios = [top, ...[1.5, 1.25, 1, 0.8].filter((r) => r < top)];
+    this.renderer.setPixelRatio(top);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -319,8 +332,37 @@ export class Stage {
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 3000;
+    this.controls.zoomSpeed = 2.6;
+    this.controls.addEventListener("change", () => this.invalidate());
+    // Ctrl (or Shift) + scroll slides the view along the rocket instead of zooming.
+    this.renderer.domElement.addEventListener(
+      "wheel",
+      (e) => {
+        if (!(e.ctrlKey || e.shiftKey) || !this.rocket || this.follow) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const axis = new THREE.Vector3(0, 1, 0).transformDirection(this.rocket.group.matrixWorld);
+        const base = new THREE.Vector3().setFromMatrixPosition(this.rocket.group.matrixWorld);
+        const L = this.rocket.length;
+        const along = this.controls.target.clone().sub(base).dot(axis);
+        const step = -Math.sign(e.deltaY || e.deltaX) * Math.min(Math.abs(e.deltaY || e.deltaX), 120) * L * 0.0012;
+        const next = THREE.MathUtils.clamp(along + step, 0, L);
+        const move = axis.multiplyScalar(next - along);
+        this.controls.target.add(move);
+        this.camera.position.add(move);
+        this.flyTo = null;
+        this.invalidate();
+      },
+      { capture: true, passive: false },
+    );
+    // Any input may change what is shown: draw for a moment after it.
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "input", "change", "click"]) {
+      window.addEventListener(ev, () => this.invalidate(), { passive: true, capture: true });
+    }
 
-    this.composer = new EffectComposer(this.renderer);
+    // Multisampled target, so edges stay smooth through the effects.
+    const rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
+    this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     // Safety-orange outline around the selected part, seen through others.
     this.outline = new OutlinePass(new THREE.Vector2(256, 256), this.scene, this.camera);
@@ -348,15 +390,24 @@ export class Stage {
       for (const c of g.children) if ((c as Line2).isLine2) ((c as Line2).material as LineMaterial).resolution.set(w, h);
     }
     this.camera.updateProjectionMatrix();
+    this.invalidate();
+  }
+
+  /** Keep drawing frames for `ms` (the scene is only redrawn while something changes). */
+  invalidate(ms = 700) {
+    this.activeUntil = Math.max(this.activeUntil, performance.now() + ms);
   }
 
   /** Glow strength: strong for heat, a touch otherwise. */
   setBloom(strength: number) {
     this.bloom.strength = strength;
+    this.bloom.enabled = strength > 0.01;
+    this.invalidate();
   }
 
   /** Put a rocket on the pad. `sweep` flies the camera in from a wide shot. */
   setRocket(r: Rocket, sweep: boolean) {
+    this.invalidate(1500);
     if (this.rocket) {
       this.carrier.remove(this.rocket.group);
       this.rocket.dispose();
@@ -532,6 +583,7 @@ export class Stage {
   /** Start following the rocket for a replay that peaks at `apogee` metres. */
   startFollow(apogee: number) {
     this.follow = true;
+    this.invalidate();
     const az = THREE.MathUtils.degToRad(this.heroAzimuth);
     const d = THREE.MathUtils.clamp(apogee * 0.45, 40, 1500);
     this.rangeCam.set(Math.sin(az) * d, 1.6, Math.cos(az) * d);
@@ -548,6 +600,7 @@ export class Stage {
 
   setCamMode(mode: "range" | "chase") {
     this.camMode = mode;
+    this.invalidate();
     if (this.follow) this.applyCamMode();
   }
 
@@ -570,6 +623,7 @@ export class Stage {
    * for each body, and a line from the pad to the mean point. Null clears.
    */
   setLandings(data: Landings | null) {
+    this.invalidate(1500);
     for (const c of [...this.landings.children]) {
       this.landings.remove(c);
       c.traverse((o) => {
@@ -663,6 +717,7 @@ export class Stage {
   }
 
   showRail(on: boolean) {
+    this.invalidate();
     if (this.rail) this.rail.visible = on;
   }
 
@@ -677,7 +732,10 @@ export class Stage {
       this.controls.target.lerpVectors(this.flyTo.tFrom, this.flyTo.tTo, e);
       if (k >= 1) this.flyTo = null;
     }
-    this.onFrame?.(now);
+    const busy = this.onFrame?.(now) === true;
+    const active = busy || this.follow || this.flyTo != null || now < this.activeUntil;
+    // Idle: nothing moves, so keep the last frame (redraw once a second in case).
+    if (!active && now - this.lastRender < 1000) return;
     if (this.follow && this.rocket) {
       const L = this.rocket.length;
       const at = new THREE.Vector3(0, L / 2, 0);
@@ -726,6 +784,46 @@ export class Stage {
     if (this.controls.enabled) this.controls.update();
     this.rocket?.updateCut(this.camera);
     this.outline.selectedObjects = this.follow ? [] : (this.rocket?.outlined() ?? []);
+    this.outline.enabled = this.outline.selectedObjects.length > 0;
+    // Near plane follows the viewing distance, so the depth buffer keeps its
+    // precision at the pad (otherwise the stand's feet flicker into the ground).
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const near = THREE.MathUtils.clamp(dist * 0.01, 0.005, 5);
+    if (Math.abs(near - this.camera.near) / this.camera.near > 0.15) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+    const t0 = performance.now();
     this.composer.render();
+    this.adaptQuality(this.lastRender ? now - this.lastRender : 16, performance.now() - t0);
+    this.lastRender = now;
+  }
+
+  /**
+   * Drop the resolution a step when frames run slow for a second, and raise
+   * it again after a few smooth seconds, so motion stays fluid on any GPU.
+   */
+  private adaptQuality(gap: number, _cpu: number) {
+    if (gap > 100) return; // first frame after idle
+    this.frameMs += (gap - this.frameMs) * 0.1;
+    if (this.frameMs > 24) {
+      this.slowFor += gap;
+      this.fastFor = 0;
+    } else if (this.frameMs < 14) {
+      this.fastFor += gap;
+      this.slowFor = 0;
+    } else {
+      this.slowFor = this.fastFor = 0;
+    }
+    let q = this.quality;
+    if (this.slowFor > 1000 && q < this.ratios.length - 1) q++;
+    else if (this.fastFor > 4000 && q > 0) q--;
+    if (q !== this.quality) {
+      this.quality = q;
+      this.slowFor = this.fastFor = 0;
+      this.renderer.setPixelRatio(this.ratios[q]);
+      this.composer.setPixelRatio(this.ratios[q]);
+      this.resize();
+    }
   }
 }

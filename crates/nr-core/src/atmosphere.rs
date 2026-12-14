@@ -82,15 +82,79 @@ pub fn standard(geometric_altitude: f64, delta_t: f64) -> Option<AirState> {
     let dh = h - hb;
     let t_std = t_base + lapse * dh;
     let p = layer_pressure(p_base, t_base, lapse, dh);
-    let t = t_std + delta_t;
-    Some(AirState {
+    Some(air(t_std + delta_t, p))
+}
+
+/// Air model for a flight: the standard atmosphere, or OpenRocket's "extended
+/// ISA" anchored to a measured launch-site temperature and pressure.
+///
+/// The extended model follows OpenRocket's `ExtendedISAModel`: temperature
+/// varies linearly from the launch-site value to the standard 216.65 K at
+/// 11 km geopotential, pressure follows hydrostatically from the launch-site
+/// value, and the standard layers apply above 11 km.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Atmosphere {
+    #[default]
+    Standard,
+    Launch {
+        /// Launch-site geometric altitude, m.
+        altitude: f64,
+        /// Air temperature at the launch site, K.
+        temperature: f64,
+        /// Air pressure at the launch site, Pa.
+        pressure: f64,
+    },
+}
+
+const TROPOPAUSE: f64 = 11_000.0;
+const TROPOPAUSE_T: f64 = 216.65;
+
+impl Atmosphere {
+    /// Air at a geometric altitude (m); `None` outside the model.
+    pub fn at(&self, geometric_altitude: f64) -> Option<AirState> {
+        let Atmosphere::Launch {
+            altitude,
+            temperature,
+            pressure,
+        } = *self
+        else {
+            return standard(geometric_altitude, 0.0);
+        };
+        let h0 = geopotential(altitude);
+        if !(temperature > 0.0 && pressure > 0.0 && h0 < TROPOPAUSE) {
+            return standard(geometric_altitude, 0.0);
+        }
+        let h = geopotential(geometric_altitude);
+        if !(-5_000.0..=MAX_GEOPOTENTIAL).contains(&h) {
+            return None;
+        }
+        let lapse = (TROPOPAUSE_T - temperature) / (TROPOPAUSE - h0);
+        if h <= TROPOPAUSE {
+            let t = temperature + lapse * (h - h0);
+            return Some(air(t, layer_pressure(pressure, temperature, lapse, h - h0)));
+        }
+        // Above the tropopause: standard layers, scaled to stay continuous.
+        let p11 = layer_pressure(pressure, temperature, lapse, TROPOPAUSE - h0);
+        let z11 = EARTH_RADIUS * TROPOPAUSE / (EARTH_RADIUS - TROPOPAUSE);
+        let (s, s11) = (standard(geometric_altitude, 0.0)?, standard(z11, 0.0)?);
+        Some(air(s.temperature, s.pressure * p11 / s11.pressure))
+    }
+
+    /// Launch-site air temperature, K.
+    pub fn launch_temperature(&self, launch_altitude: f64) -> Option<f64> {
+        self.at(launch_altitude).map(|a| a.temperature)
+    }
+}
+
+fn air(t: f64, p: f64) -> AirState {
+    AirState {
         temperature: t,
         pressure: p,
         density: p / (R_AIR * t),
         speed_of_sound: (GAMMA_AIR * R_AIR * t).sqrt(),
         viscosity: viscosity(t),
         conductivity: conductivity(t),
-    })
+    }
 }
 
 fn layer_pressure(p_base: f64, t_base: f64, lapse: f64, dh: f64) -> f64 {
@@ -103,6 +167,37 @@ fn layer_pressure(p_base: f64, t_base: f64, lapse: f64, dh: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn launch_atmosphere_matches_site_and_standard_aloft() {
+        let a = Atmosphere::Launch {
+            altitude: 1400.0,
+            temperature: 308.15,
+            pressure: 86_000.0,
+        };
+        let site = a.at(1400.0).unwrap();
+        assert!((site.temperature - 308.15).abs() < 1e-9);
+        assert!((site.pressure - 86_000.0).abs() < 1e-6);
+        // Linear to 216.65 K at 11 km geopotential.
+        let z11 = EARTH_RADIUS * 11_000.0 / (EARTH_RADIUS - 11_000.0);
+        assert!((a.at(z11).unwrap().temperature - 216.65).abs() < 1e-6);
+        assert!((a.at(z11 + 5000.0).unwrap().temperature - 216.65).abs() < 1e-6);
+        // Pressure is continuous across 11 km.
+        let (lo, hi) = (a.at(z11 - 0.01).unwrap(), a.at(z11 + 0.01).unwrap());
+        assert!((lo.pressure / hi.pressure - 1.0).abs() < 1e-5);
+        // A standard launch day reproduces the standard atmosphere.
+        let s = standard(1400.0, 0.0).unwrap();
+        let b = Atmosphere::Launch {
+            altitude: 1400.0,
+            temperature: s.temperature,
+            pressure: s.pressure,
+        };
+        for z in [0.0, 3000.0, 10_000.0, 15_000.0] {
+            let (x, y) = (b.at(z).unwrap(), standard(z, 0.0).unwrap());
+            assert!((x.temperature - y.temperature).abs() < 1e-6, "{z}");
+            assert!((x.pressure / y.pressure - 1.0).abs() < 1e-6, "{z}");
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -101,6 +101,17 @@ export interface Workspace {
   untitled: boolean;
   stages: { id: string; name: string }[];
   hardware: [string, number][];
+  launch: LaunchSite;
+}
+
+/** Launch site and rail (SI: m, K, Pa, m/s, degrees). Temperature and pressure null: standard day. */
+export interface LaunchSite {
+  altitude: number;
+  temperature: number | null;
+  pressure: number | null;
+  wind_speed: number;
+  rod_length: number;
+  rod_angle: number;
 }
 
 export interface MotorSearch {
@@ -175,7 +186,7 @@ export interface SceneData {
 export interface FlightBranch {
   name: string;
   columns: Partial<Record<
-    "time" | "altitude" | "east" | "north" | "zenith" | "azimuth" | "speed" | "mach" | "thrust" | "acceleration" | "aoa",
+    "time" | "altitude" | "east" | "north" | "zenith" | "azimuth" | "speed" | "mach" | "thrust" | "acceleration" | "aoa" | "air",
     number[]
   >>;
   events: { time: number; kind: string; part: number | null }[];

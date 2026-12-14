@@ -103,6 +103,8 @@ pub struct SimOptions {
     pub wind_direction: f64,
     /// Launch site height above sea level (m) and latitude (rad).
     pub launch_altitude: f64,
+    /// Air model (standard, or anchored to launch-site temperature and pressure).
+    pub atmosphere: atmosphere::Atmosphere,
     pub latitude: f64,
     /// Base time step (s) and largest turn per step (rad).
     pub time_step: f64,
@@ -174,6 +176,7 @@ impl Default for SimOptions {
             wind_speed: 2.0,
             wind_direction: PI / 2.0,
             launch_altitude: 0.0,
+            atmosphere: atmosphere::Atmosphere::Standard,
             latitude: 28.61f64.to_radians(),
             time_step: 0.05,
             max_angle_step: 3f64.to_radians(),
@@ -202,6 +205,18 @@ impl SimOptions {
             wind_speed: c("windaverage").unwrap_or(d.wind_speed),
             wind_direction: c("winddirection").unwrap_or(d.wind_direction),
             launch_altitude: c("launchaltitude").unwrap_or(d.launch_altitude),
+            atmosphere: match (
+                sim.condition_text.get("atmosphere").map(String::as_str),
+                c("basetemperature"),
+                c("basepressure"),
+            ) {
+                (Some("extendedisa"), Some(t), Some(p)) => atmosphere::Atmosphere::Launch {
+                    altitude: c("launchaltitude").unwrap_or(d.launch_altitude),
+                    temperature: t,
+                    pressure: p,
+                },
+                _ => d.atmosphere,
+            },
             latitude: c("launchlatitude").map_or(d.latitude, f64::to_radians),
             time_step: c("timestep").unwrap_or(d.time_step),
             max_angle_step: c("maxanglestep").map_or(d.max_angle_step, |a| {
@@ -299,7 +314,13 @@ impl Trajectory {
     /// so every analysis that reads OpenRocket flights can read ours.
     /// `launch_altitude` (m) sets the air properties; `length` (m) is the
     /// Reynolds-number length.
-    pub fn to_branch(&self, name: &str, launch_altitude: f64, length: f64) -> FlightBranch {
+    pub fn to_branch(
+        &self,
+        name: &str,
+        launch_altitude: f64,
+        atmosphere: &atmosphere::Atmosphere,
+        length: f64,
+    ) -> FlightBranch {
         let n = self.time.len();
         let mut cols: BTreeMap<String, Vec<f64>> = BTreeMap::new();
         let mut put = |k: &str, v: Vec<f64>| {
@@ -308,7 +329,7 @@ impl Trajectory {
         let air: Vec<_> = self
             .altitude
             .iter()
-            .map(|h| atmosphere::standard((launch_altitude + h).max(-1000.0), 0.0))
+            .map(|h| atmosphere.at((launch_altitude + h).max(-1000.0)))
             .collect();
         let pick = |f: &dyn Fn(&atmosphere::AirState) -> f64| -> Vec<f64> {
             air.iter().map(|a| a.as_ref().map_or(f64::NAN, f)).collect()
@@ -426,7 +447,7 @@ pub fn fly_into(design: &mut Design, i: usize, opts: &SimOptions, length: f64) -
             s.summary.insert("maxvelocity".into(), t.max_airspeed());
             s.branches = bodies
                 .iter()
-                .map(|(name, t)| t.to_branch(name, opts.launch_altitude, length))
+                .map(|(name, t)| t.to_branch(name, opts.launch_altitude, &opts.atmosphere, length))
                 .collect();
         }
         Err(e) => notes.push(format!(
@@ -1094,7 +1115,9 @@ fn fly<'a>(
                         * opts.variation.recovery_drag
                 }) * opts.variation.drag
             });
-            let air = atmosphere::standard(opts.launch_altitude + st.pos[2].max(0.0), 0.0)
+            let air = opts
+                .atmosphere
+                .at(opts.launch_altitude + st.pos[2].max(0.0))
                 .ok_or("left the atmosphere model")?;
             let rel = sub(st.vel, wind);
             let v = norm(rel);
@@ -1359,7 +1382,10 @@ fn derivative(
     body_planform: f64,
 ) -> Result<Deriv, String> {
     let alt = opts.launch_altitude + s.pos[2];
-    let air = atmosphere::standard(alt.max(-1000.0), 0.0).ok_or("left the atmosphere model")?;
+    let air = opts
+        .atmosphere
+        .at(alt.max(-1000.0))
+        .ok_or("left the atmosphere model")?;
     let air_rel = sub(s.vel, wind);
     let body = s.q.inv_rotate(air_rel);
     let lat = body[0].hypot(body[1]);

@@ -17,13 +17,24 @@ export const HEAT: Ramp = [
   [1.0, "#fcffa4"],
 ];
 
-/** Stress: share of the allowable stress ÷ FS, pale blue to amber to red. */
+/**
+ * Stress: share of the allowable stress ÷ FS on a log scale (see
+ * stressPosition), deep blue at 1 % through teal and amber to red at the limit.
+ * A hobby rocket's parts mostly sit at a few per cent, so a linear scale
+ * left them all near white.
+ */
 export const STRESS: Ramp = [
-  [0.0, "#dfe6f2"],
-  [0.5, "#9fb4d6"],
-  [0.75, "#e3a83c"],
+  [0.0, "#24408a"],
+  [0.35, "#2f8fa6"],
+  [0.6, "#8cc084"],
+  [0.8, "#eab33b"],
   [1.0, "#dc3c3d"],
 ];
+
+/** Position on the STRESS ramp for a utilisation: 1 % → 0, 10 % → 0.5, 100 % → 1. */
+export function stressPosition(u: number): number {
+  return Math.max(0, Math.min(1, (Math.log10(Math.max(u, 1e-6)) + 2) / 2));
+}
 
 export const STATUS: Record<string, string> = {
   pass: "#1f9d45",

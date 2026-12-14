@@ -123,6 +123,8 @@ struct Workspace {
     stages: Vec<StageInfo>,
     /// Hardware presets for mass components: (name, kg).
     hardware: Vec<(String, f64)>,
+    /// Launch site of the first simulation (all are set together).
+    launch: nr_core::orkedit::LaunchSite,
 }
 
 #[derive(Serialize)]
@@ -264,6 +266,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                 name: st.name.clone(),
             })
             .collect(),
+        launch: nr_core::orkedit::LaunchSite::of(design.simulations.first()),
         hardware: nr_core::orkbuild::HARDWARE
             .iter()
             .map(|h| (h.0.to_string(), h.1))
@@ -547,6 +550,30 @@ fn unrated(name: &str) -> String {
 /// a breaking load the user read off the label (`rating_lb`, pounds).
 /// It is written where OpenRocket keeps the material (or, for hardware
 /// stored as a mass, in the part's name), so it survives saving.
+/// Sets the launch site, air and rail for every simulation of the design.
+#[tauri::command]
+async fn set_launch_site(
+    site: nr_core::orkedit::LaunchSite,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    if !(site.altitude.is_finite() && (-500.0..9000.0).contains(&site.altitude)) {
+        return Err("Give a site altitude between -500 and 9000 m.".into());
+    }
+    if site
+        .temperature
+        .is_some_and(|t| !(203.15..=343.15).contains(&t))
+    {
+        return Err("Give an air temperature between -70 and 70 °C.".into());
+    }
+    if !(site.wind_speed >= 0.0 && site.rod_length > 0.0 && (0.0..=45.0).contains(&site.rod_angle))
+    {
+        return Err(
+            "Wind can't be negative, the rail needs a length and its angle is 0 to 45°.".into(),
+        );
+    }
+    edit(&state, |f, _| f.set_launch_site(&site))
+}
+
 #[tauri::command]
 async fn set_rating(
     id: String,
@@ -931,6 +958,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_design,
             set_rating,
+            set_launch_site,
             read_step,
             add_step_part,
             add_motor_files,
