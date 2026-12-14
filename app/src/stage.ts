@@ -728,7 +728,8 @@ export class Stage {
    * down, the 1σ and 2σ ellipses and the circle holding 95 % of landings
    * for each body, and a line from the pad to the mean point. Null clears.
    */
-  setLandings(data: Landings | null) {
+  /** `field`: radius (m) of the recovery field round the pad, drawn as a ring. */
+  setLandings(data: Landings | null, field = 0) {
     this.invalidate(1500);
     for (const c of [...this.landings.children]) {
       this.landings.remove(c);
@@ -801,6 +802,25 @@ export class Stage {
       this.landings.add(pin);
       extent = Math.max(extent, b.mean_range + b.r95);
     });
+    if (field > 0) {
+      // The recovery field: a pale disc and its edge.
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(field, 96),
+        new THREE.MeshBasicMaterial({ color: "#1f9d45", transparent: true, opacity: 0.1, depthTest: false, depthWrite: false }),
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.02;
+      disc.renderOrder = 3;
+      this.landings.add(disc);
+      const edge: THREE.Vector3[] = [];
+      for (let j = 0; j <= 160; j++) {
+        const t = (j / 160) * Math.PI * 2;
+        edge.push(at(Math.cos(t) * field, Math.sin(t) * field, 0.05));
+      }
+      line(edge, "#1f9d45", 2.4, 0.9);
+      this.landings.add(label("Field edge", at(-field * 0.71, field * 0.71, 0.5), true));
+      extent = Math.max(extent, field);
+    }
     // The pad, and distance labels on the range rings toward the camera.
     const padRing: THREE.Vector3[] = [];
     const pr = Math.max(2, extent / 60);

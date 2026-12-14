@@ -374,3 +374,6 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .moment button { flex: none; }
 @keyframes moment-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 @media (prefers-reduced-motion: reduce) { .moment { animation: none; } }
+.land-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 6px; color: var(--ink-2); font-size: 13px; }
+.land-field .unit-input { width: 110px; }
+.land-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; color: #fff; background: var(--c); font-size: 12px; font-weight: 600; }

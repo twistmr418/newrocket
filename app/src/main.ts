@@ -1274,8 +1274,14 @@ async function startLandings() {
     landingsData = data;
     landingsFor = key;
   }
-  stage.setLandings(landingsData);
+  stage.setLandings(landingsData, fieldRadius());
   landingLegend(landingsData);
+}
+
+/** Recovery field radius round the pad, m (remembered between sessions). */
+function fieldRadius(): number {
+  const v = Number(localStorage.getItem("nr.fieldRadius") ?? "300");
+  return Number.isFinite(v) && v > 0 ? v : 300;
 }
 
 function landingLegend(d: Landings) {
@@ -1286,16 +1292,35 @@ function landingLegend(d: Landings) {
     const deg = ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
     return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(deg / 45) % 8];
   };
-  const rows = d.bodies
-    .map((b, i) => `<div class="land-row"><i style="background:${BODY_COLOURS[i % BODY_COLOURS.length]}"></i><div><b>${esc(b.body)}</b>
-      lands ${m(b.mean_range)} ${compass(b.mean_east, b.mean_north)} of the pad on average; 95 % of ${b.n} runs within ${m(b.r95)} of that.</div></div>`)
+  const field = fieldRadius();
+  // The answer first: does it come down inside the field?
+  const verdicts = d.bodies
+    .map((b, i) => {
+      const pts = d.points.filter((p) => p.body === b.body);
+      const inside = pts.filter((p) => Math.hypot(p.east, p.north) <= field).length;
+      const far = Math.max(0, ...pts.map((p) => Math.hypot(p.east, p.north)));
+      const share = pts.length ? Math.round((100 * inside) / pts.length) : 0;
+      const status = share >= 95 ? "pass" : share >= 80 ? "marginal" : "fail";
+      return `<div class="land-row"><i style="background:${BODY_COLOURS[i % BODY_COLOURS.length]}"></i><div><b>${esc(b.body)}: ${inside} of ${pts.length} inside the field</b>
+        <span class="land-tag" style="--c:${STATUS[status]}">${share} %</span><br>Lands ${m(b.mean_range)} ${compass(b.mean_east, b.mean_north)} of the pad on average, farthest ${m(far)}; 95 % within ${m(b.r95)} of the average.</div></div>`;
+    })
     .join("");
-  const apo = d.apogee ? `<p class="land-note">Apogee ${m(d.apogee.p05)} to ${m(d.apogee.p95)} (5 to 95 %).</p>` : "";
+  const apo = d.apogee ? `<p class="land-note">Apogee ${m(d.apogee.p05)} to ${m(d.apogee.p95)} (5 to 95 %), highest ${m(d.apogee.max)}: keep under the site's ceiling or waiver.</p>` : "";
+  const hit = d.landing_velocity ? `<p class="land-note">Touchdown ${d.landing_velocity.p05.toFixed(1)} to ${d.landing_velocity.p95.toFixed(1)} m/s (5 to 95 %).</p>` : "";
   const assumed = d.assumed_spreads
-    ? `<p class="land-note">Spreads are typical club-launch values we assumed (gusts, rail aim, mass, drag, impulse, parachutes), not from your file. Set your own in OpenRocket's Monte Carlo settings.</p>`
+    ? `<p class="land-note">Spreads are typical club-launch values we assumed (gusts, rail aim, mass, drag, impulse, parachutes), not from your file. Wind is the launch site's: set it with Launch site.</p>`
     : `<p class="land-note">Spreads from the file's Monte Carlo settings.</p>`;
   const failed = d.failed ? `<p class="land-note">${d.failed} runs failed and are left out.</p>` : "";
-  l.innerHTML = `<div class="land">Where it lands<span class="land-sub">${d.runs} flights, ellipses 1σ and 2σ, dashed circle 95 %</span>${rows}${apo}${assumed}${failed}</div>`;
+  l.innerHTML = `<div class="land">Will it land in your field?<span class="land-sub">${d.runs} flights with gusts, rail aim and build spreads. Ellipses 1σ and 2σ.</span>
+    <label class="land-field">Field radius round the pad <span class="unit-input"><input id="fieldR" type="number" min="10" step="10" value="${field}"><span>m</span></span></label>
+    ${verdicts}${apo}${hit}${assumed}${failed}</div>`;
+  $<HTMLInputElement>("fieldR").addEventListener("change", (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    if (!(v > 0)) return;
+    localStorage.setItem("nr.fieldRadius", String(v));
+    stage.setLandings(d, v);
+    landingLegend(d);
+  });
 }
 
 async function startFlight() {
