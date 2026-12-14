@@ -25,6 +25,13 @@
       <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="m15 7 5 5-5 5M19.5 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <button id="materialsBtn" class="ghost" title="Browse, add and share materials (M)">Materials</button>
+    <details class="options" id="exportMenu">
+      <summary title="Export the design">Export</summary>
+      <div class="pop">
+        <button id="sheetBtn" class="ghost" disabled>Data sheet for AI review<small>Markdown: every part, the flight and the last check's results</small></button>
+        <button id="stepBtn" class="ghost" disabled>3D model for CAD (STEP)<small>Nose, tubes, rings, shoulders and fins as solids, in mm, nose up</small></button>
+      </div>
+    </details>
     <span class="spacer"></span>
     <label class="flight" title="The flight the check follows">
       <span>Flight</span>

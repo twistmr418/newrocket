@@ -161,7 +161,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
-  for (const id of ["save", "saveAs", "run"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn"]) $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
   $("launchBtn").title = launchTitle(ws);
@@ -1646,6 +1646,26 @@ $("welcomeNew").addEventListener("click", newDesign);
 $("new").addEventListener("click", newDesign);
 $("save").addEventListener("click", () => saveDesign(false));
 $("saveAs").addEventListener("click", () => saveDesign(true));
+$("stepBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base}.step`, filters: [{ name: "STEP 3D model", extensions: ["step", "stp"] }] });
+  if (!path) return;
+  const skipped = await call<string[]>("export_step", { path });
+  if (skipped === null) return;
+  toast(skipped.length ? `3D model saved. Not included (no solid shape): ${skipped.join(", ")}.` : "3D model saved.", "info", 6500);
+});
+$("sheetBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base} data sheet.md`, filters: [{ name: "Markdown", extensions: ["md"] }] });
+  if (!path) return;
+  const checked = await call<boolean>("export_datasheet", { path });
+  if (checked === null) return;
+  toast(checked ? "Data sheet saved with the check results." : "Data sheet saved. Run the check first to include heating, stress and verdicts.");
+});
 $("undo").addEventListener("click", () => applyEdit("undo", {}));
 $("redo").addEventListener("click", () => applyEdit("redo", {}));
 $("run").addEventListener("click", runCheck);

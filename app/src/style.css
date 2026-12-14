@@ -377,3 +377,6 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .land-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 6px; color: var(--ink-2); font-size: 13px; }
 .land-field .unit-input { width: 110px; }
 .land-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; color: #fff; background: var(--c); font-size: 12px; font-weight: 600; }
+#exportMenu .pop { left: 0; right: auto; gap: 4px; padding: 8px; }
+#exportMenu .pop button { display: grid; gap: 2px; text-align: left; white-space: normal; padding: 8px 10px; font-weight: 600; }
+#exportMenu .pop button small { font-weight: 400; color: var(--muted); font-size: 12px; line-height: 1.35; }

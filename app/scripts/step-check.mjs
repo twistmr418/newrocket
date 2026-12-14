@@ -77,6 +77,33 @@ const readOwn = (f) => {
   near("sled volume m³", q.volume, 36986.94e-9, 5e-3);
   near("sled cg m", q.cg, 0.06, 2e-3);
 }
+// Our own STEP export, read back by OpenCascade: every solid closed, named
+// and with the volume of the part it stands for.
+{
+  const { execFileSync } = await import("node:child_process");
+  const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+  const out = path.join(os.tmpdir(), "nr-export-check.step");
+  execFileSync("cargo", ["run", "-q", "-p", "nr-cli", "--", "step", path.join(repo, "validation/openrocket/examples/Dual parachute deployment.ork"), out], { cwd: repo, stdio: ["ignore", "ignore", "inherit"] });
+  const r = occt.ReadStepFile(fs.readFileSync(out), { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.0005, angularDeflection: 0.1 });
+  const vol = (m) => {
+    const p = m.attributes.position.array, ix = m.index.array;
+    let v = 0;
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
+      v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+    }
+    return v / 6;
+  };
+  const by = (n) => r.meshes.filter((m) => m.name === n);
+  if (r.meshes.length !== 17) { failed++; console.log(`FAIL export: ${r.meshes.length} solids, want 17`); }
+  for (const m of r.meshes) if (!(vol(m) > 0)) { failed++; console.log(`FAIL export: ${m.name} has volume ${vol(m)}`); }
+  // Aft body tube: 146.5 g of 1850 kg/m³ fibreglass (OpenRocket's mass).
+  near("export aft body tube mm³", vol(by("Body tube").at(-1)), 146.5 / 1.85 * 1000, 2e-3);
+  // Fins with tabs: 136.5 g of 1850 kg/m³ fibreglass for three (OpenRocket's mass).
+  near("export fin mm³", vol(by("Trapezoidal fin set 1")[0]), 136.5 / 3 / 1.85 * 1000, 5e-3);
+  // Hollow ogive nose: 60.3 g of fibreglass (OpenRocket offsets the wall along the normal, we radially).
+  near("export nose cone mm³", vol(by("Nose cone")[0]), 60.3 / 1.85 * 1000, 1.5e-2);
+}
 const units = read("cube-units/cube-in.step");
 const pin = measure(units, longestAxis(units));
 console.log(`cube-in.step: ${(pin.length * 1000).toFixed(3)} mm long, ${(pin.volume * 1e9).toFixed(1)} mm³`);

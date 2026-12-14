@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 const TEMPLATE: &str = include_str!("../assets/viewer.html");
 
-fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
+pub(crate) fn fin_outline(shape: &FinShape) -> Vec<[f64; 2]> {
     match shape {
         FinShape::Trapezoid {
             root_chord,
@@ -219,7 +219,7 @@ pub fn data(
 
 /// Profile of a nose, transition or body tube as (x from the tip, radius)
 /// points, or `None` for other parts.
-fn body_profile(c: &crate::design::Component, n: usize) -> Option<Vec<[f64; 2]>> {
+pub(crate) fn body_profile(c: &crate::design::Component, n: usize) -> Option<Vec<[f64; 2]>> {
     match &c.geometry {
         Geometry::NoseCone {
             shape,

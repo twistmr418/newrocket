@@ -6,6 +6,7 @@
 pub mod aero;
 pub mod aerothermal;
 pub mod atmosphere;
+pub mod datasheet;
 pub mod design;
 pub mod designfile;
 pub mod drag;
@@ -33,6 +34,7 @@ pub mod shapes;
 pub mod shock;
 pub mod sim;
 pub mod stability;
+pub mod stepexport;
 pub mod strength;
 pub mod structures;
 pub mod thermal;
