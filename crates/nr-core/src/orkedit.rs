@@ -119,7 +119,7 @@ fn escape(s: &str) -> String {
 }
 
 /// Launch site and rail, as OpenRocket stores them per simulation.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LaunchSite {
     /// Site altitude above sea level, m.
     pub altitude: f64,
@@ -133,6 +133,11 @@ pub struct LaunchSite {
     pub rod_length: f64,
     /// Rail angle from vertical, degrees.
     pub rod_angle: f64,
+    /// Wind by height (OpenRocket's multi-level wind): height above the
+    /// site (m), speed (m/s) and the compass direction it blows from
+    /// (degrees). Empty: the average wind at every height.
+    #[serde(default)]
+    pub wind_levels: Vec<[f64; 3]>,
 }
 
 impl LaunchSite {
@@ -151,6 +156,27 @@ impl LaunchSite {
             wind_speed: c("windaverage").unwrap_or(2.0),
             rod_length: c("launchrodlength").unwrap_or(1.0),
             rod_angle: c("launchrodangle").unwrap_or(0.0),
+            wind_levels: sim
+                .filter(|s| {
+                    s.condition_text
+                        .get("windmodeltype")
+                        .is_some_and(|m| m.eq_ignore_ascii_case("multilevel"))
+                })
+                .map(|s| {
+                    let site = c("launchaltitude").unwrap_or(0.0);
+                    s.wind_levels
+                        .iter()
+                        .map(|l| {
+                            let h = if s.wind_msl { l[0] - site } else { l[0] };
+                            [
+                                h,
+                                l[1],
+                                (l[2].to_degrees().rem_euclid(360.0) * 1e6).round() / 1e6,
+                            ]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -536,6 +562,28 @@ impl OrkFile {
             ),
             _ => "<atmosphere model=\"isa\"/>".to_string(),
         };
+        for l in &site.wind_levels {
+            if !(l.iter().all(|v| v.is_finite()) && l[0] >= 0.0 && l[1] >= 0.0) {
+                return Err("wind levels need a height and speed of 0 or more".into());
+            }
+        }
+        let mut levels = site.wind_levels.clone();
+        levels.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let multi = !levels.is_empty();
+        let wind_el = format!(
+            "<wind model=\"multilevel\" altituderef=\"agl\">{}</wind>",
+            levels
+                .iter()
+                .map(|l| format!(
+                    "<windlevel altitude=\"{}\" speed=\"{}\" direction=\"{}\" standarddeviation=\"{}\"/>",
+                    l[0],
+                    l[1],
+                    l[2].to_radians(),
+                    0.1 * l[1]
+                ))
+                .collect::<String>()
+        );
+        let model = if multi { "MultiLevel" } else { "Average" };
         let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
         let sims: Vec<roxmltree::Node> = doc
             .descendants()
@@ -563,6 +611,10 @@ impl OrkFile {
             for (k, v) in &fields {
                 inner.push_str(&format!("<{k}>{v}</{k}>"));
             }
+            if multi {
+                inner.push_str(&wind_el);
+                inner.push_str(&format!("<windmodeltype>{model}</windmodeltype>"));
+            }
             let block = format!(
                 "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><windturbulence>0.1</windturbulence><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
             );
@@ -583,6 +635,23 @@ impl OrkFile {
             match cond.children().find(|c| c.has_tag_name("atmosphere")) {
                 Some(c) => edits.push((c.range(), atmo.clone())),
                 None => add.push_str(&atmo),
+            }
+            // Wind by height: OpenRocket's multi-level wind element and the
+            // model switch; the average wind stays for OpenRocket's other view.
+            let ml = cond
+                .children()
+                .find(|c| c.has_tag_name("wind") && c.attribute("model") == Some("multilevel"));
+            match (ml, multi) {
+                (Some(c), _) if multi => edits.push((c.range(), wind_el.clone())),
+                (None, true) => add.push_str(&wind_el),
+                _ => {}
+            }
+            match cond.children().find(|c| c.has_tag_name("windmodeltype")) {
+                Some(c) => {
+                    edits.push((c.range(), format!("<windmodeltype>{model}</windmodeltype>")))
+                }
+                None if multi => add.push_str(&format!("<windmodeltype>{model}</windmodeltype>")),
+                None => {}
             }
             if !add.is_empty() {
                 let at = cond.range().end - "</conditions>".len();
@@ -734,6 +803,7 @@ mod tests {
             wind_speed: 4.0,
             rod_length: 2.4,
             rod_angle: 3.0,
+            wind_levels: vec![[0.0, 2.0, 270.0], [300.0, 9.0, 250.0]],
         };
         // A new rocket has no simulation: one is added.
         let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();
@@ -758,7 +828,8 @@ mod tests {
         f.set_launch_site(&LaunchSite {
             temperature: None,
             pressure: None,
-            ..site
+            wind_levels: Vec::new(),
+            ..site.clone()
         })
         .unwrap();
         let d = f.design().unwrap();

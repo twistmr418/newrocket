@@ -125,6 +125,8 @@ export interface LaunchSite {
   wind_speed: number;
   rod_length: number;
   rod_angle: number;
+  /** Wind by height: [m above the site, m/s, degrees it blows from]. */
+  wind_levels: [number, number, number][];
 }
 
 export interface MotorSearch {

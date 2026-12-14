@@ -486,3 +486,10 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .stage-sep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; gap: 8px; align-items: center; }
 .stage-sep-row > span { color: var(--muted); font-size: 12.5px; }
 .stage-sep-row select { min-width: 0; width: 100%; }
+.ls-levels { margin-top: 10px; }
+.ls-levels summary { cursor: pointer; font-weight: 600; }
+.ls-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12.5px; }
+.ls-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 2px 4px; }
+.ls-table td { padding: 2px 4px; }
+.ls-table input { width: 100%; min-width: 0; }
+.ls-table td:last-child, .ls-table th:last-child { width: 36px; }

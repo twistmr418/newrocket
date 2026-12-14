@@ -1038,6 +1038,39 @@ fn parse_simulation(n: Node) -> Simulation {
     if let Some(c) = child(n, "conditions") {
         for e in c.children().filter(|e| e.is_element()) {
             let key = e.tag_name().name().to_string();
+            if key == "wind" && e.attribute("model") == Some("multilevel") {
+                sim.wind_msl = e
+                    .attribute("altituderef")
+                    .is_some_and(|r| r.eq_ignore_ascii_case("msl"));
+                let at =
+                    |l: Node, k: &str| l.attribute(k).and_then(|v| v.trim().parse::<f64>().ok());
+                sim.wind_levels = e
+                    .children()
+                    .filter(|l| l.has_tag_name("windlevel"))
+                    .filter_map(|l| {
+                        Some([at(l, "altitude")?, at(l, "speed")?, at(l, "direction")?])
+                    })
+                    .collect();
+                sim.wind_levels.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                sim.condition_text.insert(key, "multilevel".into());
+                continue;
+            }
+            if key == "wind" && e.attribute("model") == Some("average") {
+                // OpenRocket 24+: <wind model="average"><speed>…<direction>…
+                for f in e.children().filter(|f| f.is_element()) {
+                    if let Some(v) = f.text().and_then(|t| t.trim().parse::<f64>().ok()) {
+                        let k = match f.tag_name().name() {
+                            "speed" => "windaverage",
+                            "direction" => "winddirection",
+                            "standarddeviation" => "windstddev",
+                            other => other,
+                        };
+                        sim.conditions.entry(k.to_string()).or_insert(v);
+                    }
+                }
+                sim.condition_text.insert(key, "average".into());
+                continue;
+            }
             if let Some(m) = e.attribute("model") {
                 // e.g. <atmosphere model="extendedisa"><basetemperature>…
                 sim.condition_text.insert(key, m.to_string());

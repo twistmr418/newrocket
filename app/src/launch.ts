@@ -32,6 +32,11 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, esc: (s: 
         <label for="lsAngle">Rail angle</label><div class="unit-input"><input id="lsAngle" type="number" min="0" max="45" step="1" value="${site.rod_angle}"><span>°</span></div>
       </div>
       <p class="sub small" id="lsNote"></p>
+      <details class="ls-levels" ${site.wind_levels.length ? "open" : ""}><summary>Wind by height</summary>
+        <p class="sub small">For a forecast that blows harder or turns higher up (as OpenRocket's multi-level wind). Between heights the wind blends; above the top one it holds. Leave empty for the average wind at every height.</p>
+        <table class="ls-table"><thead><tr><th>Height (${dist.unit()})</th><th>Speed (${speed.unit()})</th><th>From (°)</th><th></th></tr></thead><tbody id="lsRows"></tbody></table>
+        <button class="ghost" id="lsAddLevel">Add a height</button>
+      </details>
     </div>
     <div class="step-actions"><button class="ghost" id="lsStd">Standard day</button><span class="spacer"></span><button class="ghost" id="lsCancel">Cancel</button><button class="primary" id="lsOk">Fly with these</button></div>`;
   const $ = <T extends HTMLElement>(id: string) => d.querySelector<T>(`#${id}`)!;
@@ -48,6 +53,22 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, esc: (s: 
   };
   note();
   d.querySelector(".launch-fields")!.addEventListener("input", note);
+  const rows = $<HTMLTableSectionElement>("lsRows");
+  const row = (l: [number, number, number]) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="number" min="0" step="10" value="${dist.input(l[0])}" aria-label="Height"></td>
+      <td><input type="number" min="0" step="0.5" value="${speed.input(l[1])}" aria-label="Speed"></td>
+      <td><input type="number" min="0" max="360" step="5" value="${+l[2].toFixed(1)}" aria-label="Direction it blows from"></td>
+      <td><button class="ghost ls-del" aria-label="Remove this height">✕</button></td>`;
+    tr.querySelector(".ls-del")!.addEventListener("click", () => tr.remove());
+    rows.append(tr);
+  };
+  for (const l of site.wind_levels) row(l);
+  $("lsAddLevel").addEventListener("click", () => {
+    const last = [...rows.querySelectorAll("tr")].pop();
+    const h = last ? dist.fromInput(Number(last.querySelector<HTMLInputElement>("input")!.value) || 0) : -100;
+    row([h + 100, site.wind_speed, 270]);
+  });
   d.showModal();
   return new Promise((resolve) => {
     const done = (v: LaunchSite | null) => {
@@ -74,6 +95,10 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, esc: (s: 
         wind_speed: speed.fromInput(Number($<HTMLInputElement>("lsWind").value) || 0),
         rod_length: dist.fromInput(Number($<HTMLInputElement>("lsRail").value) || dist.input(1)),
         rod_angle: Number($<HTMLInputElement>("lsAngle").value) || 0,
+        wind_levels: [...rows.querySelectorAll("tr")].map((tr) => {
+          const v = [...tr.querySelectorAll<HTMLInputElement>("input")].map((i) => Number(i.value) || 0);
+          return [Math.max(0, dist.fromInput(v[0])), Math.max(0, speed.fromInput(v[1])), ((v[2] % 360) + 360) % 360] as [number, number, number];
+        }),
       });
     });
   });

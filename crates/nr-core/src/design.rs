@@ -514,6 +514,13 @@ pub struct Simulation {
     pub extensions: Vec<String>,
     /// Monte Carlo landing-dispersion settings (OpenRocket 26).
     pub dispersion: Option<crate::montecarlo::Settings>,
+    /// OpenRocket's multi-level wind: (altitude m, speed m/s, direction it
+    /// blows from, rad) by altitude, used when the wind model is
+    /// `multilevel`; altitudes above the launch site unless `wind_msl`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wind_levels: Vec<[f64; 3]>,
+    #[serde(default)]
+    pub wind_msl: bool,
     /// Flight data is not written to design files; it is flown again.
     #[serde(skip)]
     pub branches: Vec<FlightBranch>,
