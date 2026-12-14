@@ -143,6 +143,8 @@ export interface LaunchSite {
   rod_angle: number;
   /** Wind by height: [m above the site, m/s, degrees it blows from]. */
   wind_levels: [number, number, number][];
+  /** Gusts: standard deviation over the mean wind speed (0.1 = 10 %). */
+  turbulence: number;
 }
 
 export interface MotorSearch {

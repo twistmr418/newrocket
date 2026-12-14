@@ -43,6 +43,7 @@ pub mod strength;
 pub mod structures;
 pub mod templates;
 pub mod thermal;
+pub mod turbulence;
 pub mod validation;
 
 /// Physical constants used across modules.

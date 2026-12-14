@@ -120,6 +120,13 @@ pub struct SimOptions {
     pub interference: Interference,
     /// Model uncertainties held for the whole flight (Monte Carlo).
     pub variation: Variation,
+    /// Wind turbulence intensity: the gusts' standard deviation over the
+    /// mean wind speed (OpenRocket's `windturbulence`, 0.1 by default), and
+    /// the seed of the gust sequence (see [`crate::turbulence`]).
+    pub turbulence: f64,
+    pub gust_seed: i32,
+    /// The gust sequence, drawn when the flight starts.
+    pub gusts: Option<std::sync::Arc<crate::turbulence::Gusts>>,
 }
 
 /// Uncertainties applied to one flight, as OpenRocket 26's Monte Carlo
@@ -188,6 +195,9 @@ impl Default for SimOptions {
             extensions: Vec::new(),
             interference: Interference::default(),
             variation: Variation::default(),
+            turbulence: 0.1,
+            gust_seed: 0,
+            gusts: None,
         }
     }
 }
@@ -208,6 +218,7 @@ impl SimOptions {
                 .is_none_or(|v| v == "true"),
             wind_speed: c("windaverage").unwrap_or(d.wind_speed),
             wind_direction: c("winddirection").unwrap_or(d.wind_direction),
+            turbulence: crate::orkedit::turbulence_of(sim),
             wind_levels: if sim
                 .condition_text
                 .get("windmodeltype")
@@ -248,6 +259,8 @@ impl SimOptions {
             extensions: sim.extensions.clone(),
             interference: d.interference,
             variation: d.variation,
+            gust_seed: d.gust_seed,
+            gusts: None,
         }
     }
 }
@@ -758,6 +771,18 @@ pub fn simulate_all(
     design: &Design,
     opts: &SimOptions,
 ) -> Result<Vec<(String, Trajectory)>, String> {
+    let with_gusts;
+    let opts = if opts.turbulence > 0.0 && opts.gusts.is_none() {
+        let mut o = opts.clone();
+        o.gusts = Some(std::sync::Arc::new(crate::turbulence::Gusts::new(
+            o.gust_seed,
+            o.max_time + 10.0,
+        )));
+        with_gusts = o;
+        &with_gusts
+    } else {
+        opts
+    };
     let config = opts.config.as_deref().or(design.default_config.as_deref());
 
     // Motors of this configuration.
@@ -857,6 +882,16 @@ struct Phase<'a> {
 /// The wind (m/s, the way the air moves) at a height above the launch
 /// site: the mean wind, or OpenRocket's multi-level wind interpolated
 /// between levels (as vectors) and held beyond the top and bottom ones.
+/// The wind at a height and time: the mean wind plus OpenRocket's
+/// pink-noise gust along it (turbulence intensity × mean speed).
+pub fn wind_now(opts: &SimOptions, t: f64, height: f64) -> V3 {
+    let w = wind_at(opts, height);
+    match &opts.gusts {
+        Some(g) if opts.turbulence > 0.0 => mul(w, 1.0 + opts.turbulence * g.at(t)),
+        _ => w,
+    }
+}
+
 pub fn wind_at(opts: &SimOptions, height: f64) -> V3 {
     let vec = |speed: f64, from: f64| [-speed * from.sin(), -speed * from.cos(), 0.0];
     let l = &opts.wind_levels;
@@ -1203,7 +1238,7 @@ fn fly<'a>(
                 .atmosphere
                 .at(opts.launch_altitude + st.pos[2].max(0.0))
                 .ok_or("left the atmosphere model")?;
-            let rel = sub(st.vel, wind_at(opts, st.pos[2]));
+            let rel = sub(st.vel, wind_now(opts, st.t, st.pos[2]));
             let v = norm(rel);
             let mp = opts.variation.apply(MassProps::combine(&[
                 structure_mass(design, &active),
@@ -1468,7 +1503,7 @@ fn derivative(
         .atmosphere
         .at(alt.max(-1000.0))
         .ok_or("left the atmosphere model")?;
-    let air_rel = sub(s.vel, wind_at(opts, s.pos[2]));
+    let air_rel = sub(s.vel, wind_now(opts, s.t, s.pos[2]));
     let body = s.q.inv_rotate(air_rel);
     let lat = body[0].hypot(body[1]);
     let v = norm(body);

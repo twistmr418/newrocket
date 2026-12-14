@@ -138,6 +138,25 @@ pub struct LaunchSite {
     /// (degrees). Empty: the average wind at every height.
     #[serde(default)]
     pub wind_levels: Vec<[f64; 3]>,
+    /// Gusts: their standard deviation over the mean wind speed
+    /// (OpenRocket's turbulence intensity; 0.1 is its default).
+    #[serde(default = "default_turbulence")]
+    pub turbulence: f64,
+}
+
+fn default_turbulence() -> f64 {
+    0.1
+}
+
+/// Turbulence intensity of a stored simulation: the average wind's standard
+/// deviation over its speed (OpenRocket 24+), else `windturbulence`.
+pub fn turbulence_of(sim: &crate::design::Simulation) -> f64 {
+    let c = |k: &str| sim.conditions.get(k).copied();
+    match (c("windstddev"), c("windaverage")) {
+        (Some(sd), Some(avg)) if avg > 0.0 => sd / avg,
+        _ => c("windturbulence").unwrap_or(0.1),
+    }
+    .max(0.0)
 }
 
 impl LaunchSite {
@@ -156,6 +175,7 @@ impl LaunchSite {
             wind_speed: c("windaverage").unwrap_or(2.0),
             rod_length: c("launchrodlength").unwrap_or(1.0),
             rod_angle: c("launchrodangle").unwrap_or(0.0),
+            turbulence: sim.map_or(0.1, turbulence_of),
             wind_levels: sim
                 .filter(|s| {
                     s.condition_text
@@ -650,7 +670,11 @@ impl OrkFile {
             ("windaverage", num(site.wind_speed)),
             ("launchrodlength", num(site.rod_length)),
             ("launchrodangle", num(site.rod_angle)),
+            ("windturbulence", num(site.turbulence)),
         ];
+        if !(site.turbulence.is_finite() && (0.0..=1.0).contains(&site.turbulence)) {
+            return Err("turbulence must be between 0 and 100 %".into());
+        }
         let atmo = match (site.temperature, site.pressure) {
             (Some(t), Some(p)) => format!(
                 "<atmosphere model=\"extendedisa\"><basetemperature>{t}</basetemperature><basepressure>{p}</basepressure><baserelativehumidity>0.0</baserelativehumidity></atmosphere>"
@@ -674,7 +698,7 @@ impl OrkFile {
                     l[0],
                     l[1],
                     l[2].to_radians(),
-                    0.1 * l[1]
+                    site.turbulence * l[1]
                 ))
                 .collect::<String>()
         );
@@ -711,7 +735,7 @@ impl OrkFile {
                 inner.push_str(&format!("<windmodeltype>{model}</windmodeltype>"));
             }
             let block = format!(
-                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><windturbulence>0.1</windturbulence><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
+                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
             );
             let close = root.range().end - format!("</{}>", root.tag_name().name()).len();
             edits.push((close..close, block));
@@ -730,6 +754,28 @@ impl OrkFile {
             match cond.children().find(|c| c.has_tag_name("atmosphere")) {
                 Some(c) => edits.push((c.range(), atmo.clone())),
                 None => add.push_str(&atmo),
+            }
+            // OpenRocket 24+ reads the average wind from its own element.
+            if let Some(c) = cond
+                .children()
+                .find(|c| c.has_tag_name("wind") && c.attribute("model") == Some("average"))
+            {
+                let dir = c
+                    .children()
+                    .find(|d| d.has_tag_name("direction"))
+                    .and_then(|d| d.text())
+                    .unwrap_or("1.5707963267948966")
+                    .trim()
+                    .to_string();
+                edits.push((
+                    c.range(),
+                    format!(
+                        "<wind model=\"average\"><speed>{}</speed><direction>{}</direction><standarddeviation>{}</standarddeviation></wind>",
+                        site.wind_speed,
+                        escape(&dir),
+                        site.turbulence * site.wind_speed
+                    ),
+                ));
             }
             // Wind by height: OpenRocket's multi-level wind element and the
             // model switch; the average wind stays for OpenRocket's other view.
@@ -899,6 +945,7 @@ mod tests {
             rod_length: 2.4,
             rod_angle: 3.0,
             wind_levels: vec![[0.0, 2.0, 270.0], [300.0, 9.0, 250.0]],
+            turbulence: 0.15,
         };
         // A new rocket has no simulation: one is added.
         let mut f = OrkFile::open(crate::orkbuild::starter("T").as_bytes()).unwrap();

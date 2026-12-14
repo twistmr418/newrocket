@@ -15,7 +15,9 @@ fn example(name: &str) -> nr_core::design::Design {
 #[test]
 fn zero_spread_repeats_the_nominal_flight() {
     let d = example("A simple model rocket");
-    let base = SimOptions::from_simulation(&d.simulations[0]);
+    // Without turbulence: every run is the nominal flight.
+    let mut base = SimOptions::from_simulation(&d.simulations[0]);
+    base.turbulence = 0.0;
     let nominal = simulate(&d, &base).unwrap();
     let s = Settings {
         runs: 3,
@@ -27,6 +29,14 @@ fn zero_spread_repeats_the_nominal_flight() {
         assert!(x.error.is_none());
         assert_eq!(x.apogee, nominal.apogee());
         assert_eq!(x.landings[0].east, nominal.position_en[0]);
+    }
+    // With it, each run meets its own gusts: landings differ a little.
+    base.turbulence = 0.2;
+    let r = run(&d, &base, &s);
+    let east: Vec<f64> = r.runs.iter().map(|x| x.landings[0].east).collect();
+    assert!(east[0] != east[1] && east[1] != east[2], "{east:?}");
+    for x in &r.runs {
+        assert!((x.apogee - nominal.apogee()).abs() < 0.03 * nominal.apogee());
     }
 }
 

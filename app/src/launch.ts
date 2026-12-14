@@ -28,6 +28,7 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, esc: (s: 
         <label for="lsTemp">Air temperature</label><div class="unit-input"><input id="lsTemp" type="number" step="0.5" value="${c(site.temperature)}" placeholder="${c(std.t)}"><span>${temp.unit()}</span></div>
         <label for="lsPres">Air pressure</label><div class="unit-input"><input id="lsPres" type="number" step="0.1" value="${hpa(site.pressure)}" placeholder="${hpa(std.p)}"><span>hPa</span></div>
         <label for="lsWind">Average wind</label><div class="unit-input"><input id="lsWind" type="number" min="0" step="0.5" value="${speed.input(site.wind_speed)}"><span>${speed.unit()}</span></div>
+        <label for="lsGust">Gusts</label><div class="unit-input"><input id="lsGust" type="number" min="0" max="100" step="5" value="${Math.round((site.turbulence ?? 0.1) * 100)}" title="How much the wind varies about its average (OpenRocket's turbulence intensity): 10 % is a steady day, 20 % gusty, 30 % very gusty"><span>%</span></div>
         <label for="lsRail">Rail length</label><div class="unit-input"><input id="lsRail" type="number" min="0.1" step="0.1" value="${dist.input(site.rod_length)}"><span>${dist.unit()}</span></div>
         <label for="lsAngle">Rail angle</label><div class="unit-input"><input id="lsAngle" type="number" min="0" max="45" step="1" value="${site.rod_angle}"><span>°</span></div>
       </div>
@@ -95,6 +96,7 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, esc: (s: 
         wind_speed: speed.fromInput(Number($<HTMLInputElement>("lsWind").value) || 0),
         rod_length: dist.fromInput(Number($<HTMLInputElement>("lsRail").value) || dist.input(1)),
         rod_angle: Number($<HTMLInputElement>("lsAngle").value) || 0,
+        turbulence: Math.min(1, Math.max(0, (Number($<HTMLInputElement>("lsGust").value) || 0) / 100)),
         wind_levels: [...rows.querySelectorAll("tr")].map((tr) => {
           const v = [...tr.querySelectorAll<HTMLInputElement>("input")].map((i) => Number(i.value) || 0);
           return [Math.max(0, dist.fromInput(v[0])), Math.max(0, speed.fromInput(v[1])), ((v[2] % 360) + 360) % 360] as [number, number, number];

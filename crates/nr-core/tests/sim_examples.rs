@@ -16,6 +16,8 @@
 //! - OpenRocket applies an altitude-triggered parachute one landing step
 //!   (up to 0.5 s) late; we open it at the crossing. Total flight time can
 //!   differ by several percent for that reason, so it is not compared.
+//! - OpenRocket's stored flights each met random wind gusts whose seed is
+//!   not saved; we compare in the mean wind (turbulence off).
 //! - Flights that use OpenRocket simulation extensions (air-start, roll
 //!   control scripts) are skipped: we warn that they are not modelled.
 
@@ -51,6 +53,9 @@ fn compare(dir: &str, multi_stage_allowance: f64) -> Tally {
                 continue;
             };
             let mut opts = SimOptions::from_simulation(sim);
+            // Each stored OpenRocket flight met its own random gusts (the
+            // seed is not saved), so compare in the mean wind.
+            opts.turbulence = 0.0;
             if dir == "or2309" {
                 // OpenRocket 23.09 predates the NACA 1307 lift model.
                 opts.interference = Interference::Barrowman;
