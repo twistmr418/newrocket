@@ -954,6 +954,19 @@ async fn run_check(
     Ok(reply)
 }
 
+/// Writes the rocket's solid parts as a STEP file for CAD; returns the
+/// names of the parts with no solid shape to write.
+#[tauri::command]
+async fn export_step(path: String, state: St<'_>) -> Result<Vec<String>, String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    let out = nr_core::stepexport::export(&design);
+    if out.solids.is_empty() {
+        return Err("This design has no solid parts to export yet.".into());
+    }
+    std::fs::write(&path, out.text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(out.skipped)
+}
+
 /// Writes a Markdown data sheet of the design for a person or an AI
 /// assistant to review: the last check's results when it checked this
 /// version of the design, otherwise the design and launch site alone.
@@ -1021,6 +1034,7 @@ fn main() {
             set_rating,
             set_launch_site,
             export_datasheet,
+            export_step,
             move_part,
             reset_size,
             set_fin_tabs,

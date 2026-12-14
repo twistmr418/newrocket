@@ -34,6 +34,7 @@ pub mod shapes;
 pub mod shock;
 pub mod sim;
 pub mod stability;
+pub mod stepexport;
 pub mod strength;
 pub mod structures;
 pub mod thermal;

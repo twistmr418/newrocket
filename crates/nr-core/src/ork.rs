@@ -7,7 +7,7 @@
 
 use crate::design::{
     Component, ConfigEvent, Design, DesignMaterial, EventSpec, FinShape, FlightBranch, FlightEvent,
-    Geometry, MotorMount, MountedMotor, ShroudLines, Simulation, Stage,
+    Geometry, MotorMount, MountedMotor, Shoulder, ShroudLines, Simulation, Stage,
 };
 use crate::shapes;
 use roxmltree::{Document, Node};
@@ -351,6 +351,35 @@ fn instances(n: Node) -> f64 {
 }
 
 /// Shell or tube mass and its centroid, for parts with a material.
+/// The shoulders of a nose cone or transition.
+fn shoulders(n: Node, kind: &str, g: &Geometry, length: f64) -> Vec<Shoulder> {
+    let one = |prefix: &str, ahead: bool| -> Option<Shoulder> {
+        let radius = num(n, &format!("{prefix}shoulderradius")).unwrap_or(0.0);
+        let len = num(n, &format!("{prefix}shoulderlength")).unwrap_or(0.0);
+        if radius <= 0.0 || len <= 0.0 {
+            return None;
+        }
+        Some(Shoulder {
+            front: if ahead { -len } else { length },
+            length: len,
+            radius,
+            thickness: num(n, &format!("{prefix}shoulderthickness")).unwrap_or(0.0),
+            capped: text(n, &format!("{prefix}shouldercapped")) == Some("true"),
+            ahead,
+        })
+    };
+    match (kind, g) {
+        ("nosecone", Geometry::NoseCone { flipped, .. }) => {
+            one("aft", *flipped).into_iter().collect()
+        }
+        ("transition", _) => one("fore", true)
+            .into_iter()
+            .chain(one("aft", false))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn estimate_mass(
     n: Node,
     kind: &str,
@@ -599,6 +628,7 @@ impl Builder {
             if let Some(g) = num(c, "overridecg") {
                 cg = g;
             }
+            let shoulders = shoulders(c, &kind, &geometry, len);
             let overrides_children = num(c, "overridemass").is_some()
                 && text(c, "overridesubcomponentsmass") == Some("true");
             self.design.components.push(Component {
@@ -620,6 +650,7 @@ impl Builder {
                 cd_override: num(c, "overridecd"),
                 cd_override_children: text(c, "overridesubcomponentscd") == Some("true"),
                 deployment: config_event(c, "deploy", "deploymentconfiguration"),
+                shoulders,
             });
             let idx = self.design.components.len() - 1;
             if let Some(m) = child(c, "motormount") {

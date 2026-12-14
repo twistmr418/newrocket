@@ -41,6 +41,7 @@ fn usage() -> ExitCode {
     eprintln!("       {}", log::USAGE);
     eprintln!("       {}", disperse::USAGE);
     eprintln!("       nr convert <design.ork> <design.nr.toml>");
+    eprintln!("       nr step <design.ork> <rocket.step>");
     ExitCode::from(2)
 }
 
@@ -508,6 +509,17 @@ fn convert(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn export_step(from: &Path, to: &Path) -> Result<(), String> {
+    let d = nr_core::designfile::read_path(from)?;
+    let s = nr_core::stepexport::export(&d);
+    std::fs::write(to, &s.text).map_err(|e| format!("{}: {e}", to.display()))?;
+    eprintln!("wrote {} ({} solids)", to.display(), s.solids.len());
+    if !s.skipped.is_empty() {
+        eprintln!("not written (no solid shape): {}", s.skipped.join(", "));
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -530,6 +542,13 @@ fn main() -> ExitCode {
             }
         },
         [cmd, rest @ ..] if cmd == "log" => match log::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        [cmd, from, to] if cmd == "step" => match export_step(Path::new(from), Path::new(to)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");

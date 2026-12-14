@@ -299,6 +299,26 @@ pub struct Component {
     pub cd_override_children: bool,
     /// Recovery devices: when they open.
     pub deployment: Option<ConfigEvent>,
+    /// Shoulders of a nose cone or transition (the part that slides into
+    /// the tube).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shoulders: Vec<Shoulder>,
+}
+
+/// A nose cone's or transition's shoulder: a short tube, with an optional
+/// cap closing its far end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shoulder {
+    /// Front end, from the part's front end, m (negative ahead of it).
+    pub front: f64,
+    pub length: f64,
+    pub radius: f64,
+    pub thickness: f64,
+    /// A cap closes the end away from the part.
+    pub capped: bool,
+    /// The shoulder is ahead of the part (a fore shoulder, or a flipped
+    /// nose's), so its cap is at its front end.
+    pub ahead: bool,
 }
 
 impl Component {
