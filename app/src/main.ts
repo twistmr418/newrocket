@@ -192,6 +192,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
   for (const id of ["save", "saveAs", "run", "sheetBtn", "stepBtn", "tplBtn"]) $<HTMLButtonElement>(id).disabled = false;
+  $<HTMLButtonElement>("rktBtn").disabled = !ws.editable;
   $<HTMLButtonElement>("save").disabled = !ws.editable;
   $<HTMLButtonElement>("launchBtn").disabled = !ws.editable;
   $("launchBtn").title = launchTitle(ws);
@@ -255,7 +256,12 @@ async function openDialog() {
   const path = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Rocket design", extensions: ["ork", "toml"] }, { name: "OpenRocket design", extensions: ["ork"] }, { name: "newrocket design", extensions: ["toml"] }],
+    filters: [
+      { name: "Rocket design", extensions: ["ork", "toml", "rkt"] },
+      { name: "OpenRocket design", extensions: ["ork"] },
+      { name: "RockSim design", extensions: ["rkt"] },
+      { name: "newrocket design", extensions: ["toml"] },
+    ],
   });
   if (typeof path === "string") await openPath(path);
 }
@@ -271,8 +277,11 @@ async function applyEdit(cmd: string, args: Record<string, unknown>) {
 async function saveDesign(as: boolean) {
   if (!state.ws) return;
   let path: string | null = null;
-  if (as || state.ws.untitled) {
-    const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml)$/i, "");
+  // A RockSim file is saved as a .ork the first time, so nothing newrocket
+  // or OpenRocket adds is lost; Export writes RockSim copies.
+  const fromRocksim = /\.rkt$/i.test(state.ws.path);
+  if (as || state.ws.untitled || fromRocksim) {
+    const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml|rkt)$/i, "");
     const filters = [
       { name: "OpenRocket design", extensions: ["ork"] },
       { name: "newrocket design (text, for version control)", extensions: ["toml"] },
@@ -2027,6 +2036,15 @@ $("stepBtn").addEventListener("click", async () => {
   const skipped = await call<string[]>("export_step", { path });
   if (skipped === null) return;
   toast(skipped.length ? `3D model saved. Not included (no solid shape): ${skipped.join(", ")}.` : "3D model saved.", "info", 6500);
+});
+$("rktBtn").addEventListener("click", async () => {
+  if (!state.ws) return;
+  ($("exportMenu") as HTMLDetailsElement).open = false;
+  const base = state.ws.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base}.rkt`, filters: [{ name: "RockSim design", extensions: ["rkt"] }] });
+  if (!path) return;
+  const ws = await call<Workspace>("save_design", { path: /\.rkt$/i.test(path) ? path : `${path}.rkt` });
+  if (ws) toast("RockSim copy saved. Your design stays open here as before.");
 });
 $("sheetBtn").addEventListener("click", async () => {
   if (!state.ws) return;

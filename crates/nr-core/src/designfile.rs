@@ -120,6 +120,13 @@ pub fn read_path(path: &Path) -> Result<Design, String> {
     if is_design_file(path) {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         from_toml(&text).map_err(|e| format!("{}: {e}", path.display()))
+    } else if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("rkt"))
+    {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::rocksim::read(&String::from_utf8_lossy(&bytes))
+            .map_err(|e| format!("{}: {e}", path.display()))
     } else {
         crate::ork::read_file(path).map_err(|e| e.to_string())
     }

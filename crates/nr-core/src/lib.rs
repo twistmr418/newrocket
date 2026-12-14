@@ -31,6 +31,7 @@ pub mod plugin;
 pub mod rail;
 pub mod recovery;
 pub mod report;
+pub mod rocksim;
 pub mod safety;
 pub mod shapes;
 pub mod shock;

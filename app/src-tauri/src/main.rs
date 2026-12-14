@@ -445,12 +445,24 @@ async fn import_flight_csv(path: String, state: St<'_>) -> Result<Workspace, Str
     })
 }
 
+fn is_rocksim(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rkt"))
+}
+
 #[tauri::command]
 async fn open_design(path: String, state: St<'_>) -> Result<Workspace, String> {
     let (file, design) = if nr_core::designfile::is_design_file(Path::new(&path)) {
         let mut d = nr_core::designfile::read_path(Path::new(&path))?;
         thrustcurve::fill(&mut d);
         (None, d)
+    } else if is_rocksim(Path::new(&path)) {
+        // A RockSim design opens as an OpenRocket design (Save writes a .ork).
+        let rkt = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+        let (xml, warnings) = nr_core::rocksim::to_ork_xml(&String::from_utf8_lossy(&rkt))?;
+        let file = OrkFile::open(xml.as_bytes()).map_err(|e| e.to_string())?;
+        let mut design = load(&file)?;
+        design.warnings.extend(warnings);
+        (Some(file), design)
     } else {
         let file = OrkFile::open_path(Path::new(&path)).map_err(|e| e.to_string())?;
         let design = load(&file)?;
@@ -1014,6 +1026,12 @@ async fn save_design(path: Option<String>, state: St<'_>) -> Result<Workspace, S
             .file
             .as_ref()
             .ok_or("newrocket can't write a .ork from a design file yet; save it as a .nr.toml")?;
+        if is_rocksim(&to) {
+            // A RockSim copy; the design stays open as it was.
+            let text = nr_core::rocksim::from_ork(file.xml(), &s.design)?;
+            std::fs::write(&to, text).map_err(|e| format!("{}: {e}", to.display()))?;
+            return Ok(workspace(s, m));
+        }
         std::fs::write(&to, file.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))?;
         s.path = to;
         s.dirty = false;
