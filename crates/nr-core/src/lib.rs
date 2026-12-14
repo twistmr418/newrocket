@@ -5,6 +5,7 @@
 
 pub mod aero;
 pub mod aerothermal;
+pub mod analysis;
 pub mod atmosphere;
 pub mod datasheet;
 pub mod design;

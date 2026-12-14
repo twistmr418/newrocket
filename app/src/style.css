@@ -393,3 +393,30 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .overrides .fields { margin: 10px 0; }
 .fields:has(select) { grid-template-columns: 1fr 190px; }
 .fields select { width: 100%; }
+.scale-row { display: flex; gap: 8px; align-items: center; } .scale-row .unit-input { width: 110px; }
+.analysis-dialog { width: min(760px, 94vw); }
+.an-body { display: grid; gap: 12px; }
+.an-mach { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.an-mach input { flex: 1; accent-color: var(--accent); }
+.an-mach b { color: var(--ink); min-width: 3ch; font-variant-numeric: tabular-nums; }
+.an-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.an-table th, .an-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.an-table th[scope=row], .an-table thead th:first-child { text-align: left; font-weight: 500; }
+.an-table thead th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.an-table tfoot th, .an-table tfoot td { font-weight: 600; border-bottom: none; }
+.an-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.an-chart { margin: 0; }
+.an-chart figcaption { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.an-chart figcaption small { color: var(--muted); font-weight: 400; }
+.an-chart svg { width: 100%; height: auto; display: block; }
+.an-grid { stroke: var(--line); stroke-width: 1; }
+.an-tick { font-size: 9px; fill: var(--muted); }
+.an-at { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.an-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.an-line.s-total { stroke: var(--accent); }
+.an-line.s-a { stroke: #3b6ea8; }
+.an-line.s-b { stroke: #7a8b33; }
+.an-line.s-c { stroke: #8a5aa0; }
+.an-key { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+.an-key i { display: inline-block; width: 12px; height: 2px; margin-right: 5px; vertical-align: middle; }
+.an-key i.s-total { background: var(--accent); } .an-key i.s-a { background: #3b6ea8; } .an-key i.s-b { background: #7a8b33; } .an-key i.s-c { background: #8a5aa0; }

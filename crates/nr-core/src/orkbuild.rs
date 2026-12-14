@@ -1232,3 +1232,147 @@ mod tests {
         assert!(f.step_source(&body).is_none());
     }
 }
+
+/// Elements holding a length, in components (scaled by [`OrkFile::scale`]).
+const LENGTHS: &[&str] = &[
+    "length",
+    "position",
+    "axialoffset",
+    "radialposition",
+    "radiusoffset",
+    "thickness",
+    "radius",
+    "outerradius",
+    "innerradius",
+    "aftradius",
+    "foreradius",
+    "aftshoulderradius",
+    "aftshoulderlength",
+    "aftshoulderthickness",
+    "foreshoulderradius",
+    "foreshoulderlength",
+    "foreshoulderthickness",
+    "packedlength",
+    "packedradius",
+    "linelength",
+    "diameter",
+    "instanceseparation",
+    "rootchord",
+    "tipchord",
+    "sweeplength",
+    "height",
+    "filletradius",
+    "tabheight",
+    "tablength",
+    "tabposition",
+    "cordlength",
+    "overridecg",
+    "overhang",
+    "striplength",
+    "stripwidth",
+    "outerdiameter",
+    "innerdiameter",
+    "baseheight",
+    "flangeheight",
+    "screwheight",
+];
+
+impl OrkFile {
+    /// Scales every part's dimensions and positions by `factor`, as
+    /// OpenRocket's Scale does. Motors keep their size (motor mounts are
+    /// scaled, so pick motors again if they no longer fit); mass overrides
+    /// stay as they are; stored flights are dropped so they are flown again.
+    pub fn scale(&mut self, factor: f64) -> Result<(), String> {
+        if !(factor.is_finite() && (0.05..=20.0).contains(&factor)) {
+            return Err("Scale by a factor between 0.05 and 20.".into());
+        }
+        let num = |v: f64| format!("{}", (v * factor * 1e9).round() / 1e9);
+        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        {
+            let doc = self.doc()?;
+            let rocket = doc
+                .descendants()
+                .find(|n| n.has_tag_name("rocket"))
+                .ok_or("no rocket in the file")?;
+            let in_motor = |n: roxmltree::Node| {
+                n.ancestors()
+                    .any(|a| a.has_tag_name("motor") || a.has_tag_name("motorconfiguration"))
+            };
+            for n in rocket.descendants().filter(|n| n.is_element()) {
+                if in_motor(n) {
+                    continue;
+                }
+                let tag = n.tag_name().name();
+                let attrs: String = n
+                    .attributes()
+                    .map(|a| format!(" {}=\"{}\"", a.name(), escape(a.value())))
+                    .collect();
+                if tag == "point" {
+                    let (Some(x), Some(y)) = (
+                        n.attribute("x").and_then(|v| v.parse::<f64>().ok()),
+                        n.attribute("y").and_then(|v| v.parse::<f64>().ok()),
+                    ) else {
+                        continue;
+                    };
+                    edits.push((
+                        n.range(),
+                        format!("<point x=\"{}\" y=\"{}\"/>", num(x), num(y)),
+                    ));
+                    continue;
+                }
+                if !LENGTHS.contains(&tag) || n.children().any(|c| c.is_element()) {
+                    continue;
+                }
+                let text = n.text().unwrap_or("").trim();
+                let new = if let Some(rest) = text.strip_prefix("auto") {
+                    match rest.trim().parse::<f64>() {
+                        Ok(v) => format!("auto {}", num(v)),
+                        Err(_) => continue,
+                    }
+                } else {
+                    match text.parse::<f64>() {
+                        Ok(v) => num(v),
+                        Err(_) => continue,
+                    }
+                };
+                edits.push((n.range(), format!("<{tag}{attrs}>{new}</{tag}>")));
+            }
+            for fd in doc.descendants().filter(|n| n.has_tag_name("flightdata")) {
+                edits.push((fd.range(), String::new()));
+            }
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
+        let mut s = self.xml().to_string();
+        for (r, t) in edits {
+            s.replace_range(r, &t);
+        }
+        self.replace_xml(s)
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn scaling_doubles_sizes_and_positions_but_not_motors() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../validation/openrocket/examples/Dual parachute deployment.ork"
+        );
+        let before = crate::ork::read_file(std::path::Path::new(path)).unwrap();
+        let mut f = OrkFile::open_path(std::path::Path::new(path)).unwrap();
+        f.scale(2.0).unwrap();
+        let after = f.design().unwrap();
+        assert!((after.length() - 2.0 * before.length()).abs() < 1e-9);
+        assert!((after.max_radius() - 2.0 * before.max_radius()).abs() < 1e-9);
+        for (a, b) in after.components.iter().zip(&before.components) {
+            assert!((a.x - 2.0 * b.x).abs() < 1e-9, "{}", a.name);
+        }
+        let motor =
+            |d: &crate::design::Design| d.motor_mounts[0].motors.values().next().unwrap().diameter;
+        assert_eq!(motor(&after), motor(&before));
+        assert!(after.simulations.iter().all(|s| s.branches.is_empty()));
+        assert!(f.scale(0.0).is_err());
+    }
+}

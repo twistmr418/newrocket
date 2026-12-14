@@ -16,6 +16,7 @@ import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
+import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
 import type { CheckReply, Flight, Landings, MaterialInfo, MotorChoice, MotorSearch, PartInfo, SceneData, ScenePart, Status, Workspace } from "./types";
@@ -468,6 +469,12 @@ function renderInspector() {
   }
   if (part) wirePartPanel(part);
   else
+    document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+    document.getElementById("scaleGo")?.addEventListener("click", () => {
+      const pct = Number($<HTMLInputElement>("scalePct").value);
+      if (!(pct >= 5 && pct <= 2000) || pct === 100) return;
+      void applyEdit("scale_design", { factor: pct / 100 }).then(() => toast(`Scaled to ${pct} %. Undo puts it back.`));
+    });
     document.getElementById("addSection")?.addEventListener("change", (e) => {
       const k = (e.target as HTMLSelectElement).value;
       if (k && ws.stages.length) addPart(ws.stages[ws.stages.length - 1].id, k);
@@ -583,7 +590,11 @@ function designPanel(ws: Workspace): string {
     out += `<h3>Build</h3><div class="build-row"><select id="addSection" aria-label="Add an outside part">
       <option value="">Add to the airframe…</option>
       <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
-      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>`;
+      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>
+      <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
+      <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
+      <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
+      <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
   }
   const c = state.check;
   if (c) {
@@ -1108,6 +1119,14 @@ async function matchCadNose(p: PartInfo) {
     d.close();
     toast(`${p.name}: ${name(fit.shape, fit.parameter)}, ${fmt.len(fit.length)} long, ${fmt.len(fit.radius * 2)} across.`);
   });
+}
+
+async function openAnalysis(mach: number) {
+  const a = await call<Analysis>("component_analysis", { mach, maxMach: 2.0 });
+  if (!a) return;
+  const d = $<HTMLDialogElement>("analysisDialog");
+  renderAnalysis(d, a, (m) => void openAnalysis(m));
+  if (!d.open) d.showModal();
 }
 
 async function importStep(parent: PartInfo) {

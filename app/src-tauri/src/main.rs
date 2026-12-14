@@ -555,6 +555,28 @@ async fn edit_part(
     edit(&state, |f, _| f.set(&id, &property, &value))
 }
 
+/// Each part's lift and the rocket's drag against Mach, as OpenRocket's
+/// component analysis.
+#[tauri::command]
+async fn component_analysis(
+    mach: f64,
+    max_mach: Option<f64>,
+    state: St<'_>,
+) -> Result<nr_core::analysis::Analysis, String> {
+    let design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    Ok(nr_core::analysis::run(
+        &design,
+        mach.clamp(0.01, 5.0),
+        max_mach.unwrap_or(2.0).clamp(0.3, 5.0),
+    ))
+}
+
+/// Scales every size and position of the design (motors keep theirs).
+#[tauri::command]
+async fn scale_design(factor: f64, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.scale(factor))
+}
+
 /// Removes a property so the computed value applies again (a cleared
 /// override, say).
 #[tauri::command]
@@ -1108,6 +1130,8 @@ fn main() {
             export_templates,
             fit_nose,
             clear_property,
+            scale_design,
+            component_analysis,
             set_override_children,
             apply_nose_fit,
             move_part,
