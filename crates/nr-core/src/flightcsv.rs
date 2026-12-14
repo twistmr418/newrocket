@@ -194,6 +194,125 @@ pub fn key_for(name: &str) -> String {
         })
 }
 
+/// A readable name for a data type key: OpenRocket's English column name
+/// where there is one, else the key with spaces.
+pub fn label_for(key: &str) -> String {
+    let key = match key {
+        "axial_drag_coefficient" => "axial_drag_coeff",
+        k => k,
+    };
+    COLUMN_NAMES
+        .iter()
+        .find(|(_, k)| *k == key)
+        .map(|(n, _)| n.to_string())
+        .unwrap_or_else(|| {
+            let s = key.replace('_', " ");
+            let mut c = s.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        })
+}
+
+/// The unit a data type is shown and exported in.
+pub fn unit_for(key: &str, imperial: bool) -> &'static str {
+    let m = |si: &'static str, imp: &'static str| if imperial { imp } else { si };
+    match key {
+        "time" | "time_step" | "computation_time" => "s",
+        "altitude" | "altitude_above_sea" | "position_x" | "position_y" | "position_xy" => {
+            m("m", "ft")
+        }
+        "cg_location" | "cp_location" | "reference_length" => m("cm", "in"),
+        "velocity_z" | "velocity_total" | "velocity_xy" | "wind_velocity" | "speed_of_sound" => {
+            m("m/s", "ft/s")
+        }
+        k if k.starts_with("acceleration") || k == "gravity" || k == "coriolis_acceleration" => {
+            m("m/s²", "ft/s²")
+        }
+        "mass" | "motor_mass" => m("kg", "lb"),
+        "longitudinal_inertia" | "rotational_inertia" => m("kg·m²", "lb·ft²"),
+        "thrust_force" | "drag_force" => m("N", "lbf"),
+        "air_temperature" => m("°C", "°F"),
+        "air_pressure" => m("hPa", "psi"),
+        "air_density" => m("kg/m³", "lb/ft³"),
+        "reference_area" => m("cm²", "in²"),
+        "aoa" | "orientation_theta" | "orientation_phi" | "position_direction"
+        | "wind_direction" => "°",
+        "roll_rate" | "pitch_rate" | "yaw_rate" => "°/s",
+        "latitude" => "° N",
+        "longitude" => "° E",
+        _ => "",
+    }
+}
+
+/// Converts an SI value to `unit` (one `unit_for` gives).
+pub fn from_si(v: f64, unit: &str) -> f64 {
+    match unit_to_si(unit) {
+        Some((f, o)) => (v - o) / f,
+        None => v,
+    }
+}
+
+/// Writes columns of a flight branch as CSV in OpenRocket's export layout
+/// (commented header with units, events as comment lines), which
+/// OpenRocket's plotting tools and [`parse`] read back.
+pub fn write(branch: &FlightBranch, keys: &[String], imperial: bool, title: &str) -> String {
+    use std::fmt::Write;
+    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    keys.retain(|k| *k != "time" && branch.columns.contains_key(*k));
+    keys.insert(0, "time");
+    let units: Vec<&str> = keys.iter().map(|k| unit_for(k, imperial)).collect();
+    let mut out = String::new();
+    let _ = writeln!(out, "# {title}");
+    let header: Vec<String> = keys
+        .iter()
+        .zip(&units)
+        .map(|(k, u)| {
+            format!(
+                "{} ({})",
+                label_for(k),
+                if u.is_empty() { "\u{200b}" } else { u }
+            )
+        })
+        .collect();
+    let _ = writeln!(out, "# {}", header.join(","));
+    let time = branch.columns.get("time").map(Vec::as_slice).unwrap_or(&[]);
+    let mut events = branch.events.iter().peekable();
+    for (i, t) in time.iter().enumerate() {
+        while let Some(e) = events.next_if(|e| e.time <= *t) {
+            let _ = writeln!(
+                out,
+                "# Event {} occurred at t={} seconds",
+                e.kind.to_uppercase(),
+                e.time
+            );
+        }
+        let row: Vec<String> = keys
+            .iter()
+            .zip(&units)
+            .map(
+                |(k, u)| match branch.columns.get(*k).and_then(|c| c.get(i)) {
+                    Some(v) if v.is_finite() => {
+                        let x = from_si(*v, u);
+                        format!("{}", (x * 1e6).round() / 1e6)
+                    }
+                    _ => "NaN".into(),
+                },
+            )
+            .collect();
+        let _ = writeln!(out, "{}", row.join(","));
+    }
+    for e in events {
+        let _ = writeln!(
+            out,
+            "# Event {} occurred at t={} seconds",
+            e.kind.to_uppercase(),
+            e.time
+        );
+    }
+    out
+}
+
 /// Parse an OpenRocket CSV export into a flight branch with SI columns.
 pub fn parse(text: &str) -> Result<FlightBranch, CsvError> {
     let lines: Vec<&str> = text.lines().collect();
@@ -303,5 +422,27 @@ mod tests {
         assert!((b.column("air_temperature").unwrap()[0] - 288.15).abs() < 1e-9);
         assert!((b.column("aoa").unwrap()[1] - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         assert_eq!(b.events[0].kind, "launch");
+    }
+
+    #[test]
+    fn written_csv_reads_back() {
+        let csv = "# Sim\n# Time (s);Altitude (ft);Air temperature (°F);Angle of attack (°);Mach number (\u{200b})\n# Event LAUNCH occurred at t=0 seconds\n0;0;59;0;0\n1;100;50;90;0.5\n# Event APOGEE occurred at t=1 seconds\n";
+        let b = parse(csv).unwrap();
+        let keys: Vec<String> = ["altitude", "air_temperature", "aoa", "mach_number"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        for imperial in [false, true] {
+            let text = write(&b, &keys, imperial, "Sim");
+            let back = parse(&text).unwrap();
+            for k in &keys {
+                let (x, y) = (b.column(k).unwrap(), back.column(k).unwrap());
+                for (p, q) in x.iter().zip(y) {
+                    assert!((p - q).abs() < 1e-5, "{k}: {p} vs {q}\n{text}");
+                }
+            }
+            assert_eq!(back.events.len(), 2);
+        }
+        assert!(write(&b, &keys, true, "Sim").contains("Altitude (ft)"));
     }
 }

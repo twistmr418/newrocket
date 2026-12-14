@@ -8,7 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use nr_core::check::{self, CheckOptions};
-use nr_core::design::Design;
+use nr_core::design::{Design, FlightBranch};
 use nr_core::materials::{Aliases, Library};
 use nr_core::orkedit::OrkFile;
 use serde::Serialize;
@@ -906,6 +906,101 @@ async fn flight(sim: usize, state: St<'_>) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The flown branches of a simulation, with every variable it recorded,
+/// stability added, ready to plot: values in the chosen units, thinned
+/// to about 1500 points.
+fn flight_branches(design: &mut Design, sim: usize) -> Result<Vec<FlightBranch>, String> {
+    nr_core::sim::fill_flights(design, false);
+    let refd = 2.0 * design.max_radius();
+    let s = design
+        .simulations
+        .get(sim)
+        .ok_or("That flight is not in the design.")?;
+    let mut out = s.branches.clone();
+    for b in &mut out {
+        if !b.columns.contains_key("stability") && refd > 0.0 {
+            if let (Some(cp), Some(cg)) =
+                (b.columns.get("cp_location"), b.columns.get("cg_location"))
+            {
+                let st = cp.iter().zip(cg).map(|(p, g)| (p - g) / refd).collect();
+                b.columns.insert("stability".into(), st);
+            }
+        }
+    }
+    if out
+        .first()
+        .is_none_or(|b| b.columns.get("time").is_none_or(|t| t.is_empty()))
+    {
+        return Err("This flight has no data yet. Run the check to fly it.".into());
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn flight_data(sim: usize, imperial: bool, state: St<'_>) -> Result<Value, String> {
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use nr_core::flightcsv::{from_si, label_for, unit_for};
+        let branches = flight_branches(&mut design, sim)?;
+        let out: Vec<Value> = branches
+            .iter()
+            .map(|b| {
+                let n = b.columns.get("time").map_or(0, Vec::len);
+                let step = (n / 1500).max(1);
+                let columns: serde_json::Map<String, Value> = b
+                    .columns
+                    .iter()
+                    .filter(|(_, v)| v.iter().any(|x| x.is_finite()))
+                    .map(|(k, v)| {
+                        let unit = unit_for(k, imperial);
+                        let vals: Vec<Option<f64>> = v
+                            .iter()
+                            .step_by(step)
+                            .map(|x| x.is_finite().then(|| from_si(*x, unit)))
+                            .collect();
+                        (
+                            k.clone(),
+                            serde_json::json!({"label": label_for(k), "unit": unit, "values": vals}),
+                        )
+                    })
+                    .collect();
+                serde_json::json!({
+                    "name": b.name,
+                    "events": b.events.iter().map(|e| serde_json::json!({"time": e.time, "kind": e.kind})).collect::<Vec<_>>(),
+                    "columns": columns,
+                })
+            })
+            .collect();
+        Ok(Value::Array(out))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes chosen variables of one branch of a flight as CSV, at full
+/// resolution, in OpenRocket's export layout.
+#[tauri::command]
+async fn export_flight_csv(
+    sim: usize,
+    branch: usize,
+    keys: Vec<String>,
+    imperial: bool,
+    path: String,
+    state: St<'_>,
+) -> Result<usize, String> {
+    let mut design = with_session(&state, |s, _| Ok(s.design.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let branches = flight_branches(&mut design, sim)?;
+        let b = branches.get(branch).ok_or("No such branch.")?;
+        let title = format!("{} ({})", design.simulations[sim].name, b.name);
+        let text = nr_core::flightcsv::write(b, &keys, imperial, &title);
+        std::fs::write(&path, &text).map_err(|e| format!("{path}: {e}"))?;
+        Ok(text.len())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A flight log (altimeter CSV) to lay over the simulated flight, with the
 /// measured-versus-simulated comparison and drag/recovery calibration.
 #[tauri::command]
@@ -1191,6 +1286,8 @@ fn main() {
             add_motor_files,
             import_flight_csv,
             add_flight,
+            flight_data,
+            export_flight_csv,
             rename_flight,
             remove_flight,
             new_design,

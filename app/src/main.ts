@@ -17,6 +17,7 @@ import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
 import { editLaunchSite } from "./launch";
 import { manageFlights } from "./flights";
+import { openFlightData, type DataBranch } from "./explore";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -510,6 +511,7 @@ function renderFlightPanel() {
     ${compare}
     ${notes.length ? `<p class="land-note">${notes.map(esc).join(" ")}</p>` : ""}
     <div class="row-actions">
+      <button id="flightData" class="ghost">Plot any variable or export CSV</button>
       <button id="loadLog" class="ghost">${log ? "Compare another flight log" : "Compare with a flight log"}</button>
       ${log ? '<button id="clearLog" class="ghost">Remove the log</button>' : ""}
     </div>`;
@@ -530,6 +532,7 @@ function renderFlightPanel() {
   state.plots.wire(plotsHost);
   state.plots.cursor(state.clock);
   $("loadLog").addEventListener("click", loadLog);
+  $("flightData").addEventListener("click", showFlightData);
   document.getElementById("clearLog")?.addEventListener("click", () => {
     state.log = null;
     renderFlightPanel();
@@ -1568,6 +1571,25 @@ function landingLegend(d: Landings) {
     localStorage.setItem("nr.fieldRadius", String(v));
     stage.setLandings(d, v);
     landingLegend(d);
+  });
+}
+
+/** The simulation the replay and plots follow. */
+function currentSim(): number | null {
+  const sim = $<HTMLSelectElement>("sim").value;
+  return /^\d+$/.test(sim) ? Number(sim) : fastestSim();
+}
+
+async function showFlightData() {
+  const sim = currentSim();
+  if (sim == null || !state.ws) return;
+  const s = state.ws.simulations[sim];
+  await openFlightData($<HTMLDialogElement>("dataDialog"), `${state.ws.name}, ${s?.name ?? "flight"}`, {
+    load: (imperial) => call<DataBranch[]>("flight_data", { sim, imperial }),
+    imperial: () => unitSystem() === "imperial",
+    save: async (name) => (await save({ defaultPath: name, filters: [{ name: "CSV", extensions: ["csv"] }] })) ?? null,
+    exportCsv: async (branch, keys, path) => (await call("export_flight_csv", { sim, branch, keys, imperial: unitSystem() === "imperial", path })) !== null,
+    toast: (m) => toast(m),
   });
 }
 
