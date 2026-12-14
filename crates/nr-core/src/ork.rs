@@ -551,6 +551,9 @@ struct Builder {
     /// The flag says whether the ring's mass is estimated (not overridden)
     /// and so must be rescaled once the bore is known.
     auto_inner: Vec<(usize, bool)>,
+    /// Pod sets and boosters: (index, radius method, offset) for placing
+    /// them once their children are known.
+    radial: Vec<(usize, String, f64)>,
 }
 
 impl Builder {
@@ -651,13 +654,73 @@ impl Builder {
                 cd_override_children: text(c, "overridesubcomponentscd") == Some("true"),
                 deployment: config_event(c, "deploy", "deploymentconfiguration"),
                 shoulders,
+                radial: None,
             });
             let idx = self.design.components.len() - 1;
+            if matches!(kind.as_str(), "podset" | "parallelstage") {
+                let ro = child(c, "radiusoffset");
+                let method = ro
+                    .and_then(|r| r.attribute("method"))
+                    .unwrap_or("surface")
+                    .to_string();
+                let value = ro
+                    .and_then(|r| r.text())
+                    .and_then(|t| t.trim().parse().ok())
+                    .unwrap_or(0.0);
+                let angle = num(c, "angleoffset").unwrap_or(0.0);
+                self.design.components[idx].radial = Some([value, angle]);
+                self.radial.push((idx, method, value));
+            }
             if let Some(m) = child(c, "motormount") {
                 let mount = motor_mount(m, idx, text(c, "clusterconfiguration"));
                 self.design.motor_mounts.push(mount);
             }
             self.add_children(c, Some(idx), stage, x, len);
+        }
+    }
+
+    /// Distance of each pod set's or booster set's axis from its parent's,
+    /// as OpenRocket's RadiusMethod: `relative` is the gap between the
+    /// parent tube's surface and the pod's widest part, `surface` touches
+    /// them, `free` is measured from the parent's axis.
+    fn resolve_radial(&mut self) {
+        let outer = |g: &Geometry| match g {
+            Geometry::Tube { outer_radius, .. } => Some(*outer_radius),
+            Geometry::NoseCone { aft_radius, .. } => Some(*aft_radius),
+            Geometry::Transition {
+                fore_radius,
+                aft_radius,
+                ..
+            } => Some(fore_radius.max(*aft_radius)),
+            _ => None,
+        };
+        for (idx, method, value) in std::mem::take(&mut self.radial) {
+            let comps = &self.design.components;
+            let parent_r = comps[idx]
+                .parent
+                .and_then(|p| match &comps[p].geometry {
+                    Geometry::Tube { outer_radius, .. } if comps[p].kind == "bodytube" => {
+                        Some(*outer_radius)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            let bound = comps
+                .iter()
+                .filter(|c| {
+                    c.parent == Some(idx)
+                        && matches!(c.kind.as_str(), "bodytube" | "nosecone" | "transition")
+                })
+                .filter_map(|c| outer(&c.geometry))
+                .fold(0.0, f64::max);
+            let r = match method.as_str() {
+                "coaxial" => 0.0,
+                "free" => value,
+                "relative" => value + parent_r + bound,
+                _ => parent_r + bound,
+            };
+            let a = self.design.components[idx].radial.map_or(0.0, |x| x[1]);
+            self.design.components[idx].radial = Some([r, a]);
         }
     }
 
@@ -1088,6 +1151,7 @@ pub fn parse_xml(xml: &str) -> Result<Design, OrkError> {
             ..Default::default()
         },
         auto_inner: Vec::new(),
+        radial: Vec::new(),
     };
     for mc in rocket
         .children()
@@ -1102,6 +1166,7 @@ pub fn parse_xml(xml: &str) -> Result<Design, OrkError> {
     }
     b.add_children(rocket, None, 0, 0.0, assembly_length(rocket));
     b.resolve_auto_inner();
+    b.resolve_radial();
     if b.design.stages.is_empty() {
         return Err(OrkError::Format("design has no stages".into()));
     }

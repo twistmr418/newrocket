@@ -27,6 +27,8 @@ export interface GeoPart {
   inner_radius?: number;
   canopy_radius?: number;
   height?: number;
+  /** Sideways offsets (m) of each copy, for parts in pods and boosters. */
+  offsets?: [number, number][];
 }
 
 export interface GeoMotor {
@@ -36,6 +38,7 @@ export interface GeoMotor {
   length: number;
   radius: number;
   count: number;
+  offsets?: [number, number][];
 }
 
 export interface Geometry {

@@ -446,12 +446,16 @@ pub fn export(design: &Design) -> StepExport {
     let mut solids = Vec::new();
     let mut ids = Vec::new();
     let mut skipped = Vec::new();
-    for c in &design.components {
+    // Where each solid's copies go across the axis (pods and boosters).
+    let mut places: Vec<Vec<[f64; 2]>> = Vec::new();
+    for (ci, c) in design.components.iter().enumerate() {
         let before = ids.len();
         part(&mut w, design, c, top, &mut ids, &mut solids);
         if ids.len() == before {
             skipped.push(c.name.clone());
         }
+        let at = design.offsets(ci);
+        places.resize(ids.len(), at);
     }
     let mut head = String::new();
     let name = esc(&design.name);
@@ -513,20 +517,30 @@ pub fn export(design: &Design) -> StepExport {
             "ADVANCED_BREP_SHAPE_REPRESENTATION('{part}',(#{o},#{brep}),#{gc})"
         ));
         w.add(&format!("SHAPE_DEFINITION_REPRESENTATION(#{sh},#{rep})"));
-        let use_ = w.add(&format!(
-            "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','{part}','',#{pd},#{d},$)",
-            k + 1
-        ));
-        let ush = w.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{use_})"));
-        let t = w.add(&format!(
-            "ITEM_DEFINED_TRANSFORMATION('','',#{o},#{origin})"
-        ));
-        let rel = w.add(&format!(
-            "(REPRESENTATION_RELATIONSHIP('','',#{rep},#{root})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{t})SHAPE_REPRESENTATION_RELATIONSHIP())"
-        ));
-        w.add(&format!(
-            "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{rel},#{ush})"
-        ));
+        // One occurrence per copy, moved sideways (mm) for pods.
+        for (j, off) in places[k].iter().enumerate() {
+            let at = if *off == [0.0, 0.0] {
+                origin
+            } else {
+                w.placement(
+                    [off[0] * 1000.0, off[1] * 1000.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                    [1.0, 0.0, 0.0],
+                )
+            };
+            let use_ = w.add(&format!(
+                "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','{part}','',#{pd},#{d},$)",
+                format_args!("{}.{}", k + 1, j + 1)
+            ));
+            let ush = w.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{use_})"));
+            let t = w.add(&format!("ITEM_DEFINED_TRANSFORMATION('','',#{o},#{at})"));
+            let rel = w.add(&format!(
+                "(REPRESENTATION_RELATIONSHIP('','',#{rep},#{root})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{t})SHAPE_REPRESENTATION_RELATIONSHIP())"
+            ));
+            w.add(&format!(
+                "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{rel},#{ush})"
+            ));
+        }
     }
     let text = format!("{head}{}ENDSEC;\nEND-ISO-10303-21;\n", w.out);
     StepExport {
@@ -682,6 +696,49 @@ mod tests {
             s.text.matches("MANIFOLD_SOLID_BREP(").count(),
             s.solids.len()
         );
+    }
+
+    #[test]
+    fn pods_sit_beside_the_body_at_openrocket_radius() {
+        let d = example("Pods--airframes and winglets");
+        let i = d
+            .components
+            .iter()
+            .position(|c| c.name == "Wing pods")
+            .unwrap();
+        let [r, a] = d.components[i].radial.unwrap();
+        assert_eq!(a, 90.0);
+        // `relative` 2 in: the gap between the body tube and the pod.
+        let parent = d.components[i].parent.unwrap();
+        let Geometry::Tube {
+            outer_radius: rb, ..
+        } = d.components[parent].geometry
+        else {
+            panic!("pods hang on a body tube")
+        };
+        let pod_r = d
+            .components
+            .iter()
+            .filter(|c| c.parent == Some(i) && c.kind == "bodytube")
+            .find_map(|c| match c.geometry {
+                Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                _ => None,
+            })
+            .unwrap();
+        assert!((r - (0.0508 + rb + pod_r)).abs() < 1e-9);
+        let nose = d
+            .components
+            .iter()
+            .position(|c| c.name == "Pod nose")
+            .unwrap();
+        let off = d.offsets(nose);
+        assert_eq!(off.len(), 2);
+        assert!(off[0][0].abs() < 1e-9 && (off[0][1] - r).abs() < 1e-9);
+        assert!((off[1][1] + r).abs() < 1e-9);
+        let e = export(&d);
+        references_resolve(&e.text);
+        // Two occurrences of the pod nose.
+        assert_eq!(e.text.matches("'Pod nose','',#").count(), 2);
     }
 
     #[test]
