@@ -20,6 +20,7 @@ import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
 import { editFinShape } from "./finedit";
 import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue";
+import { openOptimizer } from "./optimize";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -482,7 +483,17 @@ function renderInspector() {
     b.addEventListener("click", () => select(Number(b.dataset.index), true));
   }
   if (part) wirePartPanel(part);
-  else document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+  else {
+    document.getElementById("anOpen")?.addEventListener("click", () => openAnalysis(0.3));
+    document.getElementById("opOpen")?.addEventListener("click", () => {
+      const v = $<HTMLSelectElement>("sim").value;
+      const sim = v === "" ? (ws.simulations.find((s) => s.config === ws.default_config)?.index ?? 0) : Number(v);
+      void openOptimizer($<HTMLDialogElement>("optimizeDialog"), ws, sim, async (variables, values) => {
+        await applyEdit("apply_values", { variables, values });
+        toast("Applied the optimized sizes. Undo puts them back; run the check to see the full results.");
+      });
+    });
+  }
   for (const sel of document.querySelectorAll<HTMLSelectElement>("#inspector .sep-event")) {
     sel.addEventListener("change", () => applyEdit("edit_part", { id: sel.dataset.stage, property: "separationevent", value: sel.value }));
   }
@@ -617,6 +628,8 @@ function designPanel(ws: Workspace): string {
       ${stagesSection(ws)}
       <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
       <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
+      <h3>Optimize</h3><div class="build-row"><button id="opOpen" class="ghost">Optimize the design…</button></div>
+      <p class="sub small">Let newrocket size fins, tubes and ballast for an apogee or stability goal, keeping every part passing the check.</p>
       <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
       <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
   }

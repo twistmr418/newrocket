@@ -65,6 +65,8 @@ struct AppState {
     session: Mutex<Option<Session>>,
     /// Folder of Python plugins run after each check.
     plugin_dir: Option<PathBuf>,
+    /// Set to stop a running optimization.
+    stop_optimizer: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Serialize)]
@@ -794,6 +796,126 @@ async fn component_analysis(
     ))
 }
 
+/// A size or mass the optimizer can change.
+#[derive(Serialize)]
+struct Tunable {
+    part: String,
+    name: String,
+    property: String,
+    label: String,
+    value: f64,
+    /// A mass (kg) rather than a length (m).
+    mass: bool,
+}
+
+/// The sizes and masses of the design the optimizer can change.
+#[tauri::command]
+fn tunables(state: St) -> Result<Vec<Tunable>, String> {
+    with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        let mut out = Vec::new();
+        for c in &s.design.components {
+            let props: &[(&str, &str)] = match c.kind.as_str() {
+                "nosecone" | "transition" => &[("length", "Length")],
+                "bodytube" => &[("length", "Length")],
+                "trapezoidfinset" => &[
+                    ("height", "Fin span"),
+                    ("rootchord", "Fin root chord"),
+                    ("tipchord", "Fin tip chord"),
+                    ("sweeplength", "Fin sweep"),
+                ],
+                "ellipticalfinset" => &[("height", "Fin span"), ("rootchord", "Fin root chord")],
+                "masscomponent" => &[("mass", "Mass")],
+                _ => &[],
+            };
+            let Ok(have) = f.properties(&c.id) else {
+                continue;
+            };
+            for (p, label) in props {
+                let Some(v) = have
+                    .iter()
+                    .find(|(k, _)| k == p)
+                    .and_then(|(_, t)| t.parse::<f64>().ok())
+                else {
+                    continue;
+                };
+                out.push(Tunable {
+                    part: c.id.clone(),
+                    name: c.name.clone(),
+                    property: p.to_string(),
+                    label: label.to_string(),
+                    value: v,
+                    mass: *p == "mass",
+                });
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Searches for the sizes and masses that best meet a flight goal within
+/// the stability limits, keeping every part passing the check when asked.
+/// Sends each trial as an `optimize-progress` event.
+#[tauri::command]
+async fn optimize(
+    options: nr_core::optimize::Options,
+    app: tauri::AppHandle,
+    state: St<'_>,
+) -> Result<nr_core::optimize::Outcome, String> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    let m = mats(&state);
+    let file = with_session(&state, |s, _| Ok(s.file.clone().ok_or(NOT_EDITABLE)?))?;
+    let stop = state.stop_optimizer.clone();
+    stop.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let check = |d: &mut Design| {
+            let o = CheckOptions {
+                sim: Some(options.sim),
+                simulate: false,
+                fly_missing: false,
+                ..Default::default()
+            };
+            let out = check::run(d, &m.lib, &m.aliases, &o)?;
+            Ok(serde_json::to_value(out.report.status)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default())
+        };
+        let mut progress =
+            |t: &nr_core::optimize::Trial, b: &nr_core::optimize::Trial, n: usize| {
+                let _ = app.emit(
+                    "optimize-progress",
+                    serde_json::json!({ "trial": t, "best": b, "flights": n }),
+                );
+                !stop.load(Ordering::SeqCst)
+            };
+        nr_core::optimize::run(&file, &options, &load, &check, &mut progress).map(|(o, _)| o)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_optimize(state: St) {
+    state
+        .stop_optimizer
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Writes the optimizer's values into the design, as one undo step.
+#[tauri::command]
+async fn apply_values(
+    variables: Vec<nr_core::optimize::Variable>,
+    values: Vec<f64>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        *f = nr_core::optimize::apply(f, &variables, &values)?;
+        Ok(())
+    })
+}
+
 /// Scales every size and position of the design (motors keep theirs).
 #[tauri::command]
 async fn scale_design(factor: f64, state: St<'_>) -> Result<Workspace, String> {
@@ -1442,10 +1564,15 @@ fn main() {
                 materials: std::sync::RwLock::new(Arc::new(m)),
                 session: Mutex::new(None),
                 plugin_dir,
+                stop_optimizer: Arc::default(),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tunables,
+            optimize,
+            stop_optimize,
+            apply_values,
             open_design,
             set_rating,
             set_launch_site,

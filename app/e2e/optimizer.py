@@ -1,0 +1,33 @@
+# Optimizer: ballast for a target apogee, with every part passing the check.
+import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
+from harness import *
+d, procs = start()
+EX = "/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+try:
+    time.sleep(5); hook(d)
+    click(d, "#open"); dialog(EX); time.sleep(6)
+    click(d, "#opOpen"); time.sleep(2)
+    print("rows", js(d, "return [...document.querySelectorAll('.op-table tbody th')].map(t=>t.innerText.replace(/\\n/g,' / '))"))
+    js(d, """const r=[...document.querySelectorAll('.op-table tbody tr')].find(r=>r.innerText.includes('Wadding'));
+             r.querySelector('.op-use').click();""")
+    js(d, "const g=document.getElementById('opGoal'); g.value='target_apogee'; g.dispatchEvent(new Event('change'))")
+    js(d, "const s=document.getElementById('opSim'); s.value='2'; s.dispatchEvent(new Event('change'))")
+    js(d, "document.getElementById('opTarget').value='200'")
+    shot(d, "97-optimizer-setup")
+    t0 = time.time(); click(d, "#opRun"); time.sleep(3)
+    print("mid", js(d, "return document.getElementById('opLine').textContent"))
+    while js(d, "return document.getElementById('opRun').disabled") and time.time()-t0 < 400: time.sleep(1)
+    print("took", round(time.time()-t0), "s")
+    print("line", js(d, "return document.getElementById('opLine').textContent"))
+    print("result", js(d, "return document.getElementById('opResult').innerText"))
+    shot(d, "98-optimizer-done")
+    print("apply hidden", js(d, "return document.getElementById('opApply').hidden"))
+    click(d, "#opApply")
+    t1 = time.time()
+    while js(d, "return document.getElementById('optimizeDialog').open") and time.time()-t1 < 60: time.sleep(0.5)
+    time.sleep(1)
+    print("applied in", round(time.time()-t1), "s; toasts", js(d, "return window.__toasts"), "dirty", js(d, "return !document.getElementById('dirty').hidden"))
+    print("wadding mass now", [t['value'] for t in invoke(d, "tunables", {})[1] if t['name'] == 'Wadding'])
+    errs = js(d, "return window.__errs.splice(0)")
+    for e in errs: print("   JSERR", e)
+finally: stop(d, procs)

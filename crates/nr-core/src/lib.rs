@@ -24,6 +24,7 @@ pub mod motor;
 pub mod motordb;
 pub mod naca1307;
 pub mod nosefit;
+pub mod optimize;
 pub mod ork;
 pub mod orkbuild;
 pub mod orkedit;
