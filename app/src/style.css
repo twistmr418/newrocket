@@ -297,7 +297,7 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .mp-head .sub { margin: 0 0 12px; color: var(--muted); }
 .mp-search { display: flex; gap: 8px; }
 .mp-search input { flex: 1; font-size: 15px; padding: 8px 10px; color: var(--ink); }
-.mp-list { list-style: none; margin: 0; padding: 6px 10px 12px; overflow-y: auto; flex: 1; }
+.mp-list { list-style: none; margin: 0; padding: 6px 10px 12px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .mp-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); }
 .mp-list li + li { border-top: 1px solid var(--line); }
 .mp-list li:hover { background: var(--hover); }
@@ -347,3 +347,5 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .step-fields .unit-input { width: 120px; }
 .step-body .readouts { margin-bottom: 8px; }
 .step-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 18px; border-top: 1px solid var(--line); }
+.mp-list li.mp-note { padding: 10px 12px; font-size: 12.5px; }
+.rate-row { margin-top: 8px; } .rate-row > span { color: var(--ink-2); font-size: 13px; flex: 1; } .rate-row .unit-input { width: 110px; flex: none; }

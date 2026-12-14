@@ -26,6 +26,7 @@ fn norm(s: &str) -> String {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(4))
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("newrocket/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -187,10 +188,10 @@ fn parse_delays(s: &str) -> Vec<f64> {
 /// "H128W"), or an impulse class ("H"), optionally only those that fit a
 /// mount of `diameter` m. Motors on this computer come first; then
 /// ThrustCurve.org's, when it can be reached.
-pub fn find_motors(query: &str, diameter: Option<f64>) -> Result<Vec<MotorChoice>, String> {
+pub fn find_motors(query: &str, diameter: Option<f64>, online: bool) -> MotorSearch {
     let q = query.trim();
     if q.is_empty() {
-        return Ok(Vec::new());
+        return MotorSearch::default();
     }
     let nq = norm(q);
     let class = (q.len() == 1 && q.chars().all(|c| c.is_ascii_alphabetic()))
@@ -232,6 +233,20 @@ pub fn find_motors(query: &str, diameter: Option<f64>) -> Result<Vec<MotorChoice
             });
         }
     }
+    let by_impulse = |out: &mut Vec<MotorChoice>| {
+        out.sort_by(|a, b| {
+            a.total_impulse
+                .unwrap_or(0.0)
+                .total_cmp(&b.total_impulse.unwrap_or(0.0))
+        })
+    };
+    if !online {
+        by_impulse(&mut out);
+        return MotorSearch {
+            motors: out,
+            offline: None,
+        };
+    }
     // ThrustCurve.org.
     let a = agent();
     let mut req = a
@@ -244,8 +259,14 @@ pub fn find_motors(query: &str, diameter: Option<f64>) -> Result<Vec<MotorChoice
     if let Some(d) = diameter.filter(|_| class.is_some()) {
         req = req.query("diameter", &format!("{:.0}", d * 1000.0));
     }
-    let mut online = req.call().ok().and_then(|r| r.into_json::<Value>().ok());
+    let first = req
+        .call()
+        .map_err(|e| e.to_string())
+        .and_then(|r| r.into_json::<Value>().map_err(|e| e.to_string()));
+    let offline = first.as_ref().err().cloned();
+    let mut online = first.ok();
     if class.is_none()
+        && offline.is_none()
         && online
             .as_ref()
             .is_none_or(|v| v["results"].as_array().is_none_or(|r| r.is_empty()))
@@ -296,12 +317,19 @@ pub fn find_motors(query: &str, diameter: Option<f64>) -> Result<Vec<MotorChoice
             source: "ThrustCurve.org".into(),
         });
     }
-    out.sort_by(|a, b| {
-        a.total_impulse
-            .unwrap_or(0.0)
-            .total_cmp(&b.total_impulse.unwrap_or(0.0))
-    });
-    Ok(out)
+    by_impulse(&mut out);
+    MotorSearch {
+        motors: out,
+        offline,
+    }
+}
+
+/// Motors found, and why ThrustCurve.org could not be searched, if it
+/// could not.
+#[derive(serde::Serialize, Default, Debug)]
+pub struct MotorSearch {
+    pub motors: Vec<MotorChoice>,
+    pub offline: Option<String>,
 }
 
 /// Copies thrust-curve files the user picked into the app's motor folder.

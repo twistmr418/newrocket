@@ -83,6 +83,8 @@ struct PartInfo {
     /// For a part imported from CAD: the STEP file and the CAD axis along
     /// the rocket.
     step: Option<(String, String)>,
+    /// A parachute's shroud-line material, as written.
+    line_material: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -136,6 +138,8 @@ pub(crate) struct MaterialInfo {
     category: String,
     description: Option<String>,
     density: Option<f64>,
+    /// Rated breaking load, N (cords, lines, eye bolts).
+    breaking_load: Option<f64>,
     /// Added by the user (editable), not from the bundled library.
     user: bool,
 }
@@ -214,6 +218,13 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                             .to_string()
                     }),
                 step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
+                line_material: (c.kind == "parachute")
+                    .then(|| {
+                        s.file
+                            .as_ref()
+                            .and_then(|f| f.child_text(&c.id, "linematerial"))
+                    })
+                    .flatten(),
             }
         })
         .collect();
@@ -311,7 +322,7 @@ fn edit(
 /// Adds thrust curves (.eng, .rse, OpenRocket's motors.db) the user picked,
 /// and gives the open design's motors their curves.
 #[tauri::command]
-fn add_motor_files(paths: Vec<String>, state: St) -> Result<Workspace, String> {
+async fn add_motor_files(paths: Vec<String>, state: St<'_>) -> Result<Workspace, String> {
     thrustcurve::add_files(&paths)?;
     with_session(&state, |s, m| {
         s.design.warnings.retain(|w| !w.contains("thrust curve"));
@@ -365,7 +376,7 @@ fn imported_flight(design: &Design, p: &Path) -> Result<nr_core::design::Simulat
 /// Adds a flight from CSV as one more flight to check along (the last in
 /// the workspace's list), kept across edits.
 #[tauri::command]
-fn import_flight_csv(path: String, state: St) -> Result<Workspace, String> {
+async fn import_flight_csv(path: String, state: St<'_>) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let sim = imported_flight(&s.design, Path::new(&path))?;
         s.imported.push(sim.clone());
@@ -375,7 +386,7 @@ fn import_flight_csv(path: String, state: St) -> Result<Workspace, String> {
 }
 
 #[tauri::command]
-fn open_design(path: String, state: St) -> Result<Workspace, String> {
+async fn open_design(path: String, state: St<'_>) -> Result<Workspace, String> {
     let (file, design) = if nr_core::designfile::is_design_file(Path::new(&path)) {
         let mut d = nr_core::designfile::read_path(Path::new(&path))?;
         thrustcurve::fill(&mut d);
@@ -401,7 +412,7 @@ fn open_design(path: String, state: St) -> Result<Workspace, String> {
 
 /// A new rocket from the starter design, not yet saved anywhere.
 #[tauri::command]
-fn new_design(name: Option<String>, state: St) -> Result<Workspace, String> {
+async fn new_design(name: Option<String>, state: St<'_>) -> Result<Workspace, String> {
     let file = OrkFile::new_rocket(name.as_deref().unwrap_or("New rocket"));
     let design = load(&file)?;
     let s = Session {
@@ -427,11 +438,11 @@ fn read_step(path: String) -> Result<tauri::ipc::Response, String> {
 
 /// Adds a part imported from a STEP file, measured in the window.
 #[tauri::command]
-fn add_step_part(
+async fn add_step_part(
     parent: String,
     name: String,
     part: nr_core::orkbuild::StepPart,
-    state: St,
+    state: St<'_>,
 ) -> Result<Workspace, String> {
     edit(&state, |f, _| {
         f.add_step_part(&parent, &name, &part).map(|_| ())
@@ -439,11 +450,11 @@ fn add_step_part(
 }
 
 #[tauri::command]
-fn add_part(
+async fn add_part(
     parent: String,
     kind: String,
     label: Option<String>,
-    state: St,
+    state: St<'_>,
 ) -> Result<Workspace, String> {
     edit(&state, |f, _| {
         f.add_part(&parent, &kind, label.as_deref()).map(|_| ())
@@ -451,12 +462,17 @@ fn add_part(
 }
 
 #[tauri::command]
-fn remove_part(id: String, state: St) -> Result<Workspace, String> {
+async fn remove_part(id: String, state: St<'_>) -> Result<Workspace, String> {
     edit(&state, |f, _| f.remove_part(&id))
 }
 
 #[tauri::command]
-fn place_part(id: String, method: String, offset: f64, state: St) -> Result<Workspace, String> {
+async fn place_part(
+    id: String,
+    method: String,
+    offset: f64,
+    state: St<'_>,
+) -> Result<Workspace, String> {
     edit(&state, |f, _| f.set_position(&id, &method, offset))
 }
 
@@ -466,22 +482,25 @@ fn place_part(id: String, method: String, offset: f64, state: St) -> Result<Work
 async fn search_motors(
     query: String,
     diameter: Option<f64>,
-) -> Result<Vec<thrustcurve::MotorChoice>, String> {
-    tauri::async_runtime::spawn_blocking(move || thrustcurve::find_motors(&query, diameter))
-        .await
-        .map_err(|e| e.to_string())?
+    online: Option<bool>,
+) -> Result<thrustcurve::MotorSearch, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        thrustcurve::find_motors(&query, diameter, online.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Puts a motor in a mount and fetches its thrust curve if needed.
 #[tauri::command]
-fn set_motor(
+async fn set_motor(
     mount: String,
     manufacturer: String,
     designation: String,
     diameter: f64,
     length: f64,
     delay: Option<f64>,
-    state: St,
+    state: St<'_>,
 ) -> Result<Workspace, String> {
     let w = edit(&state, |f, _| {
         f.set_motor(&mount, &manufacturer, &designation, diameter, length, delay)
@@ -491,19 +510,137 @@ fn set_motor(
 }
 
 #[tauri::command]
-fn edit_part(id: String, property: String, value: String, state: St) -> Result<Workspace, String> {
+async fn edit_part(
+    id: String,
+    property: String,
+    value: String,
+    state: St<'_>,
+) -> Result<Workspace, String> {
     edit(&state, |f, _| f.set(&id, &property, &value))
 }
 
+/// A name without its rating: a trailing "[library-id]" tag or "..., 500 lb".
+fn unrated(name: &str) -> String {
+    let mut n = name.trim().to_string();
+    if n.ends_with(']') {
+        if let Some(i) = n.rfind('[') {
+            n.truncate(i);
+        }
+    }
+    let lower = n.to_lowercase();
+    for unit in [" lbs", " lbf", " lb"] {
+        if lower.trim_end().ends_with(unit) {
+            let body = n.trim_end()[..n.trim_end().len() - unit.len()].trim_end();
+            if let Some(i) = body.rfind(|c: char| !(c.is_ascii_digit() || c == '.')) {
+                if i + 1 < body.len() {
+                    n = body[..=i].to_string();
+                }
+            }
+            break;
+        }
+    }
+    n.trim_end_matches([',', ' ']).trim().to_string()
+}
+
+/// Gives a cord, a parachute's shroud lines or a piece of recovery
+/// hardware its rated strength: a rated library entry (`library_id`), or
+/// a breaking load the user read off the label (`rating_lb`, pounds).
+/// It is written where OpenRocket keeps the material (or, for hardware
+/// stored as a mass, in the part's name), so it survives saving.
 #[tauri::command]
-fn rename_part(id: String, name: String, state: St) -> Result<Workspace, String> {
-    edit(&state, |f, _| f.rename(&id, &name))
+async fn set_rating(
+    id: String,
+    library_id: Option<String>,
+    rating_lb: Option<f64>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, m| {
+        let kind = {
+            let d = f.design().map_err(|e| e.to_string())?;
+            d.components
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| (c.kind.clone(), c.name.clone()))
+                .ok_or("no such part")?
+        };
+        let (element, current) = match kind.0.as_str() {
+            "shockcord" => (
+                "material",
+                f.child_text(&id, "material").unwrap_or_default(),
+            ),
+            "parachute" => (
+                "linematerial",
+                f.child_text(&id, "linematerial").unwrap_or_default(),
+            ),
+            "masscomponent" => ("name", kind.1.clone()),
+            other => return Err(format!("a {other} has no rated strength")),
+        };
+        let new = match (&library_id, rating_lb) {
+            (Some(lid), _) => {
+                let mat = m
+                    .lib
+                    .get(lid)
+                    .ok_or(format!("'{lid}' is not in the materials library"))?;
+                if element == "name" {
+                    format!("{} [{}]", unrated(&current), mat.id)
+                } else {
+                    format!("{} [{}]", mat.name, mat.id)
+                }
+            }
+            (None, Some(lb)) if lb.is_finite() && lb > 0.0 => {
+                let base = unrated(&current);
+                let base = if base.is_empty() {
+                    "Line".to_string()
+                } else {
+                    base
+                };
+                format!("{base}, {} lb", (lb * 10.0).round() / 10.0)
+            }
+            _ => return Err("give a rated library entry or a breaking load".into()),
+        };
+        if element == "name" {
+            f.rename(&id, &new)
+        } else {
+            f.set_material_of(&id, element, &new, None)
+        }
+    })
+}
+
+#[tauri::command]
+async fn rename_part(id: String, name: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| {
+        // Keep a rated library tag ("... [eye-bolt-forged-1-4]") the app
+        // shows without.
+        let old = f
+            .design()
+            .ok()
+            .and_then(|d| {
+                d.components
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| c.name.clone())
+            })
+            .unwrap_or_default();
+        let tag = old
+            .trim()
+            .strip_suffix(']')
+            .and_then(|s| s.rsplit_once('['))
+            .map(|(_, t)| format!(" [{t}]"));
+        match tag {
+            Some(t) if !name.trim().ends_with(']') => f.rename(&id, &format!("{}{t}", name.trim())),
+            _ => f.rename(&id, &name),
+        }
+    })
 }
 
 /// Give a part a library material; it is written into the design as
 /// "Name [id]" with the library density, so it survives saving.
 #[tauri::command]
-fn set_part_material(id: String, library_id: String, state: St) -> Result<Workspace, String> {
+async fn set_part_material(
+    id: String,
+    library_id: String,
+    state: St<'_>,
+) -> Result<Workspace, String> {
     edit(&state, |f, m| {
         let mat = m
             .lib
@@ -517,7 +654,7 @@ fn set_part_material(id: String, library_id: String, state: St) -> Result<Worksp
 }
 
 #[tauri::command]
-fn undo(state: St) -> Result<Workspace, String> {
+async fn undo(state: St<'_>) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let prev = s.undo.pop().ok_or("nothing to undo")?;
         s.set_design(load(&prev)?);
@@ -529,7 +666,7 @@ fn undo(state: St) -> Result<Workspace, String> {
 }
 
 #[tauri::command]
-fn redo(state: St) -> Result<Workspace, String> {
+async fn redo(state: St<'_>) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let next = s.redo.pop().ok_or("nothing to redo")?;
         s.set_design(load(&next)?);
@@ -542,7 +679,7 @@ fn redo(state: St) -> Result<Workspace, String> {
 
 /// Save to `path`, or over the open file when `None`.
 #[tauri::command]
-fn save_design(path: Option<String>, state: St) -> Result<Workspace, String> {
+async fn save_design(path: Option<String>, state: St<'_>) -> Result<Workspace, String> {
     with_session(&state, |s, m| {
         let to = path.map(PathBuf::from).unwrap_or_else(|| s.path.clone());
         if to.as_os_str().is_empty() {
@@ -588,6 +725,7 @@ pub(crate) fn library_of(lib: &Materials) -> Vec<MaterialInfo> {
             category: m.category.clone(),
             description: m.description.clone(),
             density: m.property_at("density", 293.15).ok(),
+            breaking_load: m.property_at("breaking_load", 293.15).ok(),
             user: lib.user_ids.contains(&m.id),
         })
         .collect()
@@ -792,6 +930,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_design,
+            set_rating,
             read_step,
             add_step_part,
             add_motor_files,
@@ -997,6 +1136,21 @@ mod tests {
 mod fixtures {
     use super::tests::{materials, session};
     use super::*;
+
+    #[test]
+    fn unrated_strips_tags_and_ratings() {
+        assert_eq!(
+            unrated("Eye bolt, 1/4 in forged [eye-bolt-forged-1-4]"),
+            "Eye bolt, 1/4 in forged"
+        );
+        assert_eq!(
+            unrated("Quick link, 3/16 in, 880 lb"),
+            "Quick link, 3/16 in"
+        );
+        assert_eq!(unrated("Nylon 1/8 in 110 lbs"), "Nylon 1/8 in");
+        assert_eq!(unrated("Swivel"), "Swivel");
+        assert_eq!(unrated("Quick link, 3/16 in"), "Quick link, 3/16 in");
+    }
 
     #[test]
     #[ignore]
