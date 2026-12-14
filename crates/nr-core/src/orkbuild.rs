@@ -362,6 +362,28 @@ pub fn part_xml(kind: &str, r: f64, ri: f64, label: Option<&str>) -> Result<Stri
     Ok(x)
 }
 
+/// Canopy diameter (m) for a descent rate `v` (m/s) with drag coefficient
+/// `cd`, for the rocket's mass without propellant: D = sqrt(8 m g / (π ρ cd v²))
+/// with sea-level air.
+pub fn recommended_chute_diameter(design: &crate::design::Design, cd: f64, v: f64) -> f64 {
+    let all: Vec<usize> = (0..design.stages.len()).collect();
+    let mut m = crate::sim::structure_mass(design, &all).mass;
+    for mount in &design.motor_mounts {
+        let mm = design
+            .default_config
+            .as_ref()
+            .and_then(|c| mount.motors.get(c))
+            .or_else(|| mount.motors.values().next());
+        if let Some(motor) = mm.and_then(|mm| design.motor_for(mm)) {
+            m += motor.burnout_mass() * mount.count.max(1) as f64;
+        }
+    }
+    let rho = 1.225;
+    let d = (8.0 * m * crate::constants::G0 / (std::f64::consts::PI * rho * cd * v * v)).sqrt();
+    // Round up to a whole inch, as canopies are sold.
+    (d / 0.0254).ceil() * 0.0254
+}
+
 impl OrkFile {
     /// A new design: the starter rocket (see [`starter`]).
     pub fn new_rocket(name: &str) -> OrkFile {
@@ -749,11 +771,315 @@ impl OrkFile {
         let (path, axis) = rest.rsplit_once(" | axis=")?;
         Some((path.to_string(), axis.trim().to_string()))
     }
+
+    /// Move a part one place forward (`-1`, towards the nose) or aft (`1`)
+    /// among its siblings. For nose cones, body tubes and transitions this
+    /// is how they are positioned: they follow each other in order.
+    pub fn move_part(&mut self, id: &str, dir: i32) -> Result<(), String> {
+        let (range, _) = self.element(id)?;
+        let (a, b) = {
+            let doc = self.doc()?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found");
+            let sib = if dir < 0 {
+                node.prev_sibling_element()
+            } else {
+                node.next_sibling_element()
+            }
+            .ok_or(if dir < 0 {
+                "already the first part here"
+            } else {
+                "already the last part here"
+            })?;
+            if dir < 0 {
+                (sib.range(), node.range())
+            } else {
+                (node.range(), sib.range())
+            }
+        };
+        // Swap the two elements, keeping what lies between them.
+        let s = self.xml();
+        let swapped = format!(
+            "{}{}{}{}{}",
+            &s[..a.start],
+            &s[b.clone()],
+            &s[a.end..b.start],
+            &s[a.clone()],
+            &s[b.end..]
+        );
+        self.replace_xml(swapped)
+    }
+
+    /// Put a part back to the size it gets when added, worked out from the
+    /// tube it sits in (name, material and position stay). A parachute is
+    /// sized for about 5 m/s descent with the rocket's dry mass.
+    pub fn reset_size(&mut self, id: &str) -> Result<(), String> {
+        let design = self.design().map_err(|e| e.to_string())?;
+        let (kind, parent_id) = {
+            let (range, kind) = self.element(id)?;
+            let doc = self.doc()?;
+            let node = doc
+                .descendants()
+                .find(|n| n.range() == range)
+                .expect("found");
+            let parent = node
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| {
+                    p.children()
+                        .find(|c| c.has_tag_name("id"))
+                        .and_then(|c| c.text())
+                        .map(|t| t.trim().to_string())
+                })
+                .ok_or("part without a parent")?;
+            (kind, parent)
+        };
+        if kind == "masscomponent" || kind == "stage" {
+            return Err("this part has no recommended size; set its mass and size".into());
+        }
+        let (r, ri) = self.parent_radii(&design, &parent_id);
+        let fresh = part_xml(&kind, r, ri, None)?;
+        let doc = roxmltree::Document::parse(&fresh).map_err(|e| e.to_string())?;
+        let root = doc.root_element();
+        const SIZE: &[&str] = &[
+            "length",
+            "thickness",
+            "radius",
+            "outerradius",
+            "innerradius",
+            "aftradius",
+            "foreradius",
+            "aftshoulderradius",
+            "aftshoulderlength",
+            "aftshoulderthickness",
+            "rootchord",
+            "tipchord",
+            "sweeplength",
+            "height",
+            "packedlength",
+            "packedradius",
+            "cordlength",
+            "diameter",
+            "linelength",
+            "striplength",
+            "stripwidth",
+            "outerdiameter",
+            "innerdiameter",
+            "baseheight",
+            "flangeheight",
+        ];
+        for e in root.children().filter(|e| e.is_element()) {
+            let name = e.tag_name().name();
+            if !SIZE.contains(&name) {
+                continue;
+            }
+            let attrs: String = e
+                .attributes()
+                .map(|a| format!(" {}=\"{}\"", a.name(), escape(a.value())))
+                .collect();
+            self.put(id, name, &attrs, &escape(e.text().unwrap_or("")))?;
+        }
+        let tabbed = self
+            .child_text(id, "tabheight")
+            .and_then(|t| t.parse::<f64>().ok())
+            .is_some_and(|h| h > 0.0);
+        if tabbed {
+            // Tabs follow the new root chord.
+            self.set_fin_tabs(id, true)?;
+        }
+        if kind == "parachute" {
+            let d = recommended_chute_diameter(&design, 1.5, 5.0);
+            self.put(id, "diameter", "", &format!("{d:.3}"))?;
+            self.put(id, "linelength", "", &format!("{d:.3}"))?;
+        }
+        Ok(())
+    }
+
+    /// Outside and inside radius of the part with id `parent_id`.
+    fn parent_radii(&self, design: &crate::design::Design, parent_id: &str) -> (f64, f64) {
+        use crate::design::Geometry;
+        design
+            .components
+            .iter()
+            .find(|c| c.id == parent_id)
+            .and_then(|c| match &c.geometry {
+                Geometry::Tube {
+                    outer_radius,
+                    thickness,
+                } => Some((*outer_radius, outer_radius - thickness)),
+                Geometry::NoseCone {
+                    aft_radius,
+                    thickness,
+                    ..
+                }
+                | Geometry::Transition {
+                    aft_radius,
+                    thickness,
+                    ..
+                } => Some((*aft_radius, aft_radius - thickness)),
+                _ => None,
+            })
+            .unwrap_or((design.max_radius(), 0.0))
+    }
+
+    /// Through-the-wall fin tabs: tabs as long as the root chord that run
+    /// from the body tube wall down to the motor mount tube behind the fins,
+    /// as OpenRocket stores them. `on = false` removes the tabs.
+    pub fn set_fin_tabs(&mut self, id: &str, on: bool) -> Result<(), String> {
+        use crate::design::Geometry;
+        let design = self.design().map_err(|e| e.to_string())?;
+        let ci = design
+            .components
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or("no such part")?;
+        let fins = &design.components[ci];
+        if !matches!(fins.geometry, Geometry::FinSet { .. }) {
+            return Err("only fin sets have tabs".into());
+        }
+        if !on {
+            self.put(id, "tabheight", "", "0.0")?;
+            self.put(id, "tablength", "", "0.0")?;
+            return Ok(());
+        }
+        let body = fins.parent.ok_or("the fins are not on a tube")?;
+        let inner = match design.components[body].geometry {
+            Geometry::Tube {
+                outer_radius,
+                thickness,
+            } => outer_radius - thickness,
+            _ => return Err("fin tabs need the fins on a body tube".into()),
+        };
+        // The motor mount (inner tube) in the same body tube that overlaps the fins.
+        let (a0, a1) = (fins.x, fins.x + fins.length);
+        let mount = design
+            .components
+            .iter()
+            .filter(|c| c.parent == Some(body) && c.kind == "innertube")
+            .filter(|c| c.x < a1 && c.x + c.length > a0)
+            .filter_map(|c| match c.geometry {
+                Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                _ => None,
+            })
+            .fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.max(r))));
+        let mount = mount.ok_or(
+            "there is no motor mount tube behind the fins: add one inside the body tube first",
+        )?;
+        let height = inner - mount;
+        if height <= 0.0 {
+            return Err("the motor mount fills the body tube; there is no room for tabs".into());
+        }
+        // Tab as long as the root chord, but not past either end of the mount.
+        let overlap = design
+            .components
+            .iter()
+            .filter(|c| c.parent == Some(body) && c.kind == "innertube")
+            .map(|c| (c.x.max(a0), (c.x + c.length).min(a1)))
+            .filter(|(s, e)| e > s)
+            .fold((a1, a0), |(s, e), (cs, ce)| (s.min(cs), e.max(ce)));
+        let len = (overlap.1 - overlap.0).max(0.0);
+        let mid_off = 0.5 * (overlap.0 + overlap.1) - 0.5 * (a0 + a1);
+        self.put(id, "tabheight", "", &format!("{height}"))?;
+        self.put(id, "tablength", "", &format!("{len}"))?;
+        self.put(
+            id,
+            "tabposition",
+            " relativeto=\"center\"",
+            &format!("{mid_off}"),
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn id_of(f: &OrkFile, kind: &str) -> String {
+        f.design()
+            .unwrap()
+            .components
+            .iter()
+            .find(|c| c.kind == kind)
+            .unwrap()
+            .id
+            .clone()
+    }
+
+    #[test]
+    fn parts_reorder_reset_and_get_fin_tabs() {
+        let mut f = OrkFile::new_rocket("T");
+        // Reorder: the body tube moves in front of the nose cone and back.
+        let body = id_of(&f, "bodytube");
+        let order = |f: &OrkFile| -> Vec<String> {
+            let d = f.design().unwrap();
+            d.components
+                .iter()
+                .filter(|c| c.parent.is_none())
+                .map(|c| c.kind.clone())
+                .collect()
+        };
+        assert_eq!(order(&f), ["nosecone", "bodytube"]);
+        f.move_part(&body, -1).unwrap();
+        assert_eq!(order(&f), ["bodytube", "nosecone"]);
+        assert!(f.move_part(&body, -1).is_err());
+        f.move_part(&body, 1).unwrap();
+        assert_eq!(order(&f), ["nosecone", "bodytube"]);
+        // Reset: fins edited, then back to the size they were added at.
+        let fins = id_of(&f, "trapezoidfinset");
+        f.set(&fins, "rootchord", "0.5").unwrap();
+        f.reset_size(&fins).unwrap();
+        let rc: f64 = f.child_text(&fins, "rootchord").unwrap().parse().unwrap();
+        assert!((rc - 0.033 * 4.2).abs() < 1e-9, "{rc}");
+        // Parachute: sized for 5 m/s with the dry mass.
+        let chute = id_of(&f, "parachute");
+        f.reset_size(&chute).unwrap();
+        let d: f64 = f.child_text(&chute, "diameter").unwrap().parse().unwrap();
+        let want = recommended_chute_diameter(&f.design().unwrap(), 1.5, 5.0);
+        assert!((d - want).abs() < 0.026 && d > 0.3 && d < 1.5, "{d}");
+        // Tabs reach from the body wall to the motor mount and add mass.
+        let before = f
+            .design()
+            .unwrap()
+            .components
+            .iter()
+            .find(|c| c.id == fins)
+            .unwrap()
+            .mass;
+        f.set_fin_tabs(&fins, true).unwrap();
+        let d = f.design().unwrap();
+        let tube = |k: &str| d.components.iter().find(|c| c.kind == k).unwrap();
+        let (ro_b, t_b, ro_m) = match (&tube("bodytube").geometry, &tube("innertube").geometry) {
+            (
+                crate::design::Geometry::Tube {
+                    outer_radius: a,
+                    thickness: b,
+                },
+                crate::design::Geometry::Tube {
+                    outer_radius: c, ..
+                },
+            ) => (*a, *b, *c),
+            _ => unreachable!(),
+        };
+        let h: f64 = f.child_text(&fins, "tabheight").unwrap().parse().unwrap();
+        assert!((h - (ro_b - t_b - ro_m)).abs() < 1e-9);
+        assert!(d.components.iter().find(|c| c.id == fins).unwrap().mass > before);
+        f.set_fin_tabs(&fins, false).unwrap();
+        assert!(
+            (f.design()
+                .unwrap()
+                .components
+                .iter()
+                .find(|c| c.id == fins)
+                .unwrap()
+                .mass
+                - before)
+                .abs()
+                < 1e-12
+        );
+    }
     use crate::design::Geometry;
 
     #[test]

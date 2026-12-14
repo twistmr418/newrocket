@@ -469,6 +469,24 @@ async fn remove_part(id: String, state: St<'_>) -> Result<Workspace, String> {
     edit(&state, |f, _| f.remove_part(&id))
 }
 
+/// Moves a part one place forward (-1) or aft (1) among its siblings.
+#[tauri::command]
+async fn move_part(id: String, dir: i32, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.move_part(&id, dir))
+}
+
+/// Puts a part back to its recommended size for the tube it sits in.
+#[tauri::command]
+async fn reset_size(id: String, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.reset_size(&id))
+}
+
+/// Through-the-wall fin tabs to the motor mount, on or off.
+#[tauri::command]
+async fn set_fin_tabs(id: String, on: bool, state: St<'_>) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_fin_tabs(&id, on))
+}
+
 #[tauri::command]
 async fn place_part(
     id: String,
@@ -959,6 +977,9 @@ fn main() {
             open_design,
             set_rating,
             set_launch_site,
+            move_part,
+            reset_size,
+            set_fin_tabs,
             read_step,
             add_step_part,
             add_motor_files,

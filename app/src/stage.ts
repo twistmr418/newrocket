@@ -509,12 +509,30 @@ export class Stage {
     this.animateCamera(c.clone().add(dir.multiplyScalar(dist)), c, 800);
   }
 
+  /** Where the pointer's ray passes closest to the rocket's axis, as height along the rocket (m). */
+  axisCoord(clientX: number, clientY: number): number | null {
+    if (!this.rocket) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const g = this.rocket.group.matrixWorld;
+    const o = new THREE.Vector3().setFromMatrixPosition(g);
+    const u = new THREE.Vector3(0, 1, 0).transformDirection(g);
+    const { origin: p, direction: v } = this.raycaster.ray;
+    const w = o.clone().sub(p);
+    const b = u.dot(v);
+    const den = 1 - b * b;
+    if (den < 1e-6) return null;
+    // Parameter along the axis of the point nearest the ray.
+    return (b * w.dot(v) - w.dot(u)) / den;
+  }
+
   pick(clientX: number, clientY: number): Pick | null {
     if (!this.rocket) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hit = this.raycaster.intersectObjects(this.rocket.meshList(), false)[0];
+    const hit = this.rocket.choose(this.raycaster.intersectObjects(this.rocket.meshList(), false));
     return hit ? { index: hit.object.userData.index as number, point: hit.point } : null;
   }
 

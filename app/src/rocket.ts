@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HEAT, STRESS, STATUS, sample, stressPosition } from "./ramps";
 import type { CadPart } from "./step";
 import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
@@ -264,10 +265,17 @@ export class Rocket {
         });
         geom.translate(0, 0, -t / 2 + bevel);
         geom.computeVertexNormals();
+        let finGeom: THREE.BufferGeometry = geom;
+        if (p.tab && p.tab.height > 0 && p.tab.length > 0) {
+          // Through-the-wall tab: from the root down into the body, seen in the cut-away.
+          const tab = new THREE.BoxGeometry(p.tab.height, p.tab.length, t).toNonIndexed();
+          tab.translate(-p.tab.height / 2, -(p.tab.front + p.tab.length / 2), 0);
+          finGeom = mergeGeometries([geom.index ? geom.toNonIndexed() : geom, tab]) ?? geom;
+        }
         const out: THREE.Mesh[] = [];
         const root = p.root_radius ?? this.radius;
         for (let i = 0; i < p.count; i++) {
-          const m = new THREE.Mesh(geom);
+          const m = new THREE.Mesh(finGeom);
           const a = (p.roll ?? 0) + (2 * Math.PI * i) / p.count;
           const pivot = new THREE.Group();
           m.position.set(root, L - p.x, 0);
@@ -340,6 +348,49 @@ export class Rocket {
 
   meshList(): THREE.Mesh[] {
     return this.meshes.filter((m) => m.mesh.visible).map((m) => m.mesh);
+  }
+
+  private shiftBase = new Map<THREE.Object3D, number>();
+
+  /** A part and everything inside it. */
+  family(index: number): number[] {
+    const out = [index];
+    for (let k = 0; k < out.length; k++) for (const q of this.geo.parts) if (q.parent === out[k]) out.push(q.index);
+    return out;
+  }
+
+  /** Preview a part (and what's inside it) moved `dy` along the rocket, towards the nose for +dy. */
+  previewShift(indices: number[], dy: number) {
+    for (const i of indices)
+      for (const pm of this.byIndex.get(i) ?? []) {
+        if (!this.shiftBase.has(pm.mesh)) this.shiftBase.set(pm.mesh, pm.mesh.position.y);
+        pm.mesh.position.y = this.shiftBase.get(pm.mesh)! + dy;
+      }
+  }
+
+  endShift() {
+    for (const [m, y] of this.shiftBase) m.position.y = y;
+    this.shiftBase.clear();
+  }
+
+  /**
+   * The part a click lands on. In the cut-away, the removed half of the
+   * shell can't be hit, and parts inside win over the shell behind them,
+   * so motor tubes, rings and recovery gear can be picked; in the normal
+   * view only the outside shows, so the outer shell is picked.
+   */
+  choose(hits: THREE.Intersection[]): THREE.Intersection | null {
+    const byMesh = new Map(this.meshes.map((pm) => [pm.mesh as THREE.Object3D, pm]));
+    const live = hits.filter((h) => {
+      const pm = byMesh.get(h.object);
+      if (!pm) return false;
+      return !(this.xray && pm.part.shape === "body" && this.cut.distanceToPoint(h.point) < 0);
+    });
+    if (this.xray) {
+      const inner = live.find((h) => byMesh.get(h.object)?.internal);
+      if (inner) return inner;
+    }
+    return live[0] ?? null;
   }
 
   setXray(on: boolean) {

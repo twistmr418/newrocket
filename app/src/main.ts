@@ -93,6 +93,8 @@ const PROPS: Record<string, { label: string; unit: "mm" | "" | "count" | "g" | "
   mass: { label: "Mass", unit: "g" },
   packedlength: { label: "Packed length", unit: "mm" },
   cordlength: { label: "Cord length", unit: "m" },
+  tabheight: { label: "Tab height", unit: "mm" },
+  tablength: { label: "Tab length", unit: "mm" },
 };
 
 const KIND: Record<string, string> = {
@@ -119,7 +121,13 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
 
 function setWorkspace(ws: Workspace, fresh: boolean) {
   const first = state.ws == null;
+  // Keep the same part selected through edits that renumber parts.
+  const selId = state.selected != null ? state.ws?.parts[state.selected]?.id : undefined;
   state.ws = ws;
+  if (!fresh && selId != null) {
+    const i = ws.parts.findIndex((q) => q.id === selId);
+    state.selected = i >= 0 ? i : null;
+  }
   stage.invalidate(1200);
   if (fresh) {
     state.check = null;
@@ -582,8 +590,10 @@ function propValue(raw: string, unit: string): { value: string; auto: boolean } 
 function partPanel(p: PartInfo): string {
   const r = partResult(p.index);
   const mats = MATERIAL_KINDS.has(p.kind) ? materialSelect(p) : null;
+  const order = Object.keys(PROPS);
   const fields = p.properties
     .filter(([k]) => PROPS[k])
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
     .map(([k, raw]) => {
       const meta = k === "thickness" && /finset$/.test(p.kind) ? { ...PROPS[k], label: "Thickness" } : PROPS[k];
       const v = propValue(raw, meta.unit);
@@ -604,7 +614,16 @@ function partPanel(p: PartInfo): string {
     const cad = cadCache.get(cadKey(p.step));
     out += `<p class="sub small">3D-printed part from <b>${esc(p.step[0].split(/[\\/]/).pop() ?? "")}</b>${cad ? `, ${fmt.mm(cad.length)} mm long, centre of mass ${fmt.mm(cad.cg)} mm from its front` : cad === null ? ". The file can't be read, so it is drawn as a plain mass" : ""}.</p>`;
   }
-  if (fields) out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
+  if (fields) {
+    const resettable = state.ws?.editable && p.kind !== "masscomponent" && p.kind !== "stage";
+    out += `<h3>${p.kind === "masscomponent" || p.kind === "shockcord" ? "Size and mass" : "Dimensions"}</h3><div class="fields">${fields}</div>`;
+    if (resettable) out += `<div class="build-row"><button id="resetSize" class="ghost" title="${p.kind === "parachute" ? "Size the canopy for about 5 m/s descent with the rocket's dry mass" : "Back to the size this part gets when added, for the tube it sits in"}">Reset to recommended size</button></div>`;
+  }
+  if (state.ws?.editable && /finset$/.test(p.kind) && p.kind !== "tubefinset") {
+    const tabs = Number(p.properties.find(([k]) => k === "tabheight")?.[1] ?? 0) > 0;
+    out += `<h3>Fin tabs</h3><div class="build-row tab-row">
+      <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
+  }
   if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   if (r) {
@@ -753,8 +772,13 @@ function buildSection(p: PartInfo): string {
       <span>${p.motor ? esc(p.motor) : "No motor"}</span>
       <button id="pickMotor" class="${p.motor ? "ghost" : "primary"}">${p.motor ? "Change motor" : "Choose a motor"}</button></div>`;
   }
-  if (p.position && p.kind !== "stage") {
-    const [method, offset] = p.position;
+  const stacked = ["nosecone", "bodytube", "transition"].includes(p.kind) && !p.position;
+  if (stacked) {
+    out += `<h3>Position</h3><div class="build-row order-row">
+      <span class="sub small">Nose cones, body tubes and transitions follow each other in order.</span>
+      <button id="moveFwd" class="ghost" title="Swap with the part in front">Move forward</button><button id="moveAft" class="ghost" title="Swap with the part behind">Move aft</button></div>`;
+  } else if (p.kind !== "stage") {
+    const [method, offset] = p.position ?? ["top", 0];
     const known = PLACE_METHODS.some(([m]) => m === method);
     const opts = (known ? PLACE_METHODS : [...PLACE_METHODS, [method, method] as [string, string]])
       .map(([m, label]) => `<option value="${m}" ${m === method ? "selected" : ""}>${label}</option>`)
@@ -782,6 +806,10 @@ function buildSection(p: PartInfo): string {
 
 function wireBuildSection(p: PartInfo) {
   document.getElementById("pickMotor")?.addEventListener("click", () => openMotorPicker(p));
+  document.getElementById("moveFwd")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: -1 }));
+  document.getElementById("moveAft")?.addEventListener("click", () => applyEdit("move_part", { id: p.id, dir: 1 }));
+  document.getElementById("resetSize")?.addEventListener("click", () => applyEdit("reset_size", { id: p.id }));
+  document.getElementById("finTabs")?.addEventListener("change", (e) => void applyEdit("set_fin_tabs", { id: p.id, on: (e.target as HTMLInputElement).checked }).then(renderInspector));
   const off = document.getElementById("placeOff") as HTMLInputElement | null;
   const method = document.getElementById("placeMethod") as HTMLSelectElement | null;
   const place = () => {
@@ -1056,7 +1084,59 @@ function select(index: number | null, frame = false) {
 const canvas = stage.renderer.domElement;
 const tip = $("tooltip");
 let downAt: [number, number] | null = null;
-canvas.addEventListener("pointerdown", (e) => (downAt = [e.clientX, e.clientY]));
+// Drag the selected part along the rocket to move it (attached parts only;
+// nose cones and body tubes are moved with Move forward/aft).
+let drag: { part: PartInfo; from: number; family: number[]; dy: number } | null = null;
+canvas.addEventListener(
+  "pointerdown",
+  (e) => {
+    downAt = [e.clientX, e.clientY];
+    if (e.button !== 0 || !state.ws?.editable || !["model", "xray"].includes(state.mode) || state.selected == null) return;
+    const p = state.ws.parts[state.selected];
+    if (!p || p.kind === "stage" || (["nosecone", "bodytube", "transition"].includes(p.kind) && !p.position)) return;
+    const hit = stage.pick(e.clientX, e.clientY);
+    const at = stage.axisCoord(e.clientX, e.clientY);
+    if (!hit || hit.index !== p.index || at == null || !stage.rocket) return;
+    drag = { part: p, from: at, family: stage.rocket.family(p.index), dy: 0 };
+    stage.controls.enabled = false;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointer */
+    }
+    e.stopImmediatePropagation();
+  },
+  { capture: true },
+);
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag || !stage.rocket) return;
+  const at = stage.axisCoord(e.clientX, e.clientY);
+  if (at == null) return;
+  // Snap to whole millimetres.
+  drag.dy = Math.round((at - drag.from) * 1000) / 1000;
+  stage.rocket.previewShift(drag.family, drag.dy);
+  stage.invalidate();
+  tip.hidden = false;
+  tip.textContent = `${drag.dy > 0 ? "Forward" : "Aft"} ${Math.abs(drag.dy * 1000).toFixed(0)} mm. Let go to place it.`;
+  tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - 280)}px`;
+  tip.style.top = `${e.clientY + 14}px`;
+});
+canvas.addEventListener("pointerup", async () => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  stage.controls.enabled = true;
+  tip.hidden = true;
+  downAt = null;
+  if (Math.abs(d.dy) < 0.0005) {
+    stage.rocket?.endShift();
+    return;
+  }
+  const [method, offset] = d.part.position ?? ["top", 0];
+  // Offsets grow aft; moving towards the nose (+dy) lowers them.
+  await applyEdit("place_part", { id: d.part.id, method, offset: offset - d.dy });
+  stage.rocket?.endShift();
+});
 canvas.addEventListener("pointerup", (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || state.mode === "flight") return;
   const hit = stage.pick(e.clientX, e.clientY);

@@ -185,6 +185,10 @@ pub enum Geometry {
         cross_section: String,
         fillet_radius: f64,
         fillet_material: Option<DesignMaterial>,
+        /// Fin tab through the body wall: (height, length, front of the tab
+        /// from the root leading edge), m.
+        #[serde(default)]
+        tab: Option<[f64; 3]>,
     },
     TubeFinSet {
         count: u32,

@@ -21,6 +21,8 @@ export interface GeoPart {
   roll?: number;
   cross_section?: string;
   root_radius?: number;
+  /** Fin tab through the body wall (m): height, length, front from the root leading edge. */
+  tab?: { height: number; length: number; front: number };
   outer_radius?: number;
   inner_radius?: number;
   canopy_radius?: number;
