@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HEAT, STRESS, STATUS, heatGlow, heatSpan, sample, stressPosition } from "./ramps";
 import type { CadPart } from "./step";
-import type { Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
+import type { Decal, Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
 import { hardware, type Hardware } from "./hardware";
 
 export type ColourMode = "model" | "heat" | "stress" | "verdict";
@@ -45,6 +45,88 @@ function lookFor(p: GeoPart): THREE.MeshPhysicalMaterialParameters {
     return { color: "#e2622c", roughness: 0.9 };
   }
   return { color: "#eef0f4", roughness: 0.5, clearcoat: 0.4 };
+}
+
+/** The designer's paint, over the material's own look. */
+function paintLook(p: GeoPart): THREE.MeshPhysicalMaterialParameters {
+  const a = p.appearance;
+  if (!a) return {};
+  const [r, g, b, al] = a.paint;
+  return {
+    color: new THREE.Color(`rgb(${r},${g},${b})`),
+    metalness: 0,
+    roughness: 0.85 - 0.7 * a.shine,
+    clearcoat: a.shine,
+    clearcoatRoughness: 0.1,
+    sheen: 0,
+    ...(al < 255 ? { transparent: true, opacity: al / 255 } : {}),
+  };
+}
+
+/** Loads a decal image stored in the design file. */
+export type DecalLoader = (name: string) => Promise<CanvasImageSource & { width: number; height: number } | null>;
+
+/** The part's surface unrolled (canvas top = the part's front end),
+ * painted, with the decal placed as OpenRocket places it: texture
+ * coordinates s round and t along from the front, mapped by
+ * T(-c) R T(c) S T(offset), then the edge mode; t' = 0 is the image's top
+ * row. (Checked against OpenRocket's own render of its simple example.) */
+function decalCanvas(img: CanvasImageSource & { width: number; height: number }, d: Decal, paint: [number, number, number, number], W = 1024, H = 512): HTMLCanvasElement {
+  const src = document.createElement("canvas");
+  src.width = img.width;
+  src.height = img.height;
+  const sctx = src.getContext("2d")!;
+  sctx.drawImage(img, 0, 0);
+  const pix = sctx.getImageData(0, 0, img.width, img.height).data;
+  const out = document.createElement("canvas");
+  out.width = W;
+  out.height = H;
+  const ctx = out.getContext("2d")!;
+  const im = ctx.createImageData(W, H);
+  const o = im.data;
+  const [cr, cg, cb] = paint;
+  const cos = Math.cos(d.rotation), sin = Math.sin(d.rotation);
+  const edge = (t: number): number | null => {
+    switch (d.edge) {
+      case "REPEAT":
+        return t - Math.floor(t);
+      case "MIRROR": {
+        const m = t - 2 * Math.floor(t / 2);
+        return m > 1 ? 2 - m : m;
+      }
+      case "STICKER":
+        return t < 0 || t > 1 ? null : t;
+      default:
+        return Math.min(1, Math.max(0, t));
+    }
+  };
+  for (let py = 0; py < H; py++) {
+    const t = (py + 0.5) / H;
+    for (let px = 0; px < W; px++) {
+      const u = (px + 0.5) / W;
+      const su = d.scale[0] * (u + d.offset[0]) + d.center[0];
+      const sv = d.scale[1] * (t + d.offset[1]) + d.center[1];
+      const ru = edge(cos * su - sin * sv - d.center[0]);
+      const rv = edge(sin * su + cos * sv - d.center[1]);
+      const k = 4 * (py * W + px);
+      let r = cr, g = cg, b = cb;
+      if (ru !== null && rv !== null) {
+        const ix = Math.min(img.width - 1, Math.floor(ru * img.width));
+        const iy = Math.min(img.height - 1, Math.floor(rv * img.height));
+        const q = 4 * (iy * img.width + ix);
+        const a = pix[q + 3] / 255;
+        r = pix[q] * a + r * (1 - a);
+        g = pix[q + 1] * a + g * (1 - a);
+        b = pix[q + 2] * a + b * (1 - a);
+      }
+      o[k] = r;
+      o[k + 1] = g;
+      o[k + 2] = b;
+      o[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+  return out;
 }
 
 /** Heat-glow material: vertex colours, plus an emissive share set per vertex. */
@@ -180,7 +262,7 @@ export class Rocket {
 
   /** `cad`: meshes of parts imported from STEP files, by part index, in
    * rocket coordinates from the part's front end (see step.ts). */
-  constructor(readonly geo: Geometry, cad: Map<number, CadPart> = new Map()) {
+  constructor(readonly geo: Geometry, cad: Map<number, CadPart> = new Map(), decals?: DecalLoader) {
     this.length = geo.length;
     this.radius = geo.max_radius;
     const L = geo.length;
@@ -204,7 +286,7 @@ export class Rocket {
         : built;
       const internal = hw ? !hw.external : !(p.shape === "body" || p.shape === "fins" || p.shape === "tubefins" || p.shape === "lug" || p.shape === "railbutton");
       for (const mesh of g) {
-        const look = new THREE.MeshPhysicalMaterial({ ...(hw ? hw.look : lookFor(p)), side: p.shape === "recovery" || hw ? THREE.DoubleSide : THREE.FrontSide });
+        const look = new THREE.MeshPhysicalMaterial({ ...(hw ? hw.look : { ...lookFor(p), ...paintLook(p) }), side: p.shape === "recovery" || hw ? THREE.DoubleSide : THREE.FrontSide });
         const data = dataMaterial();
         mesh.material = look;
         mesh.castShadow = true;
@@ -216,6 +298,7 @@ export class Rocket {
         mesh.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.85), 3));
         mesh.geometry.setAttribute("heat", new THREE.BufferAttribute(new Float32Array(n), 1));
         const pm = { mesh, part: p, internal, look, data };
+        if (!hw && decals && (p.shape === "body" || p.shape === "fins") && p.appearance?.decal) void this.decal(pm, p.appearance.decal, decals);
         this.meshes.push(pm);
         const list = this.byIndex.get(p.index) ?? [];
         list.push(pm);
@@ -239,6 +322,48 @@ export class Rocket {
       nozzle = Math.min(nozzle === 0 ? Infinity : nozzle, L - (m.x + m.length));
     }
     this.nozzleY = Number.isFinite(nozzle) ? nozzle : 0;
+  }
+
+  /** Wraps a body part in its decal, over its paint. */
+  private async decal(pm: PartMesh, d: Decal, load: DecalLoader) {
+    const img = await load(d.image).catch(() => null);
+    if (!img || !img.width || !img.height) return;
+    const p = pm.part;
+    const paint = p.appearance?.paint ?? [255, 255, 255, 255];
+    const tex = new THREE.CanvasTexture(decalCanvas(img, d, paint));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    // Texture coordinates as OpenRocket's: s, and t from the front (body)
+    // or the root (fins); the canvas's top row is t = 0, so v = 1 - t.
+    const g = pm.mesh.geometry;
+    const uv = g.getAttribute("uv");
+    if (!uv) return;
+    if (p.shape === "body") {
+      // s round the part, as the lathe gives it.
+      const pos = g.getAttribute("position");
+      const top = this.length - p.x;
+      for (let i = 0; i < pos.count; i++) uv.setY(i, p.length > 0 ? 1 - (top - pos.getY(i)) / p.length : 0);
+    } else {
+      // Fin faces carry their outline coordinates (span, -chord); s runs
+      // along the chord from the leading edge, t out from the root.
+      const o = p.outline ?? [];
+      const cs = o.map(([c]) => c), hs = o.map(([, h]) => h);
+      const [c0, c1, h0, h1] = [Math.min(...cs), Math.max(...cs), Math.min(...hs), Math.max(...hs)];
+      if (o.length < 3 || c1 - c0 <= 0 || h1 - h0 <= 0) return;
+      // Fins of a set share one geometry: map it once.
+      if (!g.userData.finUv) {
+        g.userData.finUv = true;
+        for (let i = 0; i < uv.count; i++) {
+          const sc = (-uv.getY(i) - c0) / (c1 - c0);
+          const t = (uv.getX(i) - h0) / (h1 - h0);
+          uv.setXY(i, sc, 1 - t);
+        }
+      }
+    }
+    uv.needsUpdate = true;
+    pm.look.map = tex;
+    pm.look.color.set("#ffffff");
+    pm.look.needsUpdate = true;
   }
 
   /** Inside radius of the tube a part sits in: its parent's, or the nearest tube's. */
@@ -667,6 +792,7 @@ export class Rocket {
       if (m.geometry) m.geometry.dispose();
     });
     for (const pm of this.meshes) {
+      pm.look.map?.dispose();
       pm.look.dispose();
       pm.data.dispose();
     }

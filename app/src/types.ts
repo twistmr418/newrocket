@@ -29,6 +29,22 @@ export interface GeoPart {
   height?: number;
   /** Sideways offsets (m) of each copy, for parts in pods and boosters. */
   offsets?: [number, number][];
+  /** Paint and decal, as OpenRocket stores them. */
+  appearance?: Appearance;
+}
+
+export interface Decal {
+  image: string;
+  rotation: number;
+  edge: "REPEAT" | "MIRROR" | "CLAMP" | "STICKER";
+  center: [number, number];
+  offset: [number, number];
+  scale: [number, number];
+}
+export interface Appearance {
+  paint: [number, number, number, number];
+  shine: number;
+  decal?: Decal;
 }
 
 export interface GeoMotor {

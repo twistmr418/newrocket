@@ -507,6 +507,72 @@ async fn new_design(name: Option<String>, state: St<'_>) -> Result<Workspace, St
     Ok(w)
 }
 
+/// A decal image stored in the open design file.
+#[tauri::command]
+fn decal_image(name: String, state: St) -> Result<tauri::ipc::Response, String> {
+    with_session(&state, |s, _| {
+        let f = s.file.as_ref().ok_or(NOT_EDITABLE)?;
+        f.entry(&name)
+            .map(|b| tauri::ipc::Response::new(b.to_vec()))
+            .ok_or_else(|| format!("the design file has no image {name}"))
+    })
+}
+
+/// Sets a part's paint, shine and decal placement.
+#[tauri::command]
+async fn set_appearance(
+    id: String,
+    appearance: Option<nr_core::design::Appearance>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| match &appearance {
+        Some(a) => f.set_appearance(&id, a),
+        None => f.unset_appearance(&id),
+    })
+}
+
+/// Puts an image file on a part as its decal, stored in the design file.
+#[tauri::command]
+async fn add_decal(id: String, path: String, state: St<'_>) -> Result<Workspace, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    let file = Path::new(&path)
+        .file_name()
+        .map(|n| n.to_string_lossy().replace(['/', '\\'], "_"))
+        .unwrap_or_else(|| "decal.png".into());
+    let name = format!("decals/{file}");
+    edit(&state, |f, _| {
+        let design = f.design().map_err(|e| e.to_string())?;
+        let paint = design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.appearance.as_ref())
+            .map_or([255, 255, 255, 255], |a| a.paint);
+        let shine = design
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.appearance.as_ref())
+            .map_or(0.3, |a| a.shine);
+        f.add_entry(&name, bytes);
+        f.set_appearance(
+            &id,
+            &nr_core::design::Appearance {
+                paint,
+                shine,
+                decal: Some(nr_core::design::Decal {
+                    image: name.clone(),
+                    rotation: 0.0,
+                    edge: "STICKER".into(),
+                    center: [0.0, 0.0],
+                    offset: [0.0, 0.0],
+                    scale: [1.0, 1.0],
+                }),
+            },
+        )
+    })
+}
+
 /// The bytes of a STEP file, meshed in the window by OpenCascade.
 #[tauri::command]
 fn read_step(path: String) -> Result<tauri::ipc::Response, String> {
@@ -1569,6 +1635,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            decal_image,
+            set_appearance,
+            add_decal,
             tunables,
             optimize,
             stop_optimize,

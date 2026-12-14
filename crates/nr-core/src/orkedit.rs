@@ -287,6 +287,101 @@ impl OrkFile {
         }
     }
 
+    /// A file stored beside the design in the archive (a decal image).
+    pub fn entry(&self, name: &str) -> Option<&[u8]> {
+        let name = name.trim_start_matches('/');
+        self.entries
+            .iter()
+            .enumerate()
+            .find(|(i, (n, _))| *i != self.xml_entry && n.trim_start_matches('/') == name)
+            .map(|(_, (_, d))| d.as_slice())
+    }
+
+    /// Stores a file beside the design (a decal image), replacing one of
+    /// the same name. A plain or gzip `.ork` becomes a zip archive, as
+    /// OpenRocket writes one with decals.
+    pub fn add_entry(&mut self, name: &str, data: Vec<u8>) {
+        if !matches!(self.container, Container::Zip) {
+            self.container = Container::Zip;
+            self.entries = vec![("rocket.ork".into(), Vec::new())];
+            self.xml_entry = 0;
+        }
+        match self
+            .entries
+            .iter()
+            .position(|(n, _)| n.trim_start_matches('/') == name)
+        {
+            Some(i) if i != self.xml_entry => self.entries[i].1 = data,
+            _ => self.entries.push((name.to_string(), data)),
+        }
+    }
+
+    /// Sets a part's paint, shine and decal (OpenRocket's `<appearance>`).
+    pub fn set_appearance(
+        &mut self,
+        part_id: &str,
+        a: &crate::design::Appearance,
+    ) -> Result<(), String> {
+        let [r, g, b, al] = a.paint;
+        let mut inner = format!(
+            "<paint red=\"{r}\" green=\"{g}\" blue=\"{b}\" alpha=\"{al}\"/><shine>{}</shine><opacityaffectstexture>false</opacityaffectstexture>",
+            a.shine.clamp(0.0, 1.0)
+        );
+        if let Some(d) = &a.decal {
+            let edge = match d.edge.as_str() {
+                "REPEAT" | "MIRROR" | "CLAMP" | "STICKER" => d.edge.as_str(),
+                _ => return Err(format!("'{}' is not a decal edge mode", d.edge)),
+            };
+            let finite = [
+                d.rotation,
+                d.center[0],
+                d.center[1],
+                d.offset[0],
+                d.offset[1],
+                d.scale[0],
+                d.scale[1],
+            ]
+            .iter()
+            .all(|v| v.is_finite());
+            if !finite || d.scale[0] == 0.0 || d.scale[1] == 0.0 {
+                return Err(
+                    "the decal's placement needs finite numbers and a scale that is not 0".into(),
+                );
+            }
+            inner += &format!(
+                "<decal name=\"{}\" rotation=\"{}\" edgemode=\"{edge}\"><center x=\"{}\" y=\"{}\"/><offset x=\"{}\" y=\"{}\"/><scale x=\"{}\" y=\"{}\"/></decal>",
+                escape(&d.image),
+                d.rotation,
+                d.center[0],
+                d.center[1],
+                d.offset[0],
+                d.offset[1],
+                d.scale[0],
+                d.scale[1]
+            );
+        }
+        self.put(part_id, "appearance", "", &inner)
+    }
+
+    /// Removes a part's paint and decal, so it shows its material again.
+    pub fn unset_appearance(&mut self, part_id: &str) -> Result<(), String> {
+        let doc = roxmltree::Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let range = self.part(&doc, part_id)?;
+        let node = doc
+            .descendants()
+            .find(|n| n.range() == range)
+            .expect("found above");
+        let r = node
+            .children()
+            .find(|c| c.has_tag_name("appearance"))
+            .map(|c| c.range());
+        drop(doc);
+        if let Some(r) = r {
+            self.xml.replace_range(r, "");
+        }
+        Ok(())
+    }
+
     /// Byte range of the element of the part with OpenRocket id `part_id`.
     fn part(
         &self,

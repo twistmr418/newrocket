@@ -21,6 +21,8 @@ import { openFlightData, type DataBranch } from "./explore";
 import { editFinShape } from "./finedit";
 import { CATALOGUE_KINDS, openCatalogue, type CatalogueReply } from "./catalogue";
 import { openOptimizer } from "./optimize";
+import { paintSection, wirePaint } from "./paint";
+import type { DecalLoader } from "./rocket";
 import { renderAnalysis, type Analysis } from "./analysis";
 import { dist, len, massText, pressure, setUnitSystem, smallMass, speed, temp, unitSystem, type UnitSystem } from "./units";
 import { AXES, longestAxis, measure, radiusProfile, readStep, type Axis, type CadPart, type RawMesh } from "./step";
@@ -186,7 +188,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), fresh || first);
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
   $("welcome").hidden = true;
   for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
@@ -730,6 +732,7 @@ function partPanel(p: PartInfo): string {
     out += `<h3>Fin tabs</h3><div class="build-row tab-row">
       <label class="switch"><input type="checkbox" id="finTabs" ${tabs ? "checked" : ""}><span>Through the wall to the motor mount</span><small>Tabs run from the body tube down to the motor tube and are glued to it, as on most mid- and high-power kits.</small></label></div>`;
   }
+  if (state.ws?.editable) out += paintSection(p, appearanceOf(p));
   if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   if (r) {
@@ -828,7 +831,34 @@ function materialSelect(p: PartInfo): string {
   return `<select id="pmat" aria-label="Material" ${state.ws?.editable ? "" : "disabled"}>${current}${opts}</select>`;
 }
 
+function appearanceOf(p: PartInfo) {
+  return state.ws?.geometry.parts.find((g) => g.index === p.index)?.appearance;
+}
+
+/** Decal images from the open design file, kept while it stays open. */
+const decalCache = new Map<string, Promise<ImageBitmap | null>>();
+const loadDecal: DecalLoader = (name) => {
+  const key = `${state.ws?.path ?? ""}|${name}`;
+  let hit = decalCache.get(key);
+  if (!hit) {
+    hit = invoke<ArrayBuffer>("decal_image", { name })
+      .then((b) => createImageBitmap(new Blob([b])))
+      .catch(() => null);
+    decalCache.set(key, hit);
+  }
+  return hit;
+};
+
+async function addDecal(p: PartInfo) {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] });
+  if (typeof path !== "string") return;
+  decalCache.clear();
+  await applyEdit("add_decal", { id: p.id, path });
+}
+
 function wirePartPanel(p: PartInfo) {
+  if (state.ws?.editable)
+    wirePaint(p, appearanceOf(p), (appearance) => void applyEdit("set_appearance", { id: p.id, appearance }), () => void addDecal(p));
   const name = $<HTMLInputElement>("pname");
   name.addEventListener("change", () => {
     const v = name.value.trim();
@@ -1129,7 +1159,7 @@ async function loadCad(ws: Workspace) {
     }
   }
   if (state.ws !== ws || state.replay) return;
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws)), false);
+  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
 }
@@ -1720,7 +1750,7 @@ function stopFlight() {
   stage.stopFollow();
   state.playing = false;
   if (state.ws) {
-    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws)), false);
+    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
     stage.rocket?.select(state.selected);
   }
   stage.toHero();

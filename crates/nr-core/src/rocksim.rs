@@ -36,6 +36,42 @@ fn num(n: Node, tag: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
+/// A part's RockSim `<Color>` (`rgb(r,g,b)` or a colour name) as an
+/// OpenRocket `<appearance>`, or nothing.
+fn paint(n: Node) -> String {
+    let Some(c) = text(n, "Color") else {
+        return String::new();
+    };
+    let c = c.to_ascii_lowercase();
+    let rgb: Option<[u8; 3]> =
+        if let Some(inner) = c.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
+            let v: Vec<u8> = inner
+                .split(',')
+                .filter_map(|x| x.trim().parse::<f64>().ok())
+                .map(|x| x.clamp(0.0, 255.0) as u8)
+                .collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        } else {
+            match c.as_str() {
+                "black" => Some([0, 0, 0]),
+                "white" => Some([255, 255, 255]),
+                "red" => Some([255, 0, 0]),
+                "green" => Some([0, 128, 0]),
+                "blue" => Some([0, 0, 255]),
+                "yellow" => Some([255, 255, 0]),
+                "orange" => Some([255, 165, 0]),
+                "purple" => Some([128, 0, 128]),
+                "gray" | "grey" => Some([128, 128, 128]),
+                "silver" => Some([192, 192, 192]),
+                "brown" => Some([139, 69, 19]),
+                _ => None,
+            }
+        };
+    rgb.map_or(String::new(), |[r, g, b]| {
+        format!("<appearance><paint red=\"{r}\" green=\"{g}\" blue=\"{b}\" alpha=\"255\"/><shine>0.3</shine></appearance>")
+    })
+}
+
 fn get(n: Node, tag: &str, default: f64) -> f64 {
     num(n, tag).unwrap_or(default)
 }
@@ -91,7 +127,12 @@ impl Ctx {
         let name = text(n, "Name")
             .filter(|s| !s.is_empty())
             .unwrap_or(default_name);
-        let _ = write!(self.out, "<name>{}</name><id>{id}</id>", escape(name));
+        let _ = write!(
+            self.out,
+            "<name>{}</name><id>{id}</id>{}",
+            escape(name),
+            paint(n)
+        );
         if text(n, "UseKnownCG") == Some("1") {
             let _ = write!(
                 self.out,
@@ -739,7 +780,12 @@ fn fins(c: &mut Ctx, n: Node, parent: Parent) {
     };
     let _ = write!(c.out, "<{tag}>");
     let name = text(n, "Name").filter(|s| !s.is_empty()).unwrap_or("Fins");
-    let _ = write!(c.out, "<name>{}</name><id>{id}</id>", escape(name));
+    let _ = write!(
+        c.out,
+        "<name>{}</name><id>{id}</id>{}",
+        escape(name),
+        paint(n)
+    );
     let cross = match int(n, "TipShapeCode", 0) {
         1 => "rounded",
         2 => "airfoil",
@@ -1191,6 +1237,10 @@ impl Export<'_> {
         self.serial += 1;
         self.serials.insert(ci, s);
         tag(out, "Name", escape(&c.name));
+        if let Some(a) = &c.appearance {
+            let [r, g, b, _] = a.paint;
+            tag(out, "Color", format!("rgb({r},{g},{b})"));
+        }
         if let Some(m) = &c.material {
             let (dt, v) = match m.kind.as_str() {
                 "surface" => (1, m.density / 10.0),
