@@ -13,6 +13,8 @@ try:
     shot(d, "51-launch")
     js(d, "const s=(id,v)=>{const e=document.getElementById(id); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}))}; s('lsAlt','1400'); s('lsTemp','35'); s('lsWind','4')")
     print("note:", js(d, "return document.getElementById('lsNote').innerText"))
+    js(d, "const t=document.getElementById('lsTime'); t.value='18:40'; t.dispatchEvent(new Event('input',{bubbles:true}))"); time.sleep(0.5)
+    print("sun note:", js(d, "return document.getElementById('lsSun').textContent")); shot(d, "50b-launch-time")
     js(d, "document.getElementById('lsOk').click()"); time.sleep(30); report(d, "launch set + recheck")
     print("title:", js(d, "return document.getElementById('launchBtn').title"))
     click(d, "[data-mode=flight]"); time.sleep(8)

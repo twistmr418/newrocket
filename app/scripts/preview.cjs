@@ -14,7 +14,7 @@ const OUT = process.env.NR_SHOTS || '.';
 const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: +(process.env.W||1440), height: +(process.env.H||900) }, deviceScaleFactor: 1 });
   page.on('console', (m) => console.log('console', m.type(), m.text()));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.exposeFunction('__fx', (n) => fx(n));

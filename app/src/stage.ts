@@ -8,7 +8,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { Rocket } from "./rocket";
+import { dataFloor, Rocket } from "./rocket";
 import type { Landings } from "./types";
 
 /** A text label that stays the same size on screen. */
@@ -51,10 +51,12 @@ function skyDome(): THREE.Mesh {
       mid: { value: new THREE.Color("#8fb6de") },
       horizon: { value: new THREE.Color("#e8e3d6") },
       sunDir: { value: new THREE.Vector3(-0.4, 0.75, -0.5).normalize() },
+      cloudLit: { value: new THREE.Color(1, 1, 1) },
+      sunGlow: { value: 1 },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
+      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 cloudLit; uniform float sunGlow; varying vec3 vDir;
       float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float noise(vec3 x){
         vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -67,7 +69,7 @@ function skyDome(): THREE.Mesh {
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.3, h));
         c = mix(c, top, smoothstep(0.25, 1.0, h));
         float sun = max(dot(normalize(vDir), sunDir), 0.0);
-        c += vec3(1.0, 0.95, 0.85) * pow(sun, 24.0) * 0.33 + vec3(1.0, 0.9, 0.8) * pow(sun, 900.0) * 1.2;
+        c += (vec3(1.0, 0.95, 0.85) * pow(sun, 24.0) * 0.33 + vec3(1.0, 0.9, 0.8) * pow(sun, 900.0) * 1.2) * sunGlow;
         // Fair-weather cumulus and high cirrus, projected onto a cloud deck
         // so they flatten and crowd towards the horizon.
         if (vDir.y > 0.02) {
@@ -78,7 +80,7 @@ function skyDome(): THREE.Mesh {
           ci = smoothstep(0.55, 0.9, ci) * 0.35;
           float fade = smoothstep(0.02, 0.18, vDir.y);
           float lit = 0.82 + 0.18 * max(dot(normalize(vDir), sunDir), 0.0);
-          vec3 cloud = mix(vec3(0.80, 0.82, 0.86), vec3(1.0, 0.99, 0.96), lit);
+          vec3 cloud = mix(vec3(0.80, 0.82, 0.86), vec3(1.0, 0.99, 0.96), lit) * cloudLit;
           c = mix(c, cloud, (cu * 0.9 + ci) * fade);
         }
         if (vDir.y < 0.0) c = mix(c, horizon * 0.35, smoothstep(0.0, -0.2, vDir.y));
@@ -163,6 +165,31 @@ function ground(): THREE.Mesh {
   return mesh;
 }
 
+/** A soft dark spot on the ground under something resting on it. */
+let shadowTex: THREE.Texture | null = null;
+function contactShadow(x: number, z: number, r: number, strength: number): THREE.Mesh {
+  if (!shadowTex) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const ctx = c.getContext("2d")!;
+    const gr = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(0,0,0,1)");
+    gr.addColorStop(0.45, "rgba(0,0,0,0.55)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, 64, 64);
+    shadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(2 * r, 2 * r),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: strength, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, 0.0015, z);
+  m.renderOrder = 1;
+  return m;
+}
+
 /** Launch rail and pad: a black rail on a steel stand. */
 /** A steel rod between two points. */
 function strut(from: THREE.Vector3, to: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
@@ -202,17 +229,25 @@ function launcher(height: number, L: number): THREE.Group {
   hub.castShadow = true;
   g.add(hub);
   const foot = 0.55 * k;
+  // Feet: flat pads standing on the ground, the legs ending on top of them
+  // (not in the ground), each with a soft contact shadow so they read as
+  // resting on the playa from any angle.
+  const padH = 0.012 * k;
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
-    const end = new THREE.Vector3(Math.cos(a) * foot - w / 2, 0.0, Math.sin(a) * foot);
+    const end = new THREE.Vector3(Math.cos(a) * foot - w / 2, padH, Math.sin(a) * foot);
     g.add(strut(new THREE.Vector3(-w / 2, hubY + 0.03 * k, 0), end, 0.008 * k + 0.003, steel));
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * k, 0.03 * k, 0.008, 16), steel);
-    pad.position.copy(end).setY(0.004);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.036 * k, 0.04 * k, padH, 20), steel);
+    pad.position.copy(end).setY(padH / 2);
+    pad.castShadow = true;
     pad.receiveShadow = true;
     g.add(pad);
+    g.add(contactShadow(end.x, end.z, 0.08 * k, 0.55));
   }
-  // Brace from the back leg up the rail.
-  g.add(strut(new THREE.Vector3(-foot * 0.55, 0.01, 0), new THREE.Vector3(-w, height * 0.38, 0), 0.006 * k + 0.002, steel));
+  g.add(contactShadow(-w / 2, 0, 0.16 * k, 0.35));
+  // Brace from the back leg up the rail, footed on the ground.
+  g.add(strut(new THREE.Vector3(-foot * 0.55, padH * 0.5, 0), new THREE.Vector3(-w, height * 0.38, 0), 0.006 * k + 0.002, steel));
+  g.add(contactShadow(-foot * 0.55, 0, 0.04 * k, 0.4));
 
   // Blast deflector under the nozzle, sooted in the middle.
   const defl = new THREE.Mesh(new THREE.BoxGeometry(0.16 * k, 0.005, 0.16 * k), steel);
@@ -248,6 +283,16 @@ export class Stage {
   private bloom: UnrealBloomPass;
   private outline: OutlinePass;
   private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private skies: THREE.ShaderMaterial[] = [];
+  private envScene = new THREE.Scene();
+  private pmrem: THREE.PMREMGenerator;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
+  /** Unit vector from the scene towards the sun (for the shadow light, kept above 8°). */
+  private sunOff = new THREE.Vector3(-6, 3.2, -8).normalize();
+  private lastSun: [number, number] | null = null;
+  /** Where the director last framed the rocket. */
+  private lastAt: THREE.Vector3 | null = null;
   private rail: THREE.Group | null = null;
   /** The rocket stands on the pad inside this; flight moves this. */
   readonly carrier = new THREE.Group();
@@ -313,13 +358,16 @@ export class Stage {
     this.scene.fog = new THREE.FogExp2("#d9d6cc", 0.0005);
 
     // Reflections from the same sky.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new THREE.Scene();
-    envScene.add(skyDome());
-    this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envSky = skyDome();
+    this.envScene.add(envSky);
+    this.skies = [sky.material as THREE.ShaderMaterial, envSky.material as THREE.ShaderMaterial];
+    this.envTarget = this.pmrem.fromScene(this.envScene, 0.02);
+    this.scene.environment = this.envTarget.texture;
     this.scene.environmentIntensity = 0.9;
 
-    this.scene.add(new THREE.HemisphereLight("#cfe0ff", "#b8a585", 1.1));
+    this.hemi = new THREE.HemisphereLight("#cfe0ff", "#b8a585", 1.1);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#fff4e2", 3.2);
     this.sun.position.set(-4, 9, -5);
     this.sun.castShadow = true;
@@ -403,6 +451,58 @@ export class Stage {
     this.renderer.setAnimationLoop((t) => this.tick(t));
   }
 
+  /**
+   * Light the range for a sun at this elevation and azimuth (degrees,
+   * azimuth clockwise from north; north is -z). Blends a midday sky into a
+   * golden low sun, twilight and night, and re-renders the reflections.
+   */
+  setSun(elevation: number, azimuth: number) {
+    // Re-rendering the reflections is the costly part: skip a sun that has not moved.
+    if (this.lastSun && Math.abs(this.lastSun[0] - elevation) < 0.25 && Math.abs(this.lastSun[1] - azimuth) < 0.25) return;
+    this.lastSun = [elevation, azimuth];
+    const rad = Math.PI / 180;
+    const dir = (el: number) =>
+      new THREE.Vector3(Math.sin(azimuth * rad) * Math.cos(el * rad), Math.sin(el * rad), -Math.cos(azimuth * rad) * Math.cos(el * rad)).normalize();
+    const smooth = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const day = smooth(4, 22, elevation);
+    const night = smooth(-1, -10, elevation);
+    const pick = (dayC: string, lowC: string, nightC: string) =>
+      new THREE.Color(lowC).lerp(new THREE.Color(dayC), day).lerp(new THREE.Color(nightC), night);
+    const top = pick("#3f7bc4", "#36609c", "#0a1222");
+    const mid = pick("#8fb6de", "#b79c90", "#15213a");
+    const horizon = pick("#e8e3d6", "#f0a868", "#283149");
+    const cloud = pick("#ffffff", "#ffc9a0", "#2a3142");
+    const sd = dir(elevation);
+    for (const m of this.skies) {
+      m.uniforms.top.value.copy(top);
+      m.uniforms.mid.value.copy(mid);
+      m.uniforms.horizon.value.copy(horizon);
+      m.uniforms.sunDir.value.copy(sd);
+      m.uniforms.cloudLit.value.copy(cloud);
+      m.uniforms.sunGlow.value = 1 - night;
+    }
+    (this.scene.fog as THREE.FogExp2).color.copy(horizon).lerp(new THREE.Color("#d9d6cc"), day * 0.6);
+    const up = smooth(-2, 8, elevation);
+    // After dark the same light becomes a cool moon, so the rocket and its heat map still read.
+    this.sun.intensity = 3.2 * up + 1.1 * night;
+    this.sun.color.set("#ffb36b").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#a9bce6"), night);
+    this.hemi.intensity = 0.55 + 0.55 * (1 - night) * (0.45 + 0.55 * day);
+    this.hemi.color.set(night > 0.5 ? "#41527a" : "#cfe0ff");
+    this.scene.environmentIntensity = 0.25 + 0.65 * (1 - night);
+    // Moonlit, not black: the rocket must still read at night.
+    this.renderer.toneMappingExposure = 1 - 0.2 * night;
+    dataFloor.value = 0.5 * night + 0.15 * (1 - day) * (1 - night);
+    this.sunOff.copy(dir(Math.max(8, elevation)));
+    this.sun.position.copy(this.sun.target.position).add(this.sunOff.clone().multiplyScalar(12));
+    this.envTarget?.dispose();
+    this.envTarget = this.pmrem.fromScene(this.envScene, 0.02);
+    this.scene.environment = this.envTarget.texture;
+    this.invalidate();
+  }
+
   private resize() {
     const w = this.host.clientWidth || 1;
     const h = this.host.clientHeight || 1;
@@ -433,6 +533,7 @@ export class Stage {
       this.invalidate();
     }
     if (d.hold && arrived && d.free) {
+      this.lastAt = null;
       // The user orbits; keep the rocket centred and the horizon level.
       this.controls.enabled = true;
       const delta = at.clone().sub(this.controls.target);
@@ -465,7 +566,11 @@ export class Stage {
     // Blend the two poses, then ease the camera towards it.
     const rangeOff = this.rangeCam.clone().sub(at);
     const wantOff = rangeOff.lerp(chaseOff, e);
-    const off = this.camera.position.clone().sub(at);
+    // Carry the camera along with the rocket first (offset from where the
+    // rocket was last frame), then ease only the offset: otherwise a fast
+    // rocket, or a fast-forward, leaves the camera trailing far behind.
+    const off = this.camera.position.clone().sub(this.lastAt ?? at);
+    this.lastAt = at.clone();
     if (off.lengthSq() > 1e6 * L * L || !Number.isFinite(off.x)) off.copy(wantOff);
     off.lerp(wantOff, k);
     this.camera.position.copy(at).add(off);
@@ -519,8 +624,8 @@ export class Stage {
     cam.near = 0.1;
     cam.far = 40;
     cam.updateProjectionMatrix();
-    this.sun.position.set(-6, 3.2, -8).normalize().multiplyScalar(12);
     this.sun.target.position.set(0, L / 2, 0);
+    this.sun.position.copy(this.sun.target.position).add(this.sunOff.clone().multiplyScalar(12));
 
     const { pos: hero, target } = this.heroView();
     if (sweep && !reduceMotion) {
@@ -866,6 +971,7 @@ export class Stage {
       const L = this.rocket.length;
       const at = new THREE.Vector3(0, L / 2, 0);
       this.rocket.group.localToWorld(at);
+      if (this.camMode !== "director") this.lastAt = null;
       if (this.camMode === "director") {
         this.directorFrame(at, L);
       } else if (this.camMode === "chase") {
@@ -907,7 +1013,7 @@ export class Stage {
         this.camera.updateProjectionMatrix();
       }
       this.sun.target.position.copy(at);
-      this.sun.position.copy(at).add(new THREE.Vector3(-6, 3.2, -8).normalize().multiplyScalar(12));
+      this.sun.position.copy(at).add(this.sunOff.clone().multiplyScalar(12));
     }
     if (this.controls.enabled) this.controls.update();
     this.rocket?.updateCut(this.camera);

@@ -11,16 +11,16 @@
   <header class="bar">
     <div class="brand" aria-label="newrocket">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2c3 2.6 4.4 6.2 4.4 10.4V17h-8.8v-4.6C7.6 8.2 9 4.6 12 2z" fill="currentColor"/><path d="M7.6 13.5 4.5 17.5v2.2l3.1-1.6zM16.4 13.5l3.1 4v2.2l-3.1-1.6z" fill="#e3a83c"/><path d="M10 18.2h4l-.9 3.4h-2.2z" fill="#ed6925"/></svg>
-      <span>newrocket</span>
+      <span class="brand-name">newrocket</span>
     </div>
     <div class="file" id="file" hidden>
       <span id="fileName"></span><span id="dirty" class="dirty" title="Unsaved changes" hidden></span>
     </div>
     <div class="tools">
-      <button id="new" class="ghost" title="Start a new rocket (Ctrl+N)">New</button>
-      <button id="open" class="ghost" title="Open an OpenRocket design (Ctrl+O)">Open</button>
-      <button id="save" class="ghost" title="Save (Ctrl+S)" disabled>Save</button>
-      <button id="saveAs" class="ghost" title="Save as a new file" disabled>Save as</button>
+      <button id="new" class="ghost lbl" title="Start a new rocket (Ctrl+N)" aria-label="New"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M12 11v6 M9 14h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>New</span></button>
+      <button id="open" class="ghost lbl" title="Open an OpenRocket design (Ctrl+O)" aria-label="Open"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5L5 19H3z M5 19l2.5-9H22l-2.5 9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Open</span></button>
+      <button id="save" class="ghost lbl" title="Save (Ctrl+S)" disabled aria-label="Save"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Save</span></button>
+      <button id="saveAs" class="ghost lbl" title="Save as a new file" disabled aria-label="Save as"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h9l3 3v4 M5 4v16h7 M8 4v5h6V4 M15 21l1-3.5 4.5-4.5 2.5 2.5-4.5 4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Save as</span></button>
       <button id="undo" class="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 7 4 12l5 5M4.5 12H14a6 6 0 0 1 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="m15 7 5 5-5 5M19.5 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
@@ -37,7 +37,7 @@
     </details>
     <span class="spacer"></span>
     <label class="flight" title="The flight the check follows">
-      <span>Flight</span>
+      <span class="flight-lbl">Flight</span>
       <select id="sim" disabled></select>
     </label>
     <button id="launchBtn" class="ghost" title="Launch site: altitude, air temperature, wind and rail" disabled>Launch site</button>
@@ -79,12 +79,12 @@
     <div class="timeline" id="timeline" hidden>
       <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 24 24" width="16" height="16"><path id="playIcon" d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Flight time">
+      <span class="clock" id="clock" aria-live="off" title="Time since lift-off">T+0.0 s</span>
       <div class="modes cams" role="radiogroup" aria-label="Camera">
-        <button role="radio" data-cam="director" aria-checked="true" title="Starts on the ground, flies up into a chase shot and stops at the peak moment (C)">Director</button>
-        <button role="radio" data-cam="range" aria-checked="false" title="A tracking camera out on the range (C)">Range</button>
+        <button role="radio" data-cam="director" aria-checked="true" title="Watches the launch from the ground, flies up beside the rocket, stops at peak heating so you can look around, then fast-forwards the descent (C)">Director</button>
         <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C)">Chase</button>
       </div>
-      <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
+      <select id="rate" aria-label="Playback speed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
     </div>
   </div>
   <div class="telemetry" id="telemetry" hidden></div>

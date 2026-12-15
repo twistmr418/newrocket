@@ -67,9 +67,16 @@ function ticks(max: number, min: number): number[] {
 
 const fmtTick = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : `${+v.toFixed(2)}`);
 
+/** Which part of the flight the plots show. */
+export type PlotSpan = "ascent" | "all" | "descent";
+
 export class FlightPlots {
   private charts: Chart[] = [];
   private duration = 0;
+  private apogee = 0;
+  /** Shown time window, s. */
+  private t0 = 0;
+  private t1 = 0;
   private events: { t: number; label: string }[] = [];
   private host: HTMLElement | null = null;
 
@@ -104,10 +111,27 @@ export class FlightPlots {
       const label = EVENTS[norm(e.kind)];
       if (label && !this.events.some((x) => Math.abs(x.t - e.time) < 0.05 && x.label === label)) this.events.push({ t: e.time, label });
     }
+    const h = c.altitude ?? [];
+    let ai = 0;
+    for (let i = 1; i < h.length; i++) if (h[i] > h[ai]) ai = i;
+    this.apogee = t[ai] ?? this.duration;
+    this.span("all");
+  }
+
+  /**
+   * Show the ascent (lift-off to a little past apogee, where burn-out and
+   * peak speed are), the descent, or the whole flight.
+   */
+  span(s: PlotSpan) {
+    const a = this.apogee || this.duration;
+    if (s === "ascent") [this.t0, this.t1] = [0, Math.min(this.duration, a * 1.08 + 0.5)];
+    else if (s === "descent") [this.t0, this.t1] = [Math.max(0, a - 1), this.duration];
+    else [this.t0, this.t1] = [0, this.duration];
+    if (this.t1 - this.t0 < 1e-6) this.t1 = this.t0 + 1;
   }
 
   private x(t: number) {
-    return PAD.l + (t / (this.duration || 1)) * (W - PAD.l - PAD.r);
+    return PAD.l + ((t - this.t0) / (this.t1 - this.t0)) * (W - PAD.l - PAD.r);
   }
 
   /** Markup for the charts; call `wire` once it is in the page. */
@@ -119,7 +143,8 @@ export class FlightPlots {
   }
 
   private chart(c: Chart): string {
-    const vals = c.series.flatMap((s) => s.v.filter(Number.isFinite));
+    // Scale to what's in the window, so the ascent isn't squashed by the descent.
+    const vals = c.series.flatMap((s) => s.v.filter((v, i) => Number.isFinite(v) && s.t[i] >= this.t0 && s.t[i] <= this.t1));
     if (!vals.length) return "";
     let lo = Math.min(0, ...vals);
     let hi = Math.max(...vals);
@@ -132,8 +157,14 @@ export class FlightPlots {
       .map((s) => {
         let d = "";
         let pen = false;
-        const step = Math.max(1, Math.floor(s.t.length / 400));
-        for (let i = 0; i < s.t.length; i += step) {
+        // Up to ~400 points inside the window (plus one either side).
+        let i0 = s.t.findIndex((x) => x >= this.t0);
+        if (i0 < 0) return "";
+        i0 = Math.max(0, i0 - 1);
+        let i1 = s.t.length - 1;
+        while (i1 > i0 && s.t[i1 - 1] > this.t1) i1--;
+        const step = Math.max(1, Math.floor((i1 - i0) / 400));
+        for (let i = i0; i <= i1; i += step) {
           const v = s.v[i];
           if (!Number.isFinite(v)) {
             pen = false;
@@ -149,18 +180,21 @@ export class FlightPlots {
       .map((v) => `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${PAD.l - 6}" y="${y(v) + 3.5}" text-anchor="end" class="tick">${fmtTick(v)}</text>`)
       .join("");
     const ev = this.events
+      .filter((e) => e.t >= this.t0 && e.t <= this.t1)
       .map((e) => `<line x1="${this.x(e.t)}" x2="${this.x(e.t)}" y1="${PAD.t}" y2="${H - PAD.b}" class="event"><title>${e.label}, T+${e.t.toFixed(1)} s</title></line>`)
       .join("");
     const isLast = c === this.charts[this.charts.length - 1];
     const xt = isLast
-      ? ticks(this.duration, 0)
+      ? ticks(this.t1, this.t0)
+          .filter((v) => v >= this.t0 - 1e-9 && v <= this.t1 + 1e-9)
           .map((v) => `<text x="${this.x(v)}" y="${H - 3}" text-anchor="middle" class="tick">${fmtTick(v)}${v === 0 ? "" : ""}</text>`)
           .join("") + `<text x="${W - PAD.r}" y="${H - 3}" text-anchor="end" class="tick">s</text>`
       : "";
     return `<figure class="plot" data-key="${c.key}">
       <figcaption>${c.title}${c.unit ? ` <span>${c.unit}</span>` : ""}<b class="plot-value"></b></figcaption>
       <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${c.title} against time">
-        ${grid}${ev}${paths}
+        <clipPath id="clip-${c.key}"><rect x="${PAD.l}" y="0" width="${W - PAD.l - PAD.r}" height="${H}"/></clipPath>
+        ${grid}${ev}<g clip-path="url(#clip-${c.key})">${paths}</g>
         <line class="cursor" x1="${PAD.l}" x2="${PAD.l}" y1="${PAD.t}" y2="${H - PAD.b}"/>
         <line class="hair" x1="0" x2="0" y1="${PAD.t}" y2="${H - PAD.b}" visibility="hidden"/>
         ${xt}
@@ -176,7 +210,7 @@ export class FlightPlots {
       const time = (e: PointerEvent) => {
         const r = svg.getBoundingClientRect();
         const px = ((e.clientX - r.left) / r.width) * W;
-        return Math.max(0, Math.min(this.duration, ((px - PAD.l) / (W - PAD.l - PAD.r)) * this.duration));
+        return Math.max(this.t0, Math.min(this.t1, this.t0 + ((px - PAD.l) / (W - PAD.l - PAD.r)) * (this.t1 - this.t0)));
       };
       svg.addEventListener("pointermove", (e) => this.hover(time(e)));
       svg.addEventListener("pointerleave", () => this.hover(null));
@@ -221,6 +255,7 @@ export class FlightPlots {
     if (!this.host) return;
     for (const fig of this.host.querySelectorAll<HTMLElement>("figure.plot")) {
       const l = fig.querySelector<SVGLineElement>(".cursor")!;
+      l.setAttribute("visibility", t >= this.t0 && t <= this.t1 ? "visible" : "hidden");
       l.setAttribute("x1", String(this.x(t)));
       l.setAttribute("x2", String(this.x(t)));
       if (fig.querySelector(".hair")?.getAttribute("visibility") !== "visible") this.readout(fig, t);
