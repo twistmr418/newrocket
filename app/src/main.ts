@@ -11,11 +11,11 @@ import { Stage, BODY_COLOURS, type CamMode } from "./stage";
 import { Rocket, type ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
-import { FlightPlots } from "./plots";
+import { FlightPlots, type PlotSpan } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
-import { editLaunchSite } from "./launch";
+import { dayOfYear, editLaunchSite, loadClock, saveClock, sunAngles } from "./launch";
 import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
 import { editFinShape } from "./finedit";
@@ -58,6 +58,8 @@ const state = {
   held: false,
   /** Wall time (ms) of lift-off in the replay, for the director's move. */
   liftWall: 0,
+  /** Speed the director is fast-forwarding the descent at, or 0. */
+  fastForward: 0,
   rate: 3,
   lastFrame: 0,
 };
@@ -167,6 +169,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   // Keep the same part selected through edits that renumber parts.
   const selId = state.selected != null ? state.ws?.parts[state.selected]?.id : undefined;
   state.ws = ws;
+  if (fresh) applySky(ws.path);
   if (!fresh && selId != null) {
     const i = ws.parts.findIndex((q) => q.id === selId);
     state.selected = i >= 0 ? i : null;
@@ -518,6 +521,12 @@ function renderInspector() {
 }
 
 /** The flight in numbers and plots, beside the 3D replay. */
+/** Which part of the flight the plots show; the ascent unless picked. */
+function plotSpan(): PlotSpan {
+  const v = localStorage.getItem("nr.plotSpan");
+  return v === "all" || v === "descent" ? v : "ascent";
+}
+
 function renderFlightPanel() {
   const f = state.flight;
   if (!f) return;
@@ -540,6 +549,9 @@ function renderFlightPanel() {
       <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
       <div class="readout"><b>${n("flighttime", 1)}<small>s</small></b><span>Flight time</span></div>
     </div>
+    <div class="modes plot-span" role="radiogroup" aria-label="Part of the flight to plot">
+      ${(["ascent", "all", "descent"] as PlotSpan[]).map((k) => `<button role="radio" data-span="${k}" aria-checked="${k === plotSpan()}">${{ ascent: "Ascent", all: "Whole flight", descent: "Descent" }[k]}</button>`).join("")}
+    </div>
     <div id="plots" class="plots"></div>
     ${compare}
     ${notes.length ? `<p class="land-note">${notes.map(esc).join(" ")}</p>` : ""}
@@ -561,8 +573,15 @@ function renderFlightPanel() {
     updatePlayIcon();
     seek(t);
   });
+  state.plots.span(plotSpan());
   plotsHost.innerHTML = state.plots.html();
   state.plots.wire(plotsHost);
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#inspector .plot-span button")) {
+    b.addEventListener("click", () => {
+      localStorage.setItem("nr.plotSpan", b.dataset.span!);
+      renderFlightPanel();
+    });
+  }
   state.plots.cursor(state.clock);
   $("loadLog").addEventListener("click", loadLog);
   $("flightData").addEventListener("click", showFlightData);
@@ -1683,9 +1702,16 @@ function landingLegend(d: Landings) {
     ? `<p class="land-note">Spreads are typical club-launch values we assumed (gusts, rail aim, mass, drag, impulse, parachutes), not from your file. Wind is the launch site's: set it with Launch site.</p>`
     : `<p class="land-note">Spreads from the file's Monte Carlo settings.</p>`;
   const failed = d.failed ? `<p class="land-note">${d.failed} runs failed and are left out.</p>` : "";
-  l.innerHTML = `<div class="land">Will it land in your field?<span class="land-sub">${d.runs} flights with gusts, rail aim and build spreads. Ellipses 1σ and 2σ.</span>
+  // Collapsible, so the recovery areas behind it stay visible; the headline
+  // (how many landings are inside the field) shows even when it's closed.
+  const all = d.points.length;
+  const inAll = d.points.filter((p) => Math.hypot(p.east, p.north) <= field).length;
+  const open = localStorage.getItem("nr.landOpen") !== "0";
+  l.innerHTML = `<details class="land" id="landBox"${open ? " open" : ""}><summary>Will it land in your field?<span class="land-head">${inAll} of ${all} landings inside</span></summary>
+    <span class="land-sub">${d.runs} flights with gusts, rail aim and build spreads. Ellipses 1σ and 2σ.</span>
     <label class="land-field">Field radius round the pad <span class="unit-input"><input id="fieldR" type="number" min="10" step="10" value="${Math.round(dist.input(field))}"><span>${dist.unit()}</span></span></label>
-    ${verdicts}${apo}${hit}${assumed}${failed}</div>`;
+    ${verdicts}${apo}${hit}${assumed}${failed}</details>`;
+  $<HTMLDetailsElement>("landBox").addEventListener("toggle", (e) => localStorage.setItem("nr.landOpen", (e.target as HTMLDetailsElement).open ? "1" : "0"));
   $<HTMLInputElement>("fieldR").addEventListener("change", (e) => {
     const v = dist.fromInput(Number((e.target as HTMLInputElement).value));
     if (!(v > 0)) return;
@@ -1737,8 +1763,10 @@ async function startFlight() {
   state.clock = 0;
   restartDirector();
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
-  state.playing = !reduceMotion;
+  // Wait on the pad for Play.
+  state.playing = false;
   renderTelemetry(state.replay.seek(0));
+  renderClock(0);
   renderInspector();
   updatePlayIcon();
 }
@@ -1825,21 +1853,14 @@ interface Moment {
  * drives most structural stress) for the stress map.
  */
 function peakMoment(): Moment | null {
-  const sc = state.check?.scene;
   const f = state.flight?.branches[0];
-  if (!f || state.map === "look" || state.map === "verdict") return null;
-  if (state.map === "heat" && sc) {
-    let best: { t: number; k: number; part: string } | null = null;
-    for (const p of sc.parts)
-      for (const s of p.stations)
-        for (const [t, k] of s.history) if (!best || k > best.k) best = { t, k, part: p.name };
-    if (!best) return null;
-    return { time: best.t, title: "Peak heating", detail: `Hottest skin ${fmt.c(best.k)}, on the ${shown(best.part).toLowerCase()}.` };
-  }
+  if (!f) return null;
+  const t = f.columns.time ?? [];
+  const p = f.columns.pressure ?? [];
+  const m = f.columns.mach ?? [];
+  const v = f.columns.speed ?? [];
+  const air = f.columns.air ?? [];
   if (state.map === "stress") {
-    const t = f.columns.time ?? [];
-    const p = f.columns.pressure ?? [];
-    const m = f.columns.mach ?? [];
     let bi = -1;
     let bq = 0;
     for (let i = 0; i < t.length; i++) {
@@ -1853,7 +1874,39 @@ function peakMoment(): Moment | null {
     if (bi < 0) return null;
     return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
   }
-  return null;
+  // Peak heating: the moment the air heats the skin hardest. Stagnation
+  // heat flux goes as √ρ · V³ (Sutton–Graves), with ρ ∝ p / T. The skin's
+  // own temperature keeps rising for a while after this as heat soaks in,
+  // which is why its maximum can come much later, near apogee.
+  let bi = -1;
+  let bh = 0;
+  for (let i = 0; i < t.length; i++) {
+    const rho = (p[i] ?? NaN) / Math.max(150, air[i] ?? 288);
+    const h = Math.sqrt(Math.max(0, rho)) * (v[i] ?? 0) ** 3;
+    if (h > bh) {
+      bh = h;
+      bi = i;
+    }
+  }
+  if (bi < 0) return null;
+  const k = hottestK(t[bi]);
+  const sk = state.check ? ` Hottest skin at this moment ${k == null ? "–" : fmt.c(k)}.` : " Run the check to see the heat map.";
+  return { time: t[bi], title: "Peak heating", detail: `Fastest heating, at ${speed.num(v[bi] ?? 0)} ${speed.unit()} (Mach ${(m[bi] ?? 0).toFixed(2)}).${sk}` };
+}
+
+/** Time of apogee on the main branch, for the director's fast-forward. */
+function apogeeTime(): number | null {
+  const f = state.flight?.branches[0];
+  const t = f?.columns.time ?? [];
+  const h = f?.columns.altitude ?? [];
+  let bi = -1;
+  for (let i = 0; i < h.length; i++) if (bi < 0 || h[i] > h[bi]) bi = i;
+  return bi < 0 ? null : t[bi];
+}
+
+function renderClock(t: number) {
+  const fast = state.fastForward ? ` · ${state.fastForward.toFixed(0)}× to landing` : "";
+  $("clock").textContent = `T+${t < 100 ? t.toFixed(1) : t.toFixed(0)} s${fast}`;
 }
 
 function showMoment(m: Moment | null) {
@@ -1882,6 +1935,7 @@ function seek(t: number) {
   state.clock = t;
   const d = duration();
   $<HTMLInputElement>("scrub").value = String(d > 0 ? Math.round((t / d) * 1000) : 0);
+  renderClock(t);
   const r = stage.rocket;
   const sc = state.check?.scene ?? null;
   if (state.mode === "flight" && state.replay) {
@@ -1908,6 +1962,19 @@ stage.onFrame = (now) => {
     rate = state.rate * Math.max(0.06, s * s);
     stage.director.close = 1 - s;
   }
+  // Director: once past apogee, run the descent quickly (about 8 s of
+  // screen time to landing) unless the user picked a faster rate.
+  state.fastForward = 0;
+  if (state.mode === "flight" && stage.camMode === "director" && !state.held) {
+    const apo = apogeeTime();
+    if (apo != null && state.clock > apo + 1) {
+      const ff = Math.max(state.rate, (d - apo) / 8);
+      if (ff > state.rate * 1.5) {
+        rate = ff;
+        state.fastForward = ff;
+      }
+    }
+  }
   let t = state.clock + dt * rate;
   if (pause && state.clock < pause.time && t >= pause.time) {
     t = pause.time;
@@ -1915,6 +1982,7 @@ stage.onFrame = (now) => {
     state.held = true;
     stage.director.hold = true;
     updatePlayIcon();
+    if (state.check && pause.title === "Peak heating" && state.map === "look") setMap("heat");
     showMoment(pause);
   }
   if (t >= d) {
@@ -1923,12 +1991,12 @@ stage.onFrame = (now) => {
     updatePlayIcon();
   }
   if (state.clock <= 0.02 && t > 0.02) state.liftWall = now;
-  // The director rises from the ground into the chase over about 3.5 s.
-  // The director rises from the ground into the chase over about 3.5 s, and
-  // always arrives by the moment it stops at.
+  // The director watches the lift-off from the ground for about a second,
+  // then flies up into the chase over about 2 s (faster than the rocket, so
+  // it catches up), and always arrives before the moment it stops at.
   if (state.liftWall) {
-    const byWall = (now - state.liftWall) / 3500;
-    const byMoment = pause ? t / Math.max(0.1, pause.time * 0.85) : 0;
+    const byWall = Math.max(0, (now - state.liftWall - 1100) / 2000);
+    const byMoment = pause ? Math.max(0, (t - pause.time * 0.25) / Math.max(0.1, pause.time * 0.6)) : 0;
     stage.director.blend = Math.min(1, Math.max(byWall, byMoment));
   }
   seek(t);
@@ -1980,6 +2048,13 @@ function setCam(cam: CamMode) {
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
   b.addEventListener("click", () => setCam(b.dataset.cam as CamMode));
 }
+/** Sun and sky for the launch's time of day and latitude, today. */
+function applySky(path: string) {
+  const c = loadClock(path);
+  const { elevation, azimuth } = sunAngles(c.latitude, c.minutes, dayOfYear());
+  stage.setSun(elevation, azimuth);
+}
+
 function launchTitle(ws: Workspace): string {
   const l = ws.launch;
   const air = l.temperature == null ? "standard-day air" : `${fmt.c(l.temperature)} air`;
@@ -1988,8 +2063,12 @@ function launchTitle(ws: Workspace): string {
 
 $("launchBtn").addEventListener("click", async () => {
   if (!state.ws?.editable) return;
-  const site = await editLaunchSite($<HTMLDialogElement>("launchDialog"), state.ws.launch, esc);
-  if (!site) return;
+  const path = state.ws.path;
+  const res = await editLaunchSite($<HTMLDialogElement>("launchDialog"), state.ws.launch, loadClock(path), esc);
+  if (!res) return;
+  saveClock(path, res.clock);
+  applySky(path);
+  const site = res.site;
   await applyEdit("set_launch_site", { site });
   state.flight = null;
   toast("Launch site set. Flights are flown again with it.");
@@ -2160,7 +2239,7 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "f") {
     stage.frame(state.selected);
   } else if (k === "c" && state.mode === "flight") {
-    setCam(stage.camMode === "director" ? "range" : stage.camMode === "range" ? "chase" : "director");
+    setCam(stage.camMode === "director" ? "chase" : "director");
   } else if (e.key === " " && state.mode === "flight") {
     e.preventDefault();
     $("play").click();

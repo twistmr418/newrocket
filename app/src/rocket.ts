@@ -129,6 +129,12 @@ function decalCanvas(img: CanvasImageSource & { width: number; height: number },
   return out;
 }
 
+/**
+ * A share of the data colours that every map shows by its own light, so heat,
+ * stress and verdict maps still read in a low sun or at night (set by the stage).
+ */
+export const dataFloor = { value: 0 };
+
 /** Heat-glow material: vertex colours, plus an emissive share set per vertex. */
 function dataMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
@@ -136,14 +142,15 @@ function dataMaterial(): THREE.MeshStandardMaterial {
   m.userData.glow = glow;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uGlow = glow;
+    shader.uniforms.uFloor = dataFloor;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float heat;\nvarying float vHeat;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHeat = heat;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uGlow;\nvarying float vHeat;")
+      .replace("#include <common>", "#include <common>\nuniform float uGlow;\nuniform float uFloor;\nvarying float vHeat;")
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * uGlow * vHeat * vHeat;",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (uGlow * vHeat * vHeat + uFloor);",
       );
   };
   return m;
