@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "preview:ui": "vite --mode ui-preview",
+    "preview:fixtures": "cd src-tauri && NR_FIXTURES=../preview/fixtures cargo test -q dump_fixtures -- --ignored",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri"
   },
