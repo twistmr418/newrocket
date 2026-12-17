@@ -1802,7 +1802,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nr-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nr-core",
  "serde",
@@ -1815,7 +1815,7 @@ dependencies = [
 
 [[package]]
 name = "nr-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nr-core",
  "serde_json",
@@ -1823,7 +1823,7 @@ dependencies = [
 
 [[package]]
 name = "nr-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "roxmltree",
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "nr-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nr-core",
  "pyo3",
