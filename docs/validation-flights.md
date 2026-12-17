@@ -43,5 +43,5 @@ outcome.
 
 ## Still wanted
 
-- A supersonic flight with a design file and a known outcome, ideally one with skin temperatures. The NASA free-flight heating reports (for example TN D-889) have the right data, but only as figures in PDFs this environment can't download.
+- A supersonic flight with a design file and a known outcome. The heating model itself is now checked against two NASA free-flight tests with measured skin temperatures, to Mach 5.2 ([validation/flight_heating](../validation/flight_heating/README.md)), so what is still wanted is a whole hobby or university rocket: design, flight log and what happened to it.
 - A rocket that failed in flight (fin flutter, zipper, crushed coupler), to check that `nr check` flags it.

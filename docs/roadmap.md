@@ -35,7 +35,9 @@ Durations assume about two developers working half-time.
 - [x] Strength data for cardboard fins (paperboard compression as the bending lower bound) and polycarbonate (Lexan 9034)
 - [x] Hot strength of composites: room values scaled by Chamis's resin-softening fit (NASA TM-83320) using the resin's Tg, for strength, stiffness and flutter shear modulus
 - [x] Hot strength of wood to 50 °C (USDA Wood Handbook table 5-15 middle trends: bending −20 %, compression −25 %, stiffness −7 % at 50 °C)
-- [ ] Hot strength of paper and of wood above 50 °C (no source found; those parts still show NO DATA)
+- [ ] Hot strength of paper and of wood above 50 °C (no source found; those parts still show NO DATA; oven bend test in [coupon-tests.md](coupon-tests.md))
+- [x] Hot strength of printed PETG and ABS to 76.7 °C (printed bars tested hot, Sehhat et al. 2022)
+- [x] Surface heating checked against NASA free-flight skin temperatures: TN D-888 cone to Mach 5.2 and Memo 12-15-58L aluminium wing to Mach 2.22, temperature rise within 3–16 % with the measured boundary-layer state ([validation/flight_heating](../validation/flight_heating/README.md))
 - [x] Shock-layer edge conditions for surface heating above Mach 1: tangent-cone (exact Taylor–Maccoll, checked against NASA's NPARC 10° cone case) on noses and flares, Prandtl–Meyer on boat tails, nose-shock total-pressure loss on the body and fins
 - [x] Angle-of-attack (windward) heating: above Mach 1 every surface is heated on its windward side, turned into the flow by the flight's angle of attack or the design crosswind (tangent cone on noses and the body, exact oblique-shock tangent wedge on fin faces). Shock–fin interaction: a warning when the nose shock crosses a fin's leading edge (interference heating itself is not modelled; NASA TN D-7139)
 - [x] Deployment and landing loads: opening force of every parachute and streamer at its stored deployment (steady drag × opening-shock factor), tension in the tube it is packed in, peak deceleration, and landing speed and energy per section (deployment and ground-hit speeds match OpenRocket's summary within 5 %)

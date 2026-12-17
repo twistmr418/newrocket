@@ -37,11 +37,12 @@ separately from the Rust code so one mistake is not copied into both.
 | Composite hot-strength retention (Chamis fit) | NASA TM-83320 worked example, P/P0 = 0.543 | published |
 | Part masses and CGs | 278 parts in 16 OpenRocket examples: 97 % within 5 %, total within 2 % | cross-code (OpenRocket) |
 | Flight loads | every stored flight: tail carries exactly the thrust and no bending moment (free-body closure); modelled CP within 5 % of length of OpenRocket's in 80 % of flights | closure + cross-code |
+| Skin heating in supersonic free flight | NASA TN D-888 cone to Mach 5.2 (laminar and turbulent stations) and NASA Memo 12-15-58L aluminium wing to Mach 2.22: temperature rise within 3–16 %, see [flight_heating/](flight_heating/README.md) | flight data |
 | Heating along stored flights | every station of every OpenRocket example stays between the coldest air and the hottest total temperature; faster flight heats more | physical bounds |
 
 ## Next cases (Phase 1)
 
-- Flat-plate, cone and stagnation heating against published NASA/NACA wind-tunnel or flight heating data (the most important missing validation).
+- Stagnation heating (nose tips, fin leading edges) against published NASA/NACA flight data. Flat-plate and cone heating are done ([flight_heating/](flight_heating/README.md)).
 - Flutter against documented fin failures and NACA TN 4197 test points.
 - Flight-data cases from user flights with known outcomes (survived, fin
   flutter, softened fillets).

@@ -66,11 +66,11 @@ terms do not allow redistribution.
 ## Gaps in the seed library
 
 - Elevated-temperature curves so far: 6061-T6 and 7075-T6 aluminium (NASA Materials Data Handbooks) and the 3M DP420 adhesive; composites use the Chamis fit with the resin Tg.
-- G10/FR-4: no source gives its in-plane shear modulus, and its expansion coefficient only at room temperature.
+- G10/FR-4: no source we could reach gives its in-plane shear modulus, and its expansion coefficient only at room temperature. [docs/coupon-tests.md](../docs/coupon-tests.md) has a strip-torsion test that measures it.
 - WEST SYSTEM: modulus units not printed for some entries (psi assumed, noted per value).
-- Still needed: ABS and nylon strength, more structural adhesives (JB Weld and Proline 4500 publish no lap-shear figures we can cite), high-temperature epoxies such as Cotronics (their data sheets do not pair values with labels), and the in-plane shear modulus of G10 (no source found; flutter falls back to the design file's value).
-- Hot strength of 3D-printing plastics (PLA, PETG, ABS) and polycarbonate: published tests give it only as graphs or for the filament, not the printed part, so hot plastic parts still show NO DATA above 40 °C.
-- Hot strength: wood follows the USDA Wood Handbook table 5-15 up to 50 °C, the hottest it tabulates. Paper and paperboard have no hot-strength source yet.
+- Still needed: nylon strength, more structural adhesives (JB Weld and Proline 4500 publish no lap-shear figures we can cite), high-temperature epoxies such as Cotronics (their data sheets do not pair values with labels), and the in-plane shear modulus of G10 (no source found; flutter falls back to the design file's value).
+- Hot strength of 3D-printed PETG and ABS: tensile strength and modulus to 76.7 °C from printed bars tested hot (Sehhat et al. 2022). PLA and polycarbonate: published tests give it only as graphs or for the filament, not the printed part, so hot PLA and polycarbonate parts still show NO DATA above 40 °C; [docs/coupon-tests.md](../docs/coupon-tests.md) has an oven bend test.
+- Hot strength: wood follows the USDA Wood Handbook table 5-15 up to 50 °C, the hottest it tabulates. Paper and paperboard have no hot-strength source yet. The oven bend test in [docs/coupon-tests.md](../docs/coupon-tests.md) measures both.
 - 7075-T6 specific heat: Wikipedia's 714.8 J/(kg·K) is used because the NASA handbook gives a value (963) only at 100 °C; the lower value makes heating conservative.
 - Lines are rated by the seller (Kevlar, Spectra, nylon, elastic) or by MIL-C-5651; OpenRocket's own stock cord materials ("Elastic cord (round 2mm, 1/16 in)", "Kevlar thread 800") have no rating anyone publishes, so they stay NO DATA until you assign a rated entry.
 - Eye bolts are rated at their working load limit (a fifth of breaking), so their checks are conservative. Adhesive shear strengths are lap shear on aluminium; paper tubes tear before the glue does.
