@@ -1,15 +1,15 @@
 // Preview the app's front end in Chromium with a mocked Tauri backend, for
 // screenshots and UI checks without building the desktop app.
 //
-//   NR_FIXTURES=/tmp/fx cargo test -p nr-app dump_fixtures -- --ignored
+//   (sample data: app/preview/fixtures, refreshed with `npm run preview:fixtures`)
 //   cd app && npm run build && npx vite preview --port 4173 &
-//   NR_FIXTURES=/tmp/fx node scripts/preview.cjs 'click:#run' wait:3000 shot:heat
+//   node scripts/preview.cjs 'click:#run' wait:3000 shot:heat
 //
 // Needs Playwright with Chromium (npm i -g playwright).
 // Steps:  (click:<selector> | wait:<ms> | shot:<name> | key:<k> | mouse:x:y | drag:x1:y1:x2:y2 | eval:<js>)
 const { chromium } = require('playwright');
 const fs = require('fs');
-const FX = process.env.NR_FIXTURES || '/tmp/fx';
+const FX = process.env.NR_FIXTURES || require('path').join(__dirname, '..', 'preview', 'fixtures');
 const OUT = process.env.NR_SHOTS || '.';
 const fx = (n) => fs.readFileSync(require('path').join(FX, n), 'utf8');
 (async () => {
