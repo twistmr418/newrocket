@@ -31,9 +31,10 @@ accessed = "2026-12-13"
 
 [properties.tensile_strength]
 unit = "Pa"
-value = 4.28e+07
+curve = [[233.15, 4.28e+07], [291.48, 4.28e+07], [349.82, 1.3927e+07]]
+basis = "derived"
 source = "polylite-petg"
-note = "Printed, Z direction, ISO 527: 42.8 MPa. X-Y is 50.8 MPa."
+note = "Printed, Z direction, ISO 527: 42.8 MPa (X-Y is 50.8 MPa), held up to 18.3 °C. Hot: scaled by the measured loss of printed PETG bars (Sehhat et al. 2022, sources.sehhat-2022: 6,140 psi at 65 °F, 1,998 psi at 170 °F, so 32.5 % at 76.7 °C), linear in between; nothing above 76.7 °C. Their hot bars were soaked in 170 °F water and kept warm with a heat gun while pulled, so the test temperature is approximate; the cold gain they measured at 40 °F is not used."
 
 [properties.flexural_strength]
 unit = "Pa"
@@ -43,9 +44,10 @@ note = "Printed, X-Y, ISO 178: 69.6 MPa. No Z value given."
 
 [properties.youngs_modulus]
 unit = "Pa"
-value = 1.8987e+09
+curve = [[233.15, 1.8987e+09], [291.48, 1.8987e+09], [349.82, 1.1046e+09]]
+basis = "derived"
 source = "polylite-petg"
-note = "Printed, Z direction, ISO 527: 1899 MPa (X-Y 2117 MPa)."
+note = "Printed, Z direction, ISO 527: 1899 MPa (X-Y 2117 MPa), held up to 18.3 °C. Hot: scaled by the measured loss of printed PETG bars (Sehhat et al. 2022: 292,027 psi at 65 °F, 169,894 psi at 170 °F, so 58.2 % at 76.7 °C), linear in between."
 
 [sources.tychanicz-2025]
 title = "Tychanicz-Kwiecień, Grosicki and Markowicz (2025), Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials, Materials 18(17):3950, doi:10.3390/ma18173950"
@@ -63,3 +65,8 @@ unit = "kg/m^3"
 value = 1250.0
 source = "polylite-petg"
 note = "Filament, ISO 1183 at 23 °C: 1.25 g/cm³. A printed part is lighter by its infill and voids."
+
+[sources.sehhat-2022]
+title = "Sehhat, Mahdianikhotbesara and Yadegari (2022), Impact of temperature and material variation on mechanical properties of parts fabricated with fused deposition modeling (FDM) additive manufacturing, Int. J. Adv. Manuf. Technol. 120, doi:10.1007/s00170-022-09043-0; numbers from the open preprint, Research Square doi:10.21203/rs.3.rs-1079840/v2 (CC BY 4.0), tables of tensile results"
+url = "https://www.researchsquare.com/article/rs-1079840/v2"
+accessed = "2026-12-17"

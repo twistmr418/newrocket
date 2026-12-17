@@ -1,7 +1,7 @@
 id = "generic-abs"
 name = "ABS, 3D printed or moulded (generic)"
 category = "plastic"
-description = "Generic class entry used when a design names a material the library has no specific entry for. Thermal values only unless stated; no strength data, so structural checks report no data."
+description = "Generic class entry used when a design names a material the library has no specific entry for. Strength and stiffness from printed tensile bars (45° raster, 100 % infill) tested cold, at room temperature and hot."
 
 [sources.all3dp]
 title = "All3DP, PLA and PETG glass transition temperature"
@@ -34,3 +34,22 @@ unit = "kg/m^3"
 value = 1040.0
 source = "polylite-abs"
 note = "Filament, ISO 1183 at 23 °C: 1.04 g/cm³. A printed part is lighter by its infill and voids."
+
+[sources.sehhat-2022]
+title = "Sehhat, Mahdianikhotbesara and Yadegari (2022), Impact of temperature and material variation on mechanical properties of parts fabricated with fused deposition modeling (FDM) additive manufacturing, Int. J. Adv. Manuf. Technol. 120, doi:10.1007/s00170-022-09043-0; numbers from the open preprint, Research Square doi:10.21203/rs.3.rs-1079840/v2 (CC BY 4.0), tables of tensile results"
+url = "https://www.researchsquare.com/article/rs-1079840/v2"
+accessed = "2026-12-17"
+
+[properties.tensile_strength]
+unit = "Pa"
+curve = [[233.15, 3.3798e+07], [291.48, 3.3798e+07], [349.82, 1.6651e+07]]
+basis = "typical"
+source = "sehhat-2022"
+note = "Printed ABS bars, ASTM D638, Prusa i3, 0.2 mm layers, 100 % infill, printed at 45° on the bed; mean of the bars at each temperature: 4,902 psi at 65 °F (18.3 °C), 2,415 psi at 170 °F (76.7 °C), linear in between; nothing above 76.7 °C. The 65 °F value is held below 18.3 °C (their bars at 40 °F were stronger, 5,473 psi). Hot bars were soaked in 170 °F water and kept warm with a heat gun while pulled, so the test temperature is approximate. Filament brand not stated."
+
+[properties.youngs_modulus]
+unit = "Pa"
+curve = [[233.15, 2.5508e+09], [291.48, 2.5508e+09], [349.82, 1.8002e+09]]
+basis = "typical"
+source = "sehhat-2022"
+note = "Same bars: 369,968 psi at 65 °F, 261,100 psi at 170 °F, linear in between; the 65 °F value is held below 18.3 °C."
