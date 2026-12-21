@@ -318,6 +318,13 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
                 v["thickness"] = json!(thickness);
             }
         } else {
+            let root_radius = c
+                .parent
+                .and_then(|p| match design.components[p].geometry {
+                    Geometry::Tube { outer_radius, .. } => Some(outer_radius),
+                    _ => None,
+                })
+                .unwrap_or_else(|| design.max_radius());
             match &c.geometry {
                 Geometry::FinSet {
                     count,
@@ -332,13 +339,6 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
                     if let Some([h, l, front]) = tab {
                         v["tab"] = json!({ "height": h, "length": l, "front": front });
                     }
-                    let root_radius = c
-                        .parent
-                        .and_then(|p| match design.components[p].geometry {
-                            Geometry::Tube { outer_radius, .. } => Some(outer_radius),
-                            _ => None,
-                        })
-                        .unwrap_or_else(|| design.max_radius());
                     v["shape"] = json!("fins");
                     v["count"] = json!(count);
                     v["outline"] = json!(fin_outline(shape));
@@ -352,11 +352,14 @@ pub fn geometry(design: &Design, aliases: Option<&crate::materials::Aliases>) ->
                     count,
                     outer_radius,
                     thickness,
+                    roll,
                 } => {
                     v["shape"] = json!("tubefins");
+                    v["root_radius"] = json!(root_radius);
                     v["count"] = json!(count);
                     v["outer_radius"] = json!(outer_radius);
                     v["thickness"] = json!(thickness);
+                    v["roll"] = json!(roll);
                 }
                 Geometry::Tube {
                     outer_radius,

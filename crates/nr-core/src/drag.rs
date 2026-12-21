@@ -602,6 +602,7 @@ pub fn drag(design: &Design, mach: f64, speed: f64, nu: f64, active: &[usize]) -
                 count,
                 outer_radius,
                 thickness,
+                ..
             } => {
                 let n = copies * *count as f64;
                 let body_r = c

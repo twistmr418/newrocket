@@ -576,6 +576,7 @@ fn estimate_mass(
                 count,
                 outer_radius,
                 thickness,
+                ..
             },
         ) => (
             *count as f64 * rho * tube(*outer_radius, *thickness, length),
@@ -901,6 +902,10 @@ impl Builder {
         };
         let prev_r = self.previous_body_radius(stage);
         let parent_inner = self.parent_inner_radius(parent);
+        let parent_outer = parent.and_then(|p| match &self.design.components[p].geometry {
+            Geometry::Tube { outer_radius, .. } => Some(*outer_radius),
+            _ => None,
+        });
         let w = &mut self.design.warnings;
         match kind {
             // A `filled` nose or transition is solid: its wall is as thick as its radius.
@@ -996,13 +1001,24 @@ impl Builder {
                     tab: fin_tab(c),
                 }
             }
-            "tubefinset" => Geometry::TubeFinSet {
-                count: num(c, "fincount")
+            "tubefinset" => {
+                let count = num(c, "fincount")
                     .or_else(|| num(c, "instancecount"))
-                    .unwrap_or(1.0) as u32,
-                outer_radius: auto_radius("outerradius", prev_r, w),
-                thickness,
-            },
+                    .unwrap_or(1.0)
+                    .max(1.0) as u32;
+                let touching = parent_outer
+                    .or(prev_r)
+                    .map(|r| crate::design::touching_tube_radius(r, count));
+                Geometry::TubeFinSet {
+                    count,
+                    outer_radius: auto_radius("radius", touching, w),
+                    thickness,
+                    roll: num(c, "angleoffset")
+                        .or_else(|| num(c, "rotation"))
+                        .unwrap_or(0.0)
+                        .to_radians(),
+                }
+            }
             // OpenRocket's default parachute Cd when it is left on auto.
             "parachute" => Geometry::Recovery {
                 cd: num(c, "cd").or(Some(0.8)),

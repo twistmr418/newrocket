@@ -302,7 +302,10 @@ pub fn analyse(
             ],
             _ => Vec::new(),
         };
-        let is_fin = matches!(c.geometry, Geometry::FinSet { .. });
+        let is_fin = matches!(
+            c.geometry,
+            Geometry::FinSet { .. } | Geometry::TubeFinSet { .. }
+        );
         if sections.is_empty() && !is_fin {
             continue;
         }
@@ -794,6 +797,98 @@ pub fn analyse(
                 )),
             }
         }
+        if let Geometry::TubeFinSet {
+            count,
+            outer_radius,
+            thickness,
+            ..
+        } = &c.geometry
+        {
+            let body = c.parent.and_then(|p| {
+                let b = &design.components[p];
+                b.geometry.radius_at(c.x - b.x, b.length)
+            });
+            // A gap thinner than the wall is taken as filled with glue.
+            let braced = *count >= 3
+                && body.is_some_and(|r| {
+                    let touching = crate::design::touching_tube_radius(r, *count);
+                    2.0 * (touching - outer_radius) <= *thickness
+                });
+            let factor = tube_fin_moment_factor(*count, braced);
+            let worst = loads
+                .samples
+                .iter()
+                .filter_map(|s| {
+                    let f = s.fins.iter().find(|f| f.component == ci)?;
+                    Some((
+                        tube_fin_stress(
+                            f.force_per_fin,
+                            *outer_radius,
+                            *thickness,
+                            c.length,
+                            factor,
+                        ),
+                        s.time,
+                        f.force_per_fin,
+                    ))
+                })
+                .filter(|w| w.0.is_finite())
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            // The heating model doesn't cover tube fins, so their walls are
+            // taken as hot as air brought to rest: the most they can reach.
+            let hottest = loads
+                .samples
+                .iter()
+                .filter(|s| s.mach.is_finite())
+                .map(|s| s.air_temperature * (1.0 + 0.2 * s.mach * s.mach))
+                .fold(ROOM, f64::max);
+            if let Some((sigma, time, force)) = worst {
+                peak_stress = Some(sigma);
+                let what = format!(
+                    "tube wall bending stress {} ({force:.1} N per tube, {})",
+                    mpa(sigma),
+                    if braced {
+                        "touching tubes glued to each other"
+                    } else {
+                        "each held only by its glue line to the body"
+                    }
+                );
+                match mat.map(|m| {
+                    property(
+                        m,
+                        bending_properties(m),
+                        hottest,
+                        composite_tg(m, opts).as_ref(),
+                    )
+                }) {
+                    Some(Ok((allow, label))) => {
+                        note_util(sigma * fs / allow);
+                        checks.push(verdict_check(
+                            "tube fin wall bending",
+                            allow,
+                            sigma,
+                            fs,
+                            format!(
+                                "{what} vs {label} {} at {:.0} °C, the hottest the air can make it",
+                                mpa(allow),
+                                hottest - 273.15
+                            ),
+                            time,
+                        ));
+                    }
+                    Some(Err(e)) => checks.push(no_data(
+                        "tube fin wall bending",
+                        format!("{what}; {e}"),
+                        Some(time),
+                    )),
+                    None => checks.push(no_data(
+                        "tube fin wall bending",
+                        format!("{what}; material has no strength data in the library"),
+                        Some(time),
+                    )),
+                }
+            }
+        }
         if opts.fea {
             if let (
                 Geometry::FinSet {
@@ -946,6 +1041,39 @@ pub fn analyse(
         opts.motor_config.as_deref(),
     ));
     StrengthResult { envelope, parts }
+}
+
+/// Largest wall bending moment in a tube fin over (force × mean radius), for
+/// a force spread evenly round the tube and acting in the worst direction.
+///
+/// A tube held only along its glue line to the body is a ring held at one
+/// point. A force along the radius through that point bends the wall there by
+/// 1.5·F·R/2π (Roark's ring under its own weight on a point support), one
+/// across it by F·R/2, half the moment about the joint in each side; a force
+/// in any direction gives at most the root sum of squares. Tubes that touch
+/// are glued to their neighbours too and brace each other: those factors come
+/// from a frame model of the whole set, `validation/hand_calcs/tube_fins.py`.
+pub fn tube_fin_moment_factor(count: u32, braced: bool) -> f64 {
+    match (braced, count) {
+        (true, 3) => 0.338,
+        (true, 4) => 0.242,
+        (true, 5) => 0.190,
+        (true, 6) => 0.180,
+        (true, 7..) => 0.178,
+        _ => (1.5 / (2.0 * std::f64::consts::PI)).hypot(0.5),
+    }
+}
+
+/// Bending stress in a tube fin's wall, Pa, for a side force `force`.
+pub fn tube_fin_stress(
+    force: f64,
+    outer_radius: f64,
+    thickness: f64,
+    length: f64,
+    factor: f64,
+) -> f64 {
+    let r = outer_radius - thickness / 2.0;
+    6.0 * factor * force * r / (length * thickness * thickness)
 }
 
 /// The history sample with the strongest temperature differences over a

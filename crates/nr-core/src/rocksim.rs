@@ -1505,6 +1505,7 @@ impl Export<'_> {
                     count,
                     outer_radius,
                     thickness,
+                    ..
                 },
             ) => {
                 out.push_str("<TubeFinSet>");

@@ -109,7 +109,7 @@ export function drawing(ws: Workspace, o: DrawingOptions): string {
           const n = p.count ?? 6;
           const R = bodyR(p.x + p.length / 2);
           for (let i = 0; i < n; i++) {
-            const a = (2 * Math.PI * i) / n;
+            const a = (p.roll ?? 0) + (2 * Math.PI * i) / n;
             const yc = oy + (R + r) * Math.cos(a) * mm;
             reach(yc + r * mm);
             reach(yc - r * mm);
@@ -267,7 +267,7 @@ export function drawing(ws: Workspace, o: DrawingOptions): string {
         const r = (p.outer_radius ?? 0.01) * mm;
         const Rb = bodyR(p.x + p.length / 2) * mm;
         for (let i = 0; i < (p.count ?? 6); i++) {
-          const a = (2 * Math.PI * i) / (p.count ?? 6);
+          const a = (p.roll ?? 0) + (2 * Math.PI * i) / (p.count ?? 6);
           back.push(`<circle class="dw-fin" cx="${f(ox - Math.sin(a) * (Rb + r))}" cy="${f(oy - Math.cos(a) * (Rb + r))}" r="${f(r)}"/>`);
           backR = Math.max(backR, Rb + 2 * r);
         }

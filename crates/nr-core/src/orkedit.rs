@@ -70,6 +70,7 @@ pub const EDITABLE: &[&str] = &[
     "filletradius",
     "separationevent",
     "separationdelay",
+    "angleoffset",
 ];
 
 /// When a stage drops away, as OpenRocket names the events.
@@ -491,6 +492,9 @@ impl OrkFile {
             // Degrees, either way.
             v.parse::<f64>()
                 .is_ok_and(|x| x.is_finite() && x.abs() <= 15.0)
+        } else if property == "angleoffset" {
+            v.parse::<f64>()
+                .is_ok_and(|x| x.is_finite() && x.abs() <= 360.0)
         } else if property == "deployevent" {
             DEPLOY_EVENTS.contains(&v)
         } else if property == "separationevent" {
@@ -501,13 +505,22 @@ impl OrkFile {
         } else if property == "shapeparameter" {
             v.parse::<f64>().is_ok_and(|x| (0.0..=1.0).contains(&x))
         } else if property == "fincount" {
-            v.parse::<u32>().is_ok_and(|n| (1..=64).contains(&n))
+            // OpenRocket takes at most eight tube fins.
+            let tubes = self.element(part_id)?.1 == "tubefinset";
+            let most = if tubes { 8 } else { 64 };
+            v.parse::<u32>().is_ok_and(|n| (1..=most).contains(&n))
         } else {
             v.parse::<f64>().is_ok_and(|x| x.is_finite() && x >= 0.0)
-                && !(property == "length" && v.parse::<f64>() == Ok(0.0))
+                && !(matches!(property, "length" | "radius") && v.parse::<f64>() == Ok(0.0))
         };
         if !ok {
             return Err(format!("{property}: '{value}' is not a valid value"));
+        }
+        if property == "angleoffset" {
+            // Fins keep their angle twice, and OpenRocket reads the last one.
+            self.put(part_id, property, " method=\"fixed\"", &escape(v))?;
+            self.put(part_id, "rotation", "", &escape(v))?;
+            return Ok(());
         }
         self.put(part_id, property, "", &escape(v))?;
         if property.starts_with("deploy") {

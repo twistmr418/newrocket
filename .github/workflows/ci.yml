@@ -33,6 +33,7 @@ jobs:
           python-version: "3.12"
       - run: pip install maturin pytest
       - run: python validation/hand_calcs/hand_calcs.py
+      - run: pip install numpy && python validation/hand_calcs/tube_fins.py
       - run: |
           python -m venv .venv
           . .venv/bin/activate

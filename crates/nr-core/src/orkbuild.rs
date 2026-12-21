@@ -52,6 +52,7 @@ pub const ADDABLE: &[(&str, &str)] = &[
     ("transition", "stage"),
     ("trapezoidfinset", "body"),
     ("ellipticalfinset", "body"),
+    ("tubefinset", "body"),
     ("innertube", "body"),
     ("tubecoupler", "body"),
     ("centeringring", "body"),
@@ -295,6 +296,11 @@ pub fn part_xml(kind: &str, r: f64, ri: f64, label: Option<&str>) -> Result<Stri
             "<ellipticalfinset><name>Fins</name><id>{id}</id><instancecount>3</instancecount><fincount>3</fincount><radiusoffset method=\"surface\">0.0</radiusoffset><angleoffset method=\"relative\">0.0</angleoffset><rotation>0.0</rotation>{}<finish>normal</finish><material type=\"bulk\" density=\"630.0\">Plywood (birch)</material><thickness>0.003</thickness><crosssection>rounded</crosssection><cant>0.0</cant><filletradius>0.0</filletradius><rootchord>{}</rootchord><height>{}</height></ellipticalfinset>",
             pos("bottom", 0.0), r * 4.2, r * 2.4
         ),
+        // Six tubes sized to touch, two calibres long, in the body's own wall.
+        "tubefinset" => format!(
+            "<tubefinset><name>Tube fins</name><id>{id}</id><instancecount>6</instancecount><fincount>6</fincount><radiusoffset method=\"coaxial\">0.0</radiusoffset><angleoffset method=\"fixed\">0.0</angleoffset><rotation>0.0</rotation>{}<finish>normal</finish><material type=\"bulk\" density=\"680.0\">Cardboard</material><radius>auto</radius><length>{}</length><thickness>{}</thickness></tubefinset>",
+            pos("bottom", 0.0), r * 4.0, (r - ri).clamp(0.0003, 0.002)
+        ),
         "innertube" => format!(
             "<innertube><name>Motor mount tube</name><id>{id}</id>{}<material type=\"bulk\" density=\"680.0\">Cardboard</material><length>0.2</length><radialposition>0.0</radialposition><radialdirection>0.0</radialdirection><outerradius>{}</outerradius><thickness>0.0011</thickness><clusterconfiguration>single</clusterconfiguration><clusterscale>1.0</clusterscale><clusterrotation>0.0</clusterrotation><motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0.0</ignitiondelay><overhang>0.005</overhang></motormount></innertube>",
             pos("bottom", 0.0), (ri * 0.6).max(0.0095)
@@ -395,7 +401,7 @@ impl OrkFile {
     }
 
     /// Element range of the part (or stage) with id `id`.
-    fn element(&self, id: &str) -> Result<(std::ops::Range<usize>, String), String> {
+    pub(crate) fn element(&self, id: &str) -> Result<(std::ops::Range<usize>, String), String> {
         let doc = self.doc()?;
         let n = doc
             .descendants()
