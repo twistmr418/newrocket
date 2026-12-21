@@ -4,6 +4,7 @@
 //! rest of newrocket reads it exactly like any other `.ork` file.
 
 use crate::orkedit::OrkFile;
+use std::fmt::Write as _;
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -1874,6 +1875,78 @@ impl OrkFile {
         };
         let mut s = self.xml().to_string();
         s.replace_range(r, &format!("<name>{}</name>", escape(name)));
+        self.replace_xml(s)
+    }
+
+    /// Sets a simulation's in-flight control: every extension it has, as
+    /// OpenRocket stores them. They are tried first, so a script with a
+    /// mistake is refused. Its stored flight no longer applies and is dropped.
+    pub fn set_extensions(
+        &mut self,
+        index: usize,
+        extensions: &[crate::design::Extension],
+    ) -> Result<(), String> {
+        let design = self.design().map_err(|e| e.to_string())?;
+        crate::control::Controls::new(&design, extensions)?;
+        if design.simulations.is_empty() {
+            self.set_launch_site(&crate::orkedit::LaunchSite::of(None))?;
+        }
+        let mut block = String::new();
+        for e in extensions {
+            let _ = write!(block, "<extension extensionid=\"{}\">", escape(&e.id));
+            for (k, v) in &e.entries {
+                // OpenRocket reads each setting by its declared type.
+                let kind = match k.as_str() {
+                    "script" | "language" | "controlFinName" | "className" => "string",
+                    _ if v == "true" || v == "false" => "boolean",
+                    _ if v.parse::<f64>().is_ok_and(f64::is_finite) => "number",
+                    _ => "string",
+                };
+                let _ = write!(
+                    block,
+                    "<entry key=\"{}\" type=\"{kind}\">{}</entry>",
+                    escape(k),
+                    escape(v)
+                );
+            }
+            block.push_str("</extension>");
+        }
+        let (range, copy) = {
+            let doc = self.doc()?;
+            let sim = doc
+                .descendants()
+                .filter(|n| {
+                    n.has_tag_name("simulation")
+                        && n.parent().is_some_and(|p| p.has_tag_name("simulations"))
+                })
+                .nth(index)
+                .ok_or("no such flight")?;
+            let at = sim.range().start;
+            let mut copy = self.xml()[sim.range()].to_string();
+            let conditions = sim
+                .children()
+                .find(|c| c.has_tag_name("conditions"))
+                .ok_or("flight without launch conditions")?
+                .range()
+                .end;
+            // Back to front, so earlier positions stay right.
+            let mut old: Vec<_> = sim
+                .children()
+                .filter(|c| c.has_tag_name("extension") || c.has_tag_name("flightdata"))
+                .map(|c| (c.range(), ""))
+                .chain([(conditions..conditions, block.as_str())])
+                .collect();
+            old.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+            for (r, new) in old {
+                copy.replace_range(r.start - at..r.end - at, new);
+            }
+            let copy = copy
+                .replacen("status=\"loaded\"", "status=\"outdated\"", 1)
+                .replacen("status=\"uptodate\"", "status=\"outdated\"", 1);
+            (sim.range(), copy)
+        };
+        let mut s = self.xml().to_string();
+        s.replace_range(range, &copy);
         self.replace_xml(s)
     }
 

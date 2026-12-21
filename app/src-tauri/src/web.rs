@@ -199,6 +199,11 @@ pub fn invoke(cmd: &str, a: Value) -> Result<Value, String> {
             let from: usize = arg(&a, "from")?;
             to_json(block_on(add_flight(name, from, st))?)
         }
+        "set_flight_control" => {
+            let index = arg(&a, "index")?;
+            let extensions = arg(&a, "extensions")?;
+            to_json(block_on(set_flight_control(index, extensions, st))?)
+        }
         "rename_flight" => {
             let index: usize = arg(&a, "index")?;
             let name: String = arg(&a, "name")?;

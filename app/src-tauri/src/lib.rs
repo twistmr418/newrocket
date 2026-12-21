@@ -121,6 +121,8 @@ struct SimulationInfo {
     config: Option<String>,
     /// OpenRocket stored flight data for it (otherwise we fly it).
     has_data: bool,
+    /// In-flight control: air-start, stop, roll control and scripts.
+    extensions: Vec<nr_core::design::Extension>,
 }
 
 /// Everything the window shows about the open design.
@@ -299,6 +301,7 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
             apogee: s.summary.get("maxaltitude").copied(),
             config: s.motor_config.clone(),
             has_data: s.branches.first().is_some_and(|b| !b.is_empty()),
+            extensions: s.extensions.clone(),
         })
         .collect();
     Workspace {
@@ -835,6 +838,16 @@ async fn add_flight(name: String, from: usize, state: St<'_>) -> Result<Workspac
 #[cfg_attr(feature = "desktop", tauri::command)]
 async fn rename_flight(index: usize, name: String, state: St<'_>) -> Result<Workspace, String> {
     edit(&state, |f, _| f.rename_flight(index, &name))
+}
+
+/// Sets how a flight is controlled in the air (see `nr_core::control`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+async fn set_flight_control(
+    index: usize,
+    extensions: Vec<nr_core::design::Extension>,
+    state: St<'_>,
+) -> Result<Workspace, String> {
+    edit(&state, |f, _| f.set_extensions(index, &extensions))
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -1688,6 +1701,7 @@ pub fn run() {
             flight_data,
             export_flight_csv,
             rename_flight,
+            set_flight_control,
             remove_flight,
             new_design,
             add_part,

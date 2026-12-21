@@ -1,5 +1,6 @@
 // Flights: OpenRocket's flight configurations and simulations, one per row.
 // Each flight has its own motors; adding one copies another's motors.
+import { controlSummary, editControl } from "./control";
 import type { Workspace } from "./types";
 
 type Call = (cmd: string, args: Record<string, unknown>) => Promise<Workspace | null>;
@@ -16,7 +17,7 @@ function motorsOf(ws: Workspace, config: string | null): string[] {
     .filter(Boolean);
 }
 
-export function manageFlights(d: HTMLDialogElement, ws0: Workspace, call: Call, esc: (s: string) => string, onChange: (ws: Workspace) => void) {
+export function manageFlights(d: HTMLDialogElement, ws0: Workspace, call: Call, raw: (cmd: string, args: Record<string, unknown>) => Promise<Workspace>, esc: (s: string) => string, onChange: (ws: Workspace) => void) {
   let ws = ws0;
   const render = () => {
     const rows = ws.simulations
@@ -24,7 +25,8 @@ export function manageFlights(d: HTMLDialogElement, ws0: Workspace, call: Call, 
         const motors = motorsOf(ws, s.config);
         return `<li data-i="${s.index}">
           <input class="fl-name" value="${esc(s.name)}" aria-label="Flight name">
-          <span class="fl-motors">${motors.length ? motors.map(esc).join("<br>") : "No motor yet"}</span>
+          <span class="fl-motors">${motors.length ? motors.map(esc).join("<br>") : "No motor yet"}${controlSummary(s.extensions).map((t) => `<br>${esc(t)}`).join("")}</span>
+          <button class="ghost fl-control" title="Air-start, stop, roll control and scripts">In-flight control…</button>
           <button class="ghost fl-remove" ${ws.simulations.length < 2 ? "disabled title=\"A design keeps at least one flight\"" : ""}>Remove</button>
         </li>`;
       })
@@ -55,6 +57,15 @@ export function manageFlights(d: HTMLDialogElement, ws0: Workspace, call: Call, 
       const name = li.querySelector<HTMLInputElement>(".fl-name")!;
       name.addEventListener("change", () => {
         if (name.value.trim()) void apply("rename_flight", { index, name: name.value });
+      });
+      li.querySelector<HTMLButtonElement>(".fl-control")!.addEventListener("click", () => {
+        editControl(d, ws, index, raw, esc, (next) => {
+          if (next) {
+            ws = next;
+            onChange(next);
+          }
+          render();
+        });
       });
       li.querySelector<HTMLButtonElement>(".fl-remove")!.addEventListener("click", () => void apply("remove_flight", { index }));
     }

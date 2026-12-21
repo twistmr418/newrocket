@@ -151,11 +151,10 @@ pub(crate) fn fin_points(shape: &FinShape) -> Vec<[f64; 2]> {
     }
 }
 
-/// Strip geometry of a fin (FinSetCalc.calculateFinGeometry).
-pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
+/// Leading and trailing edge of a fin at evenly spaced heights, root to tip.
+fn fin_strips(shape: &FinShape) -> ([f64; DIVISIONS], [f64; DIVISIONS]) {
     let points = fin_points(shape);
     let span = shape.height();
-    let area = shape.area();
     let mut lead = [f64::INFINITY; DIVISIONS];
     let mut trail = [f64::NEG_INFINITY; DIVISIONS];
     if span > 0.0 {
@@ -187,6 +186,14 @@ pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
             trail[i] = 0.0;
         }
     }
+    (lead, trail)
+}
+
+/// Strip geometry of a fin (FinSetCalc.calculateFinGeometry).
+pub fn fin_geometry(shape: &FinShape) -> FinGeometry {
+    let span = shape.height();
+    let area = shape.area();
+    let (lead, trail) = fin_strips(shape);
     let dy = span / (DIVISIONS - 1) as f64;
     let (mut mac_length, mut mac_lead, mut strip_area, mut cos_gamma, mut cos_lead) =
         (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -599,6 +606,125 @@ pub fn normal_force_with(
         f64::NAN
     };
     Lift { cna, cp, parts }
+}
+
+/// Roll moment coefficients of the whole rocket (moment over dynamic
+/// pressure × reference area × reference length, the largest body diameter):
+/// the turning moment of canted fins and the damping that opposes the roll
+/// (OpenRocket's FinSetCalc). `cant` gives a component's cant angle, rad.
+pub fn roll_moment(
+    design: &Design,
+    mach: f64,
+    speed: f64,
+    aoa: f64,
+    roll_rate: f64,
+    active: &[usize],
+    cant: &dyn Fn(usize, f64) -> f64,
+) -> (f64, f64) {
+    let r_ref = design.max_radius();
+    let a_ref = PI * r_ref * r_ref;
+    let l_ref = 2.0 * r_ref;
+    let (mut force, mut damp) = (0.0, 0.0);
+    for (ci, c) in design.components.iter().enumerate() {
+        if !active.is_empty() && !active.contains(&c.stage) {
+            continue;
+        }
+        let Geometry::FinSet {
+            count,
+            shape,
+            cant: own,
+            ..
+        } = &c.geometry
+        else {
+            continue;
+        };
+        let angle = cant(ci, *own);
+        let g = fin_geometry(shape);
+        if (angle == 0.0 && roll_rate == 0.0) || g.area <= 0.0 || g.span <= 0.0 {
+            continue;
+        }
+        let n = *count as f64 * design.copies(ci);
+        let body = c
+            .parent
+            .and_then(|p| {
+                let b = &design.components[p];
+                b.geometry.radius_at(c.x - b.x, b.length)
+            })
+            .unwrap_or(0.0);
+        let (lead, trail) = fin_strips(shape);
+        let chord: Vec<f64> = lead.iter().zip(&trail).map(|(a, b)| b - a).collect();
+        let dy = g.span / (DIVISIONS - 1) as f64;
+        let sum: f64 = chord.iter().sum();
+        let mac_span = chord
+            .iter()
+            .enumerate()
+            .map(|(i, l)| i as f64 * dy * l)
+            .sum::<f64>()
+            / sum;
+        let rectangular = matches!(shape, FinShape::Trapezoid { root_chord, tip_chord, sweep, .. }
+            if (root_chord - tip_chord).abs() < 1e-6 && sweep.abs() < 1e-6);
+        let factor =
+            naca1307::incidence_selected(body / (g.span + body), mach, g.aspect_ratio, rectangular);
+        let mut f = (mac_span + body) * fin_cna1(&g, mach, aoa, a_ref) * factor * angle / l_ref;
+        if aoa > STALL_ANGLE {
+            f *= (1.0 - (aoa - STALL_ANGLE) / (STALL_ANGLE / 2.0)).clamp(0.0, 1.0);
+        }
+        force += n * f;
+        damp += n * roll_damping(&chord, g.span, body, mach, speed, roll_rate) / (a_ref * l_ref);
+    }
+    (force, damp)
+}
+
+/// Roll damping of one fin over q, m³ (FinSetCalc.calculateDampingMoment).
+fn roll_damping(chord: &[f64], span: f64, body: f64, mach: f64, speed: f64, rate: f64) -> f64 {
+    if rate.abs() < 0.1 || speed < 1e-8 {
+        return 0.0;
+    }
+    let n = chord.len();
+    let dy = span / (n - 1) as f64;
+    // OpenRocket's β, which never falls below 0.25 near Mach 1.
+    let beta = |m: f64| (m * m - 1.0).abs().sqrt().max(0.25);
+    let limit = 15f64.to_radians();
+    if rate.abs() * (body + span) / speed > limit {
+        let s: f64 = chord
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let d = body + span * i as f64 / n as f64;
+                l * d * (rate.abs() * d / speed).min(limit)
+            })
+            .sum();
+        return rate.signum() * s * (span / n as f64) * 2.0 * PI / beta(mach);
+    }
+    let subsonic = |m: f64| {
+        let s: f64 = chord
+            .iter()
+            .enumerate()
+            .map(|(i, l)| l * (body + i as f64 * dy).powi(2))
+            .sum();
+        2.0 * PI * rate * s * dy / (speed * beta(m))
+    };
+    let supersonic = |m: f64| {
+        let (k1, k2, k3) = busemann(m);
+        let s: f64 = chord
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let y = body + i as f64 * dy;
+                let a = rate * y / speed;
+                (k1 * a + k2 * a * a + k3 * a * a * a) * l * y
+            })
+            .sum();
+        s * dy
+    };
+    if mach <= CNA_SUBSONIC {
+        subsonic(mach)
+    } else if mach >= CNA_SUPERSONIC {
+        supersonic(mach)
+    } else {
+        let f = (mach - CNA_SUBSONIC) / (CNA_SUPERSONIC - CNA_SUBSONIC);
+        subsonic(CNA_SUBSONIC - 0.01) * (1.0 - f) + supersonic(CNA_SUPERSONIC + 0.01) * f
+    }
 }
 
 #[cfg(test)]

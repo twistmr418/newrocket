@@ -530,6 +530,14 @@ impl FlightBranch {
     }
 }
 
+/// An OpenRocket simulation extension: its id and its settings as written.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Extension {
+    pub id: String,
+    #[serde(default)]
+    pub entries: BTreeMap<String, String>,
+}
+
 /// A stored simulation with its flight data.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Simulation {
@@ -542,9 +550,10 @@ pub struct Simulation {
     pub conditions: BTreeMap<String, f64>,
     /// The other launch settings as written (`launchintowind`, models).
     pub condition_text: BTreeMap<String, String>,
-    /// Simulation extensions (scripts, air-start, roll control) by id.
-    /// They change the flight and are not modelled by our simulator.
-    pub extensions: Vec<String>,
+    /// Simulation extensions: scripts, air-start, roll control and stopping
+    /// early (see [`crate::control`]).
+    #[serde(default)]
+    pub extensions: Vec<Extension>,
     /// Monte Carlo landing-dispersion settings (OpenRocket 26).
     pub dispersion: Option<crate::montecarlo::Settings>,
     /// OpenRocket's multi-level wind: (altitude m, speed m/s, direction it

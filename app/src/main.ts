@@ -2108,7 +2108,7 @@ $("sim").addEventListener("change", async () => {
   if (sel.value === "manage") {
     sel.value = lastSim;
     if (state.ws) {
-      manageFlights($<HTMLDialogElement>("flightsDialog"), state.ws, (cmd, args) => call<Workspace>(cmd, args), esc, (ws) => {
+      manageFlights($<HTMLDialogElement>("flightsDialog"), state.ws, (cmd, args) => call<Workspace>(cmd, args), (cmd, args) => invoke<Workspace>(cmd, args), esc, (ws) => {
         if (state.check) state.stale = true;
         state.flight = null;
         setWorkspace(ws, false);
