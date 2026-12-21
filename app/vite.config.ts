@@ -22,12 +22,25 @@ function uiPreview(): Plugin {
   };
 }
 
+/**
+ * ThrustCurve.org may not allow requests from other sites' pages, so the
+ * preview's server passes motor searches on. It forwards only to that site's
+ * motor API. (NR_THRUSTCURVE: a stand-in for tests.)
+ */
+const thrustcurve = {
+  "/thrustcurve/": {
+    target: (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.NR_THRUSTCURVE ?? "https://www.thrustcurve.org",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/thrustcurve\//, "/api/v1/"),
+  },
+};
+
 // Tauri serves the dev page on a fixed port and expects build output in dist/.
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
   // The preview also serves the sample design and the materials library from
   // the repository, one level up.
-  server: mode === "ui-preview" ? { port: 5174, open: "/", fs: { allow: [".."] } } : { port: 5173, strictPort: true },
+  server: mode === "ui-preview" ? { port: 5174, open: "/", fs: { allow: [".."] }, proxy: thrustcurve } : { port: 5173, strictPort: true },
   worker: { format: "es" },
   plugins: mode === "ui-preview" ? [uiPreview()] : [],
   // A desktop app loads its bundle from disk, so one 650 kB chunk (mostly

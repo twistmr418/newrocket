@@ -58,13 +58,17 @@ async function saveUser(t: Tree) {
 function http(req: { method: string; url: string; body: unknown }) {
   const x = new XMLHttpRequest();
   // Blocking is fine here: this is a worker, and the backend waits for the answer.
-  x.open(req.method, req.url, false);
+  // The preview's own server passes these on (see vite.config.ts).
+  const url = req.url.replace(/^https:\/\/www\.thrustcurve\.org\/api\/v1\//, "/thrustcurve/");
+  x.open(req.method, url, false);
   if (req.body != null) x.setRequestHeader("Content-Type", "application/json");
   try {
     x.send(req.body == null ? null : JSON.stringify(req.body));
   } catch (e) {
     return { error: `can't reach ${new URL(req.url).host} from the browser (${e instanceof Error ? e.message : e})` };
   }
+  // The preview's server answers 500 with an empty body when it can't connect.
+  if (x.status >= 500 && !x.responseText) return { error: `can't reach ${new URL(req.url).host}` };
   return { status: x.status, body: x.responseText };
 }
 

@@ -16,6 +16,9 @@ Run with the repository at /home/user/newrocket (paths are fixed in the scripts 
     python3 app/e2e/open_examples.py        # open and check every OpenRocket example (FROM/TO env)
     python3 app/e2e/csv_flight_step.py      # CSV flight import, STEP part, save, reopen
 
+`python3 app/e2e/preview_webkit.py` drives the browser preview instead of the desktop app, in
+WebKit (the engine behind Safari). It needs WebKitGTK's MiniBrowser (`libwebkit2gtk-4.1-0`).
+
 Native GTK file dialogs are answered by pasting the path (xclip + xdotool); typing races
 GTK's autocompletion. Screenshots go to /tmp/e2e/shots. A debug build is about ten times
 slower than a release build, so checks of supersonic designs take a minute or more.
