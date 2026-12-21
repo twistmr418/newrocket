@@ -32,19 +32,24 @@ accessed = "2026-12-13"
 
 [properties.flexural_strength]
 unit = "Pa"
-curve = [[233.15, 3.4000e+07], [293.15, 3.4000e+07], [323.15, 2.7200e+07]]
+curve = [[233.15, 3.4000e+07], [293.15, 3.4000e+07], [323.15, 2.7200e+07], [373.15, 1.5867e+07]]
 basis = "minimum"
 source = "et-timber"
-note = "Plywood fibre stress at elastic limit (the table's modulus of rupture), low end of 34–43 MPa. Solid birch is far stronger (85–114 MPa at 12 % moisture). Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (bending strength, 11–15 % moisture: −20 % at 50 °C, the moister row where two apply). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
+note = "Plywood fibre stress at elastic limit (the table's modulus of rupture), low end of 34–43 MPa. Solid birch is far stronger (85–114 MPa at 12 % moisture). Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (bending strength, 11–15 % moisture: −20 % at 50 °C, the moister row where two apply). The same line is carried to 100 °C, because the handbook says the effect is about linear below 150 °C and reversible below 100 °C (chapter 5, reversible effects). Kollmann (NACA TM 984) measured a straight line in compression on oven-dry wood, with a much smaller loss, and no lasting loss after hours at 160 °C."
 
 [properties.flexural_modulus]
 unit = "Pa"
-curve = [[233.15, 7.0000e+09], [293.15, 7.0000e+09], [323.15, 6.5100e+09]]
+curve = [[233.15, 7.0000e+09], [293.15, 7.0000e+09], [323.15, 6.5100e+09], [373.15, 5.6933e+09]]
 basis = "minimum"
 source = "et-timber"
-note = "Plywood modulus of elasticity, low end of 7–8.6 GPa. Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (modulus of elasticity parallel to grain, 12 % moisture: −7 % at 50 °C). The handbook says the effect is about linear and reversible below 100 °C; no value above 50 °C is used."
+note = "Plywood modulus of elasticity, low end of 7–8.6 GPa. Up to 20 °C as given (wood gets stronger when cold, which is not counted); from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 middle trend (modulus of elasticity parallel to grain, 12 % moisture: −7 % at 50 °C). The same line is carried to 100 °C, because the handbook says the effect is about linear below 150 °C and reversible below 100 °C (chapter 5, reversible effects). Kollmann (NACA TM 984) measured a straight line in compression on oven-dry wood, with a much smaller loss, and no lasting loss after hours at 160 °C."
 
 [sources.wood-handbook-2010]
 title = "Kretschmann, D. E. (2010), Mechanical Properties of Wood, chapter 5 of the Wood Handbook (FPL-GTR-190), USDA Forest Products Laboratory, table 5-15 and text on reversible temperature effects"
 url = "https://research.fs.usda.gov/download/treesearch/37427.pdf"
 accessed = "2026-12-13"
+
+[sources.kollmann-1940]
+title = "Kollmann, F. (1940, NACA translation 1941), The Mechanical Properties of Wood of Different Moisture Content Within -200 to +200 °C Temperature Range, NACA TM 984, equations 4c and 5"
+url = "https://ntrs.nasa.gov/citations/19930094432"
+accessed = "2026-12-21"

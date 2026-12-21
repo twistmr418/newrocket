@@ -1,0 +1,14 @@
+# Wings and fins flown to flutter on NACA rocket-propelled models, Wallops Island, 1947-1950.
+# Transcribed from the reports' tables. Section values are normal to the leading edge.
+# speed_fps/mach: at flutter onset if measured (event=flutter), at breakage (event=failure), or the top speed survived (event=survived).
+# inv_kappa_std: mass ratio at sea-level density. gj_lb_in2 empty: not reported. mode: bending-torsion, or body-freedom (wing bending with the whole rocket pitching).
+wing,report,ntrs,chord_in,length_in,sweep_deg,t_over_c,a,a_plus_xa,inv_kappa_std,r2,fh_hz,fa_hz,gj_lb_in2,rho_slug_ft3,p_lb_ft2,temp_R,mach,speed_fps,event,mode
+FR-1-A left,NACA RM L7J08,19930085828,12,37.1,45,0.09,-0.2,-0.14,26.9,0.21,20.7,69.0,,0.00224,1970,520,0.89,967,failure,bending-torsion
+FR-1-B left,NACA RM L8C24,19930085356,12,37.1,45,0.09,-0.24,-0.12,26.1,0.21,17.4,66.1,316000,0.00230,2100,532,0.657,742,flutter,bending-torsion
+FR-1-B right,NACA RM L8C24,19930085356,12,37.1,45,0.09,-0.24,-0.12,26.7,0.21,18,68.9,355000,0.00230,2100,532,0.647,733,flutter,bending-torsion
+FR-1-C left,NACA RM L8I30,19930085467,12,19.25,0,0.09,-0.25,-0.168,28.3,0.24,55,102.5,186600,0.00216,1992.8,532,0.92,1037,flutter,bending-torsion
+FR-1-C right,NACA RM L8I30,19930085467,12,19.25,0,0.09,-0.312,-0.168,28.3,0.23,78,135,244000,0.00213,1961.4,532,0.97,1107,survived,bending-torsion
+FR-2 model 3,NACA RM L7J20,19930085750,8,,0,0.10,-0.38,-0.07,34.1,0.363,23.7,107,,0.00237,2110,522.2,0.88,990,failure,bending-torsion
+FR-2 model 4,NACA RM L7J20,19930085750,8,,0,0.10,-0.38,-0.07,34.1,0.363,23.7,107,,0.00237,2110,522.2,0.88,990,failure,bending-torsion
+FR-1-D right,NACA RM L8I30,19930085467,10.0625,29.875,0,0.06,-0.296,-0.248,25.1,0.2105,20,137.5,361000,0.002272,2039,521.2,0.71,795,failure,body-freedom
+Model E,NACA RM L50I29,19930086454,10.0,30,0,0.06,-0.265,-0.20,31.11,0.183,16,117.0,255200,0.00230,2060,520,0.52,580,flutter,body-freedom

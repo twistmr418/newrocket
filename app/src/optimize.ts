@@ -50,7 +50,7 @@ const GOALS: { kind: string; label: string; target?: "dist" | "cal" }[] = [
   { kind: "target_stability", label: "A stability margin of", target: "cal" },
 ];
 
-const VERDICT: Record<string, string> = { pass: "Every part passes", marginal: "Marginal", fail: "A part fails", no_data: "No data" };
+const VERDICT: Record<string, string> = { pass: "Every part passes", marginal: "Marginal", fail: "A part fails", no_data: "Nothing fails, some data missing" };
 
 /** Shown value and unit of a tunable. */
 const show = (t: { mass: boolean }, v: number) => (t.mass ? smallMass.input(v) : len.input(v));

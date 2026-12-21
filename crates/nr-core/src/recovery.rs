@@ -217,14 +217,13 @@ pub struct RecoveryResult {
 }
 
 impl RecoveryResult {
-    /// Worst completed check.
+    /// Worst check, never PASS while one is missing.
     pub fn status(&self) -> Status {
-        self.deployments
-            .iter()
-            .flat_map(|d| d.checks.iter().map(|c| c.check.status))
-            .filter(|s| *s != Status::NoData)
-            .max()
-            .unwrap_or(Status::NoData)
+        crate::report::worst(
+            self.deployments
+                .iter()
+                .flat_map(|d| d.checks.iter().map(|c| c.check.status)),
+        )
     }
 }
 

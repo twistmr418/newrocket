@@ -1487,23 +1487,7 @@ async fn run_check(
         let site =
             nr_core::orkedit::LaunchSite::of(design.simulations.get(options.sim.unwrap_or(0)));
         let sheet = nr_core::datasheet::markdown(&design, Some(&out), &site);
-        let scene = nr_core::viewer::data(
-            &design,
-            &out.report,
-            &out.heating,
-            out.strength.as_ref(),
-            options.fs,
-        );
-        Ok::<_, String>((
-            CheckReply {
-                scene,
-                flight: nr_core::viewer::flight(&design, out.sim, 800),
-                report: out.report,
-                notes: out.sim_notes,
-                plugins,
-            },
-            sheet,
-        ))
+        Ok::<_, String>((check_reply(&design, out, plugins, options.fs), sheet))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1515,6 +1499,21 @@ async fn run_check(
         Ok(())
     })?;
     Ok(reply)
+}
+
+fn check_reply(
+    design: &Design,
+    out: check::CheckOutput,
+    plugins: Vec<nr_core::plugin::PluginRun>,
+    fs: f64,
+) -> CheckReply {
+    CheckReply {
+        scene: nr_core::viewer::data(design, &out.report, &out.heating, out.strength.as_ref(), fs),
+        flight: nr_core::viewer::flight(design, out.sim, 800),
+        report: out.report,
+        notes: out.sim_notes,
+        plugins,
+    }
 }
 
 /// The OpenRocket nose shape closest to a profile measured from a CAD
@@ -1976,23 +1975,49 @@ mod fixtures {
             Vec::new()
         };
         let plugins = nr_core::plugin::run_all(&examples, &d, &mut out);
-        let reply = CheckReply {
-            scene: nr_core::viewer::data(
-                &d,
-                &out.report,
-                &out.heating,
-                out.strength.as_ref(),
-                options.fs,
-            ),
-            flight: nr_core::viewer::flight(&d, out.sim, 800),
-            report: out.report,
-            notes: out.sim_notes,
-            plugins,
-        };
-        write("check.json", &reply);
+        write("check.json", &check_reply(&d, out, plugins, options.fs));
         write("landings.json", &landings(&s.design, 2, Some(60)));
         let log = super::tests::synthetic_log(&s.design, 2);
         write("log.json", &log_overlay(&s.design, 2, &log).unwrap());
+    }
+
+    /// What the desktop app answers for every example rocket, along its
+    /// stored flight and flown by newrocket, for `npm run check:wasm`.
+    #[test]
+    #[ignore]
+    fn dump_examples() {
+        let dir = PathBuf::from(std::env::var("NR_ANSWERS").unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = materials();
+        let from =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/openrocket/examples");
+        let run = |d: &Design, simulate: bool| -> Result<CheckReply, String> {
+            let options = CheckOptions {
+                sim: Some(0),
+                simulate,
+                around: 5,
+                ..Default::default()
+            };
+            let mut d = d.clone();
+            let out = check::run(&mut d, &m.lib, &m.aliases, &options)?;
+            Ok(check_reply(&d, out, Vec::new(), options.fs))
+        };
+        let answer = |path: PathBuf| {
+            let file = OrkFile::open_path(&path).unwrap();
+            let design = load(&file).unwrap();
+            let answers = serde_json::json!({
+                "stored": run(&design, false),
+                "flown": run(&design, true),
+            });
+            let name = format!("{}.json", path.file_stem().unwrap().to_string_lossy());
+            std::fs::write(dir.join(name), answers.to_string()).unwrap();
+        };
+        std::thread::scope(|s| {
+            for e in std::fs::read_dir(from).unwrap() {
+                let (path, answer) = (e.unwrap().path(), &answer);
+                s.spawn(move || answer(path));
+            }
+        });
     }
 
     mod erased {

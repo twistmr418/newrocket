@@ -81,15 +81,52 @@ impl FinPlanform {
     }
 }
 
-/// Fin flutter speed, m/s, from the NACA TN 4197–derived formula popularised
-/// by Apogee *Peak of Flight* no. 291:
+/// Cross-section of a solid fin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinSection {
+    /// The same thickness across the chord, square or rounded edges.
+    Plate,
+    /// Streamlined, thickest in the middle.
+    Airfoil,
+}
+
+impl FinSection {
+    /// From OpenRocket's names: `square`, `rounded` or `airfoil`.
+    pub fn from_name(name: &str) -> Self {
+        if name == "airfoil" {
+            FinSection::Airfoil
+        } else {
+            FinSection::Plate
+        }
+    }
+    /// Martin's effective shear modulus over the material's,
+    /// 6 J / (c t³): J is about c t³/6 for a thin aerofoil and c t³/3 for a
+    /// flat plate.
+    pub fn stiffness_factor(self) -> f64 {
+        match self {
+            FinSection::Plate => 2.0,
+            FinSection::Airfoil => 1.0,
+        }
+    }
+}
+
+/// Fin flutter speed, m/s, from Martin's criterion (NACA RM L51J30, 1951,
+/// later TN 4197):
 ///
-/// V_f = a √( G / [1.337 AR³ P (λ+1) / (2 (AR+2) (t/c)³)] )
+/// V_f = a √( G_E / [39.3/14.696 · AR³ P (λ+1) / (2 (AR+2) (t/c)³)] )
+///
+/// where G_E is the effective shear modulus of the section
+/// ([`FinSection::stiffness_factor`]). For a flat plate this is the formula
+/// popularised by Apogee *Peak of Flight* no. 291, whose constant 1.337 has
+/// the plate's factor of 2 already in it. That version reads √2 too high for
+/// a streamlined fin.
 ///
 /// `shear_modulus` and `pressure` must be in the same units (Pa here).
-/// Expect 10–20 % scatter, more for wood and composites.
+/// Three streamlined wings that NACA flew to flutter did so 19–31 % below
+/// what it gives (validation/flutter_flights), so keep a margin.
 pub fn flutter_speed(
     fin: &FinPlanform,
+    section: FinSection,
     shear_modulus: f64,
     pressure: f64,
     speed_of_sound: f64,
@@ -97,8 +134,9 @@ pub fn flutter_speed(
     let ar = fin.aspect_ratio();
     let lambda = fin.taper_ratio();
     let tc = fin.thickness_ratio();
-    let denom = 1.337 * ar.powi(3) * pressure * (lambda + 1.0) / (2.0 * (ar + 2.0) * tc.powi(3));
-    speed_of_sound * (shear_modulus / denom).sqrt()
+    let denom =
+        2.0 * 1.337 * ar.powi(3) * pressure * (lambda + 1.0) / (2.0 * (ar + 2.0) * tc.powi(3));
+    speed_of_sound * (section.stiffness_factor() * shear_modulus / denom).sqrt()
 }
 
 #[cfg(test)]

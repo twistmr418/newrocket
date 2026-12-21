@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "preview:ui": "vite --mode ui-preview",
-    "preview:fixtures": "cd src-tauri && NR_FIXTURES=../preview/fixtures cargo test -q dump_fixtures -- --ignored",
+    "preview:fixtures": "cd src-tauri && NR_FIXTURES=../preview/fixtures NR_ANSWERS=../../target/desktop-answers cargo test -q dump_ -- --ignored",
     "build:wasm": "cd .. && cargo build --release -p nr-web --target wasm32-wasip1 && cp target/wasm32-wasip1/release/nr_web.wasm app/web/ && node app/scripts/wasm-stamp.mjs",
     "check:wasm": "node scripts/wasm-check.ts",
     "build": "tsc --noEmit && vite build",

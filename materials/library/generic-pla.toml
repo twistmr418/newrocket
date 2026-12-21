@@ -20,21 +20,21 @@ accessed = "2026-12-13"
 
 [properties.tensile_strength]
 unit = "Pa"
-value = 4.05e+07
+curve = [[233.15, 4.0500e+07], [298.15, 4.0500e+07], [313.15, 3.3618e+07], [323.15, 1.6735e+07]]
 source = "polylite-pla"
-note = "Printed, Z direction (across layers), ISO 527: 40.5 MPa. X-Y is 52.3 MPa."
+note = "Printed, Z direction (across layers), ISO 527: 40.5 MPa. X-Y is 52.3 MPa. Above 25 °C scaled by the loss Pelin et al. (2023) measured on printed bars in a hot chamber: tensile strength 57.3, 47.5 and 23.7 MPa at 25, 40 and 50 °C (table 3)."
 
 [properties.flexural_strength]
 unit = "Pa"
-value = 8.69e+07
+curve = [[233.15, 8.6900e+07], [298.15, 8.6900e+07], [313.15, 7.3864e+07], [323.15, 4.7311e+07]]
 source = "polylite-pla"
-note = "Printed, X-Y, ISO 178: 86.9 MPa. No Z value given."
+note = "Printed, X-Y, ISO 178: 86.9 MPa. No Z value given. Above 25 °C scaled by the loss Pelin et al. (2023) measured on printed bars in a hot chamber: flexural strength 90.6, 77.0 and 49.3 MPa at 25, 40 and 50 °C (table 4)."
 
 [properties.youngs_modulus]
 unit = "Pa"
-value = 3.065e+09
+curve = [[233.15, 3.0650e+09], [298.15, 3.0650e+09], [313.15, 2.9506e+09], [323.15, 2.4951e+09]]
 source = "polylite-pla"
-note = "Printed, Z direction, ISO 527: 3065 MPa (X-Y 3427 MPa)."
+note = "Printed, Z direction, ISO 527: 3065 MPa (X-Y 3427 MPa). Above 25 °C scaled by the loss Pelin et al. (2023) measured on printed bars in a hot chamber: tensile modulus 3.00, 2.89 and 2.44 GPa at 25, 40 and 50 °C (table 3)."
 
 [sources.tychanicz-2025]
 title = "Tychanicz-Kwiecień, Grosicki and Markowicz (2025), Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials, Materials 18(17):3950, doi:10.3390/ma18173950"
@@ -52,3 +52,8 @@ unit = "kg/m^3"
 value = 1170.0
 source = "polylite-pla"
 note = "Filament, ISO 1183 at 23 °C: 1.17 g/cm³. A printed part is lighter by its infill and voids."
+
+[sources.pelin-2023]
+title = "Pelin et al. (2023), Thermo-mechanical properties of fused filament fabricated PLA at elevated temperatures, INCAS Bulletin 15(1):59-70, doi:10.13111/2066-8201.2023.15.1.6"
+url = "https://bulletin.incas.ro/files/pelin-g_pelin-c-e_botan_stefan_cristea_panait__vol.pdf"
+accessed = "2026-12-21"
