@@ -6,8 +6,9 @@
 //! The sustainer (the top stage) is followed to the ground; stages that
 //! separate are recorded but not flown on.
 
-use crate::aero::{fin_geometry, normal_force_with, Interference};
+use crate::aero::{fin_geometry, normal_force_with, roll_moment, Interference};
 use crate::atmosphere;
+use crate::control::{Commands, Controls, Flight};
 use crate::design::{
     Component, Design, EventSpec, FlightBranch, FlightEvent, Geometry, Simulation,
 };
@@ -113,9 +114,11 @@ pub struct SimOptions {
     pub time_step: f64,
     pub max_angle_step: f64,
     pub max_time: f64,
-    /// OpenRocket simulation extensions the source flight used; they are
-    /// not modelled, so a warning is raised.
-    pub extensions: Vec<String>,
+    /// In-flight control: OpenRocket's simulation extensions (see
+    /// [`crate::control`]).
+    pub extensions: Vec<crate::design::Extension>,
+    /// Fin sets turned from their built cant in flight: (component, rad).
+    pub cants: Vec<(usize, f64)>,
     /// Fin–body lift model: OpenRocket 26's NACA 1307 by default.
     pub interference: Interference,
     /// Model uncertainties held for the whole flight (Monte Carlo).
@@ -193,6 +196,7 @@ impl Default for SimOptions {
             max_angle_step: 3f64.to_radians(),
             max_time: 1200.0,
             extensions: Vec::new(),
+            cants: Vec::new(),
             interference: Interference::default(),
             variation: Variation::default(),
             turbulence: 0.1,
@@ -257,6 +261,7 @@ impl SimOptions {
             }),
             max_time: c("maxtime").unwrap_or(d.max_time),
             extensions: sim.extensions.clone(),
+            cants: Vec::new(),
             interference: d.interference,
             variation: d.variation,
             gust_seed: d.gust_seed,
@@ -288,6 +293,8 @@ pub struct Trajectory {
     pub motor_mass: Vec<f64>,
     /// Lateral (pitch and yaw) rotation rate, rad/s.
     pub pitch_rate: Vec<f64>,
+    /// Rate of spin about the rocket's own axis, rad/s.
+    pub roll_rate: Vec<f64>,
     /// Ground speed and horizontal distance from the pad, m/s and m.
     pub velocity_total: Vec<f64>,
     pub position_xy: Vec<f64>,
@@ -333,10 +340,26 @@ impl Trajectory {
             &mut self.i_long,
             &mut self.motor_mass,
             &mut self.pitch_rate,
+            &mut self.roll_rate,
             &mut self.velocity_total,
             &mut self.position_xy,
         ] {
             v.pop();
+        }
+    }
+
+    /// Lines a flight script printed; the first 20 are kept.
+    fn note(&mut self, lines: &[String]) {
+        for l in lines {
+            let l = format!("flight script: {l}");
+            let kept = self
+                .warnings
+                .iter()
+                .filter(|w| w.starts_with("flight script: "))
+                .count();
+            if kept < 20 && !self.warnings.contains(&l) {
+                self.warnings.push(l);
+            }
         }
     }
 
@@ -414,6 +437,7 @@ impl Trajectory {
         put("normal_force_coeff", self.cn.clone());
         put("longitudinal_inertia", self.i_long.clone());
         put("pitch_rate", self.pitch_rate.clone());
+        put("roll_rate", self.roll_rate.clone());
         FlightBranch {
             name: name.to_string(),
             events: self
@@ -695,6 +719,9 @@ struct Deriv {
     ang: V3,
     lateral_rate: f64,
     lateral_acc: f64,
+    roll_acc: f64,
+    /// How fast roll damping settles the spin, 1/s.
+    roll_settling: f64,
     out: Sample,
 }
 
@@ -714,6 +741,7 @@ struct Sample {
     i_long: f64,
     motor_mass: f64,
     pitch_rate: f64,
+    roll_rate: f64,
 }
 
 /// Seconds from the burnout of the motor in mount `mount` (component id)
@@ -838,16 +866,13 @@ pub fn simulate_all(
         },
     )];
     let mut out = Vec::new();
+    let mut controls = Controls::new(design, &opts.extensions)?;
     while let Some((stage, ph)) = phases.pop() {
-        let (mut traj, spawned) = fly(design, opts, ph)?;
+        let own = (stage.is_none() && !controls.is_empty()).then_some(&mut controls);
+        let (mut traj, spawned) = fly(design, opts, ph, own)?;
         let name = match stage {
             None => {
-                for e in &opts.extensions {
-                    let short = e.rsplit('.').next().unwrap_or(e);
-                    traj.warnings.push(format!(
-                        "the OpenRocket simulation extension '{short}' is not modelled"
-                    ));
-                }
+                traj.warnings.append(&mut controls.warnings);
                 design
                     .stages
                     .first()
@@ -938,7 +963,9 @@ fn fly<'a>(
     design: &'a Design,
     opts: &SimOptions,
     ph: Phase<'a>,
+    mut controls: Option<&mut Controls>,
 ) -> Result<(Trajectory, Vec<(usize, Phase<'a>)>), String> {
+    let base = opts;
     let config = opts.config.as_deref().or(design.default_config.as_deref());
     let Phase {
         mut st,
@@ -962,7 +989,22 @@ fn fly<'a>(
     let rod = rod_direction(opts);
     let mut traj = Trajectory::default();
     let mut landed = false;
+    let mut stopped = false;
     let mut prev_t = st.t;
+    // The options with what the controls have changed so far in this flight.
+    let mut live = opts.clone();
+    if let Some(c) = controls.as_deref_mut() {
+        let now = flight_now(&st, &last, 0.0, [false; 4]);
+        let todo = c.start(&now, st.q.rotate([0.0, 0.0, 1.0]))?;
+        if let Some(p) = todo.position {
+            st.pos = p;
+        }
+        if let Some(v) = todo.velocity {
+            st.vel = v;
+        }
+        carry_out(&todo, opts, &mut live, &mut queue, &motors, st.t, &mut traj);
+        stopped = todo.stop;
+    }
     let mut descent_cd: Option<f64> = None;
 
     // Damping multiplier pieces that do not change.
@@ -1205,9 +1247,10 @@ fn fly<'a>(
                 },
             ));
         }
-        if landed || st.t > opts.max_time {
+        if landed || stopped || st.t > opts.max_time {
             break;
         }
+        let opts = &live;
 
         let next_event = queue.iter().map(|e| e.0).fold(f64::INFINITY, f64::min);
         let max_step = (next_event - st.t).max(0.001);
@@ -1291,6 +1334,7 @@ fn fly<'a>(
                 i_long: mp.i_long,
                 motor_mass: last.motor_mass,
                 pitch_rate: 0.0,
+                roll_rate: 0.0,
             };
         } else {
             // Rigid-body RK4 step.
@@ -1327,6 +1371,18 @@ fn fly<'a>(
             }
             if k1.lateral_acc > 1e-12 {
                 dt = dt.min(4f64.to_radians() / k1.lateral_acc);
+            }
+            // OpenRocket's limits on turn per step and change of roll rate.
+            if k1.out.roll_rate != 0.0 {
+                dt = dt.min((2.0 * 28.32f64.to_radians() / k1.out.roll_rate).abs());
+            }
+            if k1.roll_acc != 0.0 {
+                dt = dt.min((2f64.to_radians() / k1.roll_acc).abs());
+            }
+            // Steps longer than about 2.8 settling times make the spin
+            // oscillate about its steady rate instead of settling.
+            if k1.roll_settling > 0.0 {
+                dt = dt.min(1.0 / k1.roll_settling);
             }
             if !rod_clear {
                 dt = dt.min(opts.time_step / 5.0);
@@ -1388,6 +1444,7 @@ fn fly<'a>(
         traj.i_long.push(last.i_long);
         traj.motor_mass.push(last.motor_mass);
         traj.pitch_rate.push(last.pitch_rate);
+        traj.roll_rate.push(last.roll_rate);
         traj.velocity_total.push(norm(st.vel));
         traj.position_xy.push(st.pos[0].hypot(st.pos[1]));
         traj.position_en = [st.pos[0], st.pos[1]];
@@ -1431,10 +1488,106 @@ fn fly<'a>(
             descent_cd = None;
             traj.events.push((st.t, "tumble".into(), None));
         }
+        if let Some(c) = controls.as_deref_mut().filter(|_| !landed) {
+            let burning = motors
+                .iter()
+                .any(|m| active.contains(&m.stage) && m.ignition_time.is_some() && !m.burned_out);
+            let now = flight_now(
+                &st,
+                &last,
+                st.t - prev_t,
+                [burning, liftoff, rod_clear, apogee],
+            );
+            let todo = c.step(&now)?;
+            if let Some(p) = todo.position {
+                st.pos = p;
+            }
+            if let Some(v) = todo.velocity {
+                st.vel = v;
+            }
+            if todo.drag.is_some() {
+                descent_cd = None;
+            }
+            carry_out(&todo, base, &mut live, &mut queue, &motors, st.t, &mut traj);
+            stopped = todo.stop;
+        }
         prev_t = st.t;
+    }
+    if let Some(c) = controls {
+        let burning = motors
+            .iter()
+            .any(|m| m.ignition_time.is_some() && !m.burned_out);
+        let todo = c.end(&flight_now(
+            &st,
+            &last,
+            0.0,
+            [burning, liftoff, rod_clear, apogee],
+        ))?;
+        traj.note(&todo.notes);
     }
     traj.events.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok((traj, spawned))
+}
+
+/// The flight as a script sees it. `flags`: motor burning, lifted off, off
+/// the rail, past apogee.
+fn flight_now(st: &State, last: &Sample, step: f64, flags: [bool; 4]) -> Flight {
+    let axis = st.q.rotate([0.0, 0.0, 1.0]);
+    Flight {
+        time: st.t,
+        step,
+        position: st.pos,
+        velocity: st.vel,
+        rotation: st.omega,
+        airspeed: last.airspeed,
+        mach: last.mach,
+        aoa: last.aoa,
+        tilt: axis[2].clamp(-1.0, 1.0).acos(),
+        roll_rate: last.roll_rate,
+        thrust: last.thrust,
+        drag: last.drag,
+        mass: last.mass,
+        motor_burning: flags[0],
+        liftoff: flags[1],
+        rod_cleared: flags[2],
+        apogee: flags[3],
+    }
+}
+
+/// Turns a script's commands into events and changed flight options.
+fn carry_out(
+    todo: &Commands,
+    base: &SimOptions,
+    live: &mut SimOptions,
+    queue: &mut Vec<(f64, String, Option<usize>)>,
+    motors: &[MotorState],
+    t: f64,
+    traj: &mut Trajectory,
+) {
+    for (i, angle) in &todo.cant {
+        match live.cants.iter_mut().find(|c| c.0 == *i) {
+            Some(c) => c.1 = *angle,
+            None => live.cants.push((*i, *angle)),
+        }
+    }
+    if let Some(k) = todo.drag {
+        live.variation.drag = base.variation.drag * k;
+    }
+    if let Some(k) = todo.thrust {
+        live.variation.thrust = base.variation.thrust * k;
+    }
+    for i in &todo.deploy {
+        queue.push((t, "recoverydevicedeployment".into(), Some(*i)));
+    }
+    for (mi, m) in motors.iter().enumerate() {
+        if todo.ignite.contains(&m.mount) {
+            queue.push((t, "ignition".into(), Some(mi)));
+        }
+    }
+    for s in &todo.separate {
+        queue.push((t, "stageseparation".into(), Some(*s)));
+    }
+    traj.note(&todo.notes);
 }
 
 impl State {
@@ -1573,13 +1726,13 @@ fn derivative(
     let mut acc = s.q.rotate(a_body);
     acc[2] -= gravity(opts.latitude, alt);
 
-    let (ang, lateral_acc) = if !rod_clear {
+    let (ang, lateral_acc, roll_acc, roll_settling) = if !rod_clear {
         // Held on the rail: only motion along it.
         acc = mul(
             rod,
             dot(acc, rod).max(if s.pos[2] <= 0.0 { 0.0 } else { f64::MIN }),
         );
-        ([0.0; 3], 0.0)
+        ([0.0; 3], 0.0, 0.0, 0.0)
     } else {
         let mut cm = cn * (cp - mp.cg) / l_ref;
         // Pitch damping (OpenRocket's empirical body and fin terms, ×3).
@@ -1624,14 +1777,28 @@ fn derivative(
         } else {
             0.0
         };
+        let (turn, brake) = roll_moment(design, mach, v, aoa, rot[2], active, &|i, own| {
+            opts.cants.iter().find(|c| c.0 == i).map_or(own, |c| c.1)
+        });
+        let per_moment = if mp.i_roll > 0.0 {
+            q * a_ref * l_ref * var.normal_force / mp.i_roll
+        } else {
+            0.0
+        };
+        let roll_acc = (turn - brake) * per_moment;
+        let roll_settling = if rot[2] != 0.0 {
+            brake / rot[2] * per_moment
+        } else {
+            0.0
+        };
         let w_flow = [mom_x / mp.i_long, mom_y / mp.i_long, 0.0];
         let w_body = [
             ct * w_flow[0] - stt * w_flow[1],
             stt * w_flow[0] + ct * w_flow[1],
-            0.0,
+            roll_acc,
         ];
         let la = w_flow[0].abs().max(w_flow[1].abs());
-        (s.q.rotate(w_body), la)
+        (s.q.rotate(w_body), la, roll_acc, roll_settling)
     };
 
     Ok(Deriv {
@@ -1639,6 +1806,8 @@ fn derivative(
         ang,
         lateral_rate,
         lateral_acc,
+        roll_acc,
+        roll_settling,
         out: Sample {
             airspeed: v,
             mach,
@@ -1654,6 +1823,7 @@ fn derivative(
             i_long: mp.i_long,
             motor_mass: motor_mp.mass,
             pitch_rate: lateral_rate,
+            roll_rate: rot[2],
         },
     })
 }

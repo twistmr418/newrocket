@@ -91,6 +91,11 @@ export interface PartInfo {
   cd_covers_inside: boolean;
 }
 
+export interface FlightExtension {
+  id: string;
+  entries: Record<string, string>;
+}
+
 export interface SimulationInfo {
   index: number;
   name: string;
@@ -98,6 +103,8 @@ export interface SimulationInfo {
   apogee: number | null;
   config: string | null;
   has_data: boolean;
+  /** In-flight control, as OpenRocket's simulation extensions. */
+  extensions: FlightExtension[];
 }
 
 export interface Stability {

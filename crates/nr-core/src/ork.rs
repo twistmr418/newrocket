@@ -1184,7 +1184,21 @@ fn parse_simulation(n: Node) -> Simulation {
     sim.extensions = n
         .children()
         .filter(|e| e.has_tag_name("extension"))
-        .filter_map(|e| e.attribute("extensionid").map(str::to_string))
+        .filter_map(|e| {
+            Some(crate::design::Extension {
+                id: e.attribute("extensionid")?.to_string(),
+                entries: e
+                    .children()
+                    .filter(|c| c.has_tag_name("entry"))
+                    .filter_map(|c| {
+                        Some((
+                            c.attribute("key")?.to_string(),
+                            c.text().unwrap_or("").to_string(),
+                        ))
+                    })
+                    .collect(),
+            })
+        })
         .collect();
     sim.dispersion = child(n, "landingdispersion").and_then(parse_dispersion);
     let Some(fd) = child(n, "flightdata") else {

@@ -430,7 +430,7 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 
 /* Flights dialog */
 .flight-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-.flight-list li { display: grid; grid-template-columns: minmax(160px, 1fr) 1.4fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.55); }
+.flight-list li { display: grid; grid-template-columns: minmax(150px, 1fr) 1.2fr auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.55); }
 .flight-list .fl-motors { font-size: 12.5px; color: var(--ink-2, #555); line-height: 1.35; }
 .fl-add { border-top: 1px solid rgba(0,0,0,.08); padding-top: 12px; }
 
@@ -571,3 +571,15 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 }
 .plot-span { margin: 14px 0 0; display: inline-flex; }
 .plot-span button { font-size: 12.5px; padding: 4px 10px; }
+
+/* In-flight control */
+.flight-control fieldset { border: 0; border-top: 1px solid rgba(0,0,0,.08); margin: 0; padding: 12px 0; min-width: 0; }
+.flight-control fieldset:first-child { border-top: 0; }
+.flight-control .fields { margin-top: 8px; }
+.flight-control .build-row { margin-top: 10px; }
+.flight-control fieldset:not(.on) .fc-body { display: none; }
+.flight-control textarea { width: 100%; box-sizing: border-box; min-height: 210px; margin-top: 8px; padding: 10px; border: 1px solid rgba(0,0,0,.18); border-radius: 8px; background: #fff; color: #17181a; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; tab-size: 2; }
+.flight-control details { margin-top: 8px; }
+.flight-control code { font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+.fc-error { color: #b3261e; margin: 8px 0 0; }
+.fc-error:empty { display: none; }

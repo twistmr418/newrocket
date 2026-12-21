@@ -13,6 +13,8 @@ thiserror.workspace = true
 roxmltree = "0.20"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
+# JavaScript for flight scripts (pure Rust, no access to files or network).
+boa_engine = { version = "0.22", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"], optional = true }
 
 [features]

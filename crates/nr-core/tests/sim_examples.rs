@@ -61,14 +61,6 @@ fn compare(dir: &str, multi_stage_allowance: f64) -> Tally {
                 opts.interference = Interference::Barrowman;
             }
             let t = simulate(&d, &opts).unwrap_or_else(|e| panic!("{name}/{}: {e}", sim.name));
-            if !sim.extensions.is_empty() {
-                assert!(
-                    t.warnings.iter().any(|w| w.contains("extension")),
-                    "{name}/{}: no warning about extensions",
-                    sim.name
-                );
-                continue;
-            }
             let label = format!("{dir}/{name}/{}", sim.name);
             if or_apogee < 0.01 {
                 // OpenRocket's rocket never left the pad.
