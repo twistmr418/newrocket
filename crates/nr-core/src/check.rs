@@ -10,6 +10,7 @@ use crate::materials::{Aliases, Library};
 use crate::rail::{self, RailOptions, RailResult};
 use crate::recovery::{self, RecoveryOptions, RecoveryResult};
 use crate::report::{self, Report, ReportOptions};
+use crate::separation;
 use crate::strength::{self, StrengthOptions, StrengthResult};
 
 /// Everything the user can set for a check.
@@ -227,6 +228,7 @@ pub fn run(
     if o.around >= 2 {
         assumptions.push(format!("heat map round the body: body, nose and transition surfaces are also heated at {} angles from windward to leeward, each turned into the flow by the angle of attack × cos(angle round); the leeward side expands (Prandtl–Meyer), and flow separation there is not modelled", o.around));
     }
+    assumptions.push("nose cone joint: after burnout the rocket slows at (D − T)/m, and the joint carries the front's mass times that less the nose cone's own drag; without a stated strength it must be a fit that lifts the rocket by its nose cone with the factor of safety to spare; air trapped in the tube is reported but not judged, and other slip joints are not checked".to_string());
     assumptions.extend(o.notes.iter().cloned());
     let ropts = ReportOptions {
         adhesive: o.adhesive.clone(),
@@ -328,6 +330,19 @@ pub fn run(
                 std::slice::from_ref(&check),
             );
         }
+    }
+    if let Some(pull) = load_result
+        .as_ref()
+        .and_then(|l| separation::nose_pull(design, l))
+    {
+        let c = &design.components[pull.component];
+        let id = aliases.resolve_part(&c.name, c.material.as_ref().map(|m| m.name.as_str()));
+        rep.add_checks(
+            design,
+            pull.component,
+            id,
+            &[separation::check(design, &pull, o.fs)],
+        );
     }
     for d in &rec.deployments {
         for pc in &d.checks {

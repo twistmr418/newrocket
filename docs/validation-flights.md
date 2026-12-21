@@ -56,9 +56,14 @@ The team found that their motor burned longer and weaker than its published
 curve, which explains part of the speed difference.
 
 What this case showed: the app said **PASS** for this rocket, although it had
-no data for the hot tubes or the MDF fins. That is fixed. It still doesn't
-check whether a nose cone is pulled off when the rocket slows down after
-burnout.
+no data for the hot tubes or the MDF fins. That is fixed.
+
+The nose cone's pull-off is now checked too. With the 69 g nose cone in the
+design file, its own drag (12 N at the hardest slowing, 9 % of the rocket's)
+keeps it on. The team's script assumes a front of 250 to 300 g and 7 % of the
+drag; with 275 g the same sum gives a pull of about 21 N, more than twice the
+weight behind the joint, which the app would flag. So the answer hangs on what
+was really mounted on the nose cone, and the design file doesn't settle it.
 
 ## 4. Notre Dame Rocket Team 2020, L1395
 

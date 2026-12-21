@@ -35,6 +35,7 @@ pub mod recovery;
 pub mod report;
 pub mod rocksim;
 pub mod safety;
+pub mod separation;
 pub mod shapes;
 pub mod shock;
 pub mod sim;
