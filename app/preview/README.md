@@ -31,12 +31,14 @@ browser tab then stops working; you can close it.
 
 - The orange **Browser preview** tag next to the logo means you are in the
   preview. Its numbers are real calculations, identical to the desktop app's
-  (an automatic test compares them on every change).
+  (an automatic test compares them on 16 rockets on every change).
 - You can edit the rocket, change the launch site, run the check, fly it and
   open the recovery area, just as in the app.
 - **Open** shows your browser's file picker. The file stays in that browser
   tab: the preview never changes files on your computer.
 - **Save** and **Export** put the file in your **Downloads** folder.
+- The motor picker searches ThrustCurve.org through the preview's own server on
+  your computer, so it needs the Terminal window open and an internet connection.
 - Materials you add and motor curves you download are kept in this browser
   between visits.
 - When someone changes a colour or the layout, the page updates by itself,
@@ -57,8 +59,6 @@ Almost everything works in the preview. These still need a real desktop build
 - reading OpenRocket's own motor database (`motors.db`); `.eng` and `.rse`
   motor files work
 - stopping the optimizer part-way (in the preview it runs to the end)
-- motor downloads from ThrustCurve.org, if their site doesn't allow requests
-  from a browser (the motor picker then says it couldn't reach them)
 - the final check of the finished app: how it installs, opens and feels on a
   Mac
 
