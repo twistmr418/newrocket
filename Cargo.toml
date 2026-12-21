@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nr-core", "crates/nr-cli", "crates/nr-py", "app/src-tauri"]
+members = ["crates/nr-core", "crates/nr-cli", "crates/nr-py", "app/src-tauri", "app/web-wasm"]
 # nr-py builds through maturin and nr-app through the Tauri CLI (it needs
 # the system WebView libraries); plain `cargo test` covers the core.
 default-members = ["crates/nr-core", "crates/nr-cli"]

@@ -61,3 +61,11 @@ jobs:
         working-directory: app
       - run: cargo clippy -p nr-app --all-targets -- -D warnings
       - run: cargo test -p nr-app
+      # Browser preview: the committed engine must match the Rust code, and
+      # the engine built for the browser must give the desktop app's answers.
+      - run: node scripts/wasm-stamp.mjs --check
+        working-directory: app
+      - run: rustup target add wasm32-wasip1
+      - run: cargo clippy -p nr-web --target wasm32-wasip1 -- -D warnings
+      - run: npm run preview:fixtures && npm run build:wasm && npm run check:wasm
+        working-directory: app

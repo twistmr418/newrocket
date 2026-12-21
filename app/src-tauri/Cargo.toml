@@ -5,13 +5,27 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# The commands live in the library, so the same code also builds for the
+# browser (WebAssembly, `--no-default-features`, see app/web/).
+[lib]
+name = "nr_app"
+
+[[bin]]
+name = "nr-app"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:ureq", "dep:tauri-build", "nr-core/sqlite"]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
-nr-core = { path = "../../crates/nr-core" }
+nr-core = { path = "../../crates/nr-core", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-ureq = { version = "2", features = ["json"] }
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+ureq = { version = "2", features = ["json"], optional = true }

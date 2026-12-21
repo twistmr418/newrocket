@@ -213,7 +213,17 @@ fn norm(s: &str) -> String {
         .collect()
 }
 
+/// OpenRocket's `motors.db` (schema 2): needs SQLite, which this build left out.
+#[cfg(not(feature = "sqlite"))]
+pub fn read_openrocket_db(p: &Path) -> Result<Vec<Entry>, String> {
+    Err(format!(
+        "{}: OpenRocket motor databases can't be read in this build; use .eng or .rse files",
+        p.display()
+    ))
+}
+
 /// OpenRocket's `motors.db` (schema 2): every curve of every motor.
+#[cfg(feature = "sqlite")]
 pub fn read_openrocket_db(p: &Path) -> Result<Vec<Entry>, String> {
     use rusqlite::{Connection, OpenFlags};
     let c = Connection::open_with_flags(p, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -358,7 +368,7 @@ impl Design {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
 

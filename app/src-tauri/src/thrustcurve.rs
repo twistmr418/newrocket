@@ -6,6 +6,8 @@
 //! one ThrustCurve.org provides for simulators: `search.json` to find the
 //! motor, `download.json` with `data: "samples"` for its thrust curve.
 
+#[cfg(not(feature = "desktop"))]
+use crate::web_shim::ureq;
 use nr_core::design::{Design, MountedMotor};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};

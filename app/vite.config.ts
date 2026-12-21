@@ -1,9 +1,10 @@
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * `npm run preview:ui`: the same front end in a browser, with preview/mock.ts
- * standing in for the Rust backend (sample design, check and flight). The mock
- * is only added in this mode, and only to the dev server, never to a build.
+ * `npm run preview:ui`: the same front end in a browser, with preview/backend.ts
+ * standing in for Tauri: it runs the Rust backend, compiled to WebAssembly, in
+ * a Web Worker. It is only added in this mode, and only to the dev server,
+ * never to a build.
  */
 function uiPreview(): Plugin {
   return {
@@ -14,8 +15,8 @@ function uiPreview(): Plugin {
       handler: (html) => {
         const main = '<script type="module" src="/src/main.ts"></script>';
         if (!html.includes(main)) throw new Error("ui-preview: index.html no longer loads /src/main.ts");
-        // The mock goes first, so the backend is in place before the app starts.
-        return html.replace(main, `<script type="module" src="/preview/mock.ts"></script>\n  ${main}`);
+        // The bridge goes first, so the backend is in place before the app starts.
+        return html.replace(main, `<script type="module" src="/preview/backend.ts"></script>\n  ${main}`);
       },
     },
   };
@@ -24,7 +25,10 @@ function uiPreview(): Plugin {
 // Tauri serves the dev page on a fixed port and expects build output in dist/.
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
-  server: mode === "ui-preview" ? { port: 5174, open: "/" } : { port: 5173, strictPort: true },
+  // The preview also serves the sample design and the materials library from
+  // the repository, one level up.
+  server: mode === "ui-preview" ? { port: 5174, open: "/", fs: { allow: [".."] } } : { port: 5173, strictPort: true },
+  worker: { format: "es" },
   plugins: mode === "ui-preview" ? [uiPreview()] : [],
   // A desktop app loads its bundle from disk, so one 650 kB chunk (mostly
   // three.js) is fine.
