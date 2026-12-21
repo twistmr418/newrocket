@@ -101,7 +101,7 @@ fn dims(g: &Geometry, length: f64) -> String {
         Geometry::TubeFinSet {
             count,
             outer_radius,
-            thickness,
+            thickness, ..
         } => format!(
             "{count} tube fins, length {} mm, outer diameter {} mm, wall {} mm",
             mm(length),

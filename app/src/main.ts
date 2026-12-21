@@ -697,10 +697,10 @@ function partPanel(p: PartInfo): string {
   const mats = MATERIAL_KINDS.has(p.kind) ? materialSelect(p) : null;
   const order = Object.keys(PROPS);
   const fields = p.properties
-    .filter(([k]) => PROPS[k])
+    .filter(([k]) => PROPS[k] && !(p.kind === "tubefinset" && k === "radius"))
     .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
     .map(([k, raw]) => {
-      const meta = k === "thickness" && /finset$/.test(p.kind) ? { ...PROPS[k], label: "Thickness" } : PROPS[k];
+      const meta = k === "thickness" && /finset$/.test(p.kind) && p.kind !== "tubefinset" ? { ...PROPS[k], label: "Thickness" } : k === "fincount" && p.kind === "tubefinset" ? { ...PROPS[k], label: "Number of tubes" } : PROPS[k];
       const v = propValue(raw, meta.unit);
       const step = meta.unit === "count" ? "1" : meta.unit === "mm" ? len.step() : "0.01";
       const shownUnit = meta.unit === "mm" ? len.unit() : meta.unit === "g" ? smallMass.unit() : meta.unit === "m" ? dist.unit() : meta.unit;
@@ -737,6 +737,15 @@ function partPanel(p: PartInfo): string {
       ${meta?.param ? `<label for="pParam">Shape parameter</label><div class="unit-input"><input id="pParam" type="number" min="${meta.param[0]}" max="${meta.param[1].toFixed(3)}" step="0.01" value="${Number.isFinite(param) ? Number(param.toFixed(3)) : 1}"></div>` : ""}
     </div>${meta?.param ? `<p class="sub small">${meta.param[2]}</p>` : ""}`;
     if (p.kind === "nosecone") out += `<div class="build-row"><button id="matchCad" class="ghost" title="Read a nose cone from a STEP file and set this nose to the closest shape, length and diameter">Match a CAD nose (STEP)…</button></div>`;
+  }
+  if (state.ws?.editable && p.kind === "tubefinset") {
+    const touching = (prop(p, "radius") ?? "auto").startsWith("auto");
+    const g = state.ws.geometry.parts.find((x) => x.index === p.index);
+    out += `<h3>Tube size and angle</h3><label class="switch"><input type="checkbox" id="tfTouch" ${touching ? "checked" : ""}><span>Size the tubes so they touch</span><small>They then follow the body tube and the number of tubes.</small></label>
+    <div class="fields">
+      <label for="tfRadius">Outer radius</label><div class="unit-input"><input id="tfRadius" type="number" min="0" step="${len.step()}" value="${len.input(g?.outer_radius ?? 0)}" ${touching ? "disabled" : ""}><span>${len.unit()}</span></div>
+      <label for="tfAngle">Rotation</label><div class="unit-input"><input id="tfAngle" type="number" min="-360" max="360" step="1" value="${Number(Number(prop(p, "angleoffset") ?? 0).toFixed(2))}"><span>°</span></div>
+    </div><p class="sub small">Rotation turns the whole set round the body, to clear a launch lug or rail button.</p>`;
   }
   if (state.ws?.editable && /finset$/.test(p.kind) && p.kind !== "tubefinset") {
     const tabs = Number(p.properties.find(([k]) => k === "tabheight")?.[1] ?? 0) > 0;
@@ -823,6 +832,18 @@ function wireDeployOverrides(p: PartInfo) {
   num("oCg", "overridecg", len.fromInput);
   num("oCd", "overridecd", (v) => v);
   num("fFillet", "filletradius", len.fromInput);
+  num("tfRadius", "radius", len.fromInput);
+  document.getElementById("tfTouch")?.addEventListener("change", (e) => {
+    const now = state.ws?.geometry.parts.find((x) => x.index === p.index)?.outer_radius ?? 0;
+    applyEdit("edit_part", { id: p.id, property: "radius", value: (e.target as HTMLInputElement).checked ? "auto" : String(now) });
+  });
+  const turn = document.getElementById("tfAngle") as HTMLInputElement | null;
+  turn?.addEventListener("change", () => {
+    const v = Number(turn.value);
+    if (turn.value !== "" && Number.isFinite(v) && Math.abs(v) <= 360) applyEdit("edit_part", { id: p.id, property: "angleoffset", value: String(v) });
+    else toast("Rotation is between −360° and 360°.", "error");
+  });
+  turn?.addEventListener("keydown", (e) => e.key === "Enter" && turn.blur());
   document.getElementById("finShape")?.addEventListener("click", async () => {
     if (!p.fin_points) return;
     const pts = await editFinShape($<HTMLDialogElement>("finDialog"), p.name, p.fin_points, p.fin_body_radius);
@@ -978,6 +999,7 @@ function wireRating(p: PartInfo) {
 const INSIDE: [string, string][] = [
   ["trapezoidfinset", "Fins (trapezoidal)"],
   ["ellipticalfinset", "Fins (elliptical)"],
+  ["tubefinset", "Tube fins"],
   ["innertube", "Motor mount tube"],
   ["centeringring", "Centering ring"],
   ["tubecoupler", "Coupler"],

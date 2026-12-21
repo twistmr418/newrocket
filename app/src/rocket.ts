@@ -441,8 +441,8 @@ export class Rocket {
         const count = p.count ?? 6;
         for (let i = 0; i < count; i++) {
           const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, p.length, 32, 1, true));
-          const a = (2 * Math.PI * i) / count;
-          const d = this.radius + r;
+          const a = (p.roll ?? 0) + (2 * Math.PI * i) / count;
+          const d = (p.root_radius ?? this.radius) + r;
           m.position.set(Math.cos(a) * d, L - (p.x + p.length / 2), Math.sin(a) * d);
           out.push(m);
         }

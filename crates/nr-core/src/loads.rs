@@ -222,7 +222,7 @@ pub fn analyse(design: &Design, sim: usize, opts: &LoadOptions) -> Result<LoadRe
         Geometry::NoseCone { shape, .. } => c.x + nose_cp_fraction(shape) * c.length,
         _ => c.x + 0.5 * c.length,
     });
-    let fin_sets: Vec<(usize, f64, f64, f64, usize)> = design
+    let mut fin_sets: Vec<(usize, f64, f64, f64, usize)> = design
         .components
         .iter()
         .enumerate()
@@ -240,8 +240,20 @@ pub fn analyse(design: &Design, sim: usize, opts: &LoadOptions) -> Result<LoadRe
             _ => None,
         })
         .collect();
+    // Tube fins have no blade area to share the lift by, so a design with
+    // them shares it by each set's own low-speed lift slope instead. Every
+    // tube lifts in the plane of the airflow, so each carries an equal part.
     if design.components.iter().any(|c| c.kind == "tubefinset") {
-        warnings.push("tube fins carry no normal force in the load model yet".into());
+        let lift = crate::aero::normal_force(design, 0.3, 0.0, None, &[]);
+        for p in &lift.parts {
+            let c = &design.components[p.component];
+            if let Geometry::TubeFinSet { count, .. } = &c.geometry {
+                let per = *count as f64 * design.copies(p.component);
+                fin_sets.push((p.component, p.cna, p.cp, per.max(1.0), c.stage));
+            } else if let Some(f) = fin_sets.iter_mut().find(|f| f.0 == p.component) {
+                f.1 = p.cna;
+            }
+        }
     }
     if main.column("cna").is_none() {
         warnings.push("flight data has no C_Nα column; bending loads not computed".into());
@@ -354,7 +366,7 @@ pub fn analyse(design: &Design, sim: usize, opts: &LoadOptions) -> Result<LoadRe
                     });
                 }
             } else if rest > 0.0 {
-                // No modelled fins (tube fins, pods): put the remainder where it
+                // No modelled fins (pods): put the remainder where it
                 // reproduces OpenRocket's centre of pressure, else at the CG.
                 let cp_or = col(main, "cp_location", i);
                 let x = match (cp_or.is_finite(), nose_cp) {

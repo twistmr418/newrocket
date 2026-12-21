@@ -897,6 +897,7 @@ fn tunables(state: St) -> Result<Vec<Tunable>, String> {
                     ("sweeplength", "Fin sweep"),
                 ],
                 "ellipticalfinset" => &[("height", "Fin span"), ("rootchord", "Fin root chord")],
+                "tubefinset" => &[("length", "Tube fin length")],
                 "masscomponent" => &[("mass", "Mass")],
                 _ => &[],
             };

@@ -570,6 +570,7 @@ pub fn normal_force_with(
             count,
             outer_radius,
             thickness,
+            ..
         } = &c.geometry
         {
             // Ribner's ring airfoil, one term per tube (OpenRocket TubeFinSetCalc).

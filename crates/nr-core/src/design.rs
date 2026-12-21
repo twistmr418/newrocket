@@ -194,6 +194,9 @@ pub enum Geometry {
         count: u32,
         outer_radius: f64,
         thickness: f64,
+        /// Roll position of the first tube, rad.
+        #[serde(default)]
+        roll: f64,
     },
     /// Centering ring, bulkhead, engine block.
     Ring {
@@ -698,4 +701,14 @@ impl Design {
             .enumerate()
             .filter(move |(_, c)| c.parent == Some(index))
     }
+}
+/// Outer radius at which `count` tube fins round a body of radius `body`
+/// just touch each other, which is what OpenRocket's automatic tube fin
+/// size gives. One or two tubes can't touch, so they match the body.
+pub fn touching_tube_radius(body: f64, count: u32) -> f64 {
+    if count < 3 {
+        return body;
+    }
+    let s = (std::f64::consts::PI / count as f64).sin();
+    body * s / (1.0 - s)
 }
