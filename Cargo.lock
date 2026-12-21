@@ -1844,6 +1844,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nr-web"
+version = "0.2.0"
+dependencies = [
+ "nr-app",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

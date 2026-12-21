@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click on a Mac to open the newrocket UI preview in your browser.
+# Double-click on a Mac to open the newrocket browser preview (real physics included).
 # Close this Terminal window (or press Ctrl+C in it) to stop the preview.
 cd "$(dirname "$0")/.." || exit 1
 
@@ -24,7 +24,7 @@ if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.j
 fi
 
 echo
-echo "Starting the UI preview. A browser tab opens on http://localhost:5174 in a few seconds."
+echo "Starting the browser preview. A browser tab opens on http://localhost:5174 in a few seconds."
 echo "Leave this window open while you look. To stop: close this window, or press Ctrl+C."
 echo
 npm run preview:ui

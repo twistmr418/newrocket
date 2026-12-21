@@ -85,7 +85,7 @@ fn user_dir(m: &Materials) -> Result<PathBuf, String> {
 }
 
 /// Everything about one material, as stored, plus whether it is the user's.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn material_detail(id: String, state: St) -> Result<Value, String> {
     detail(&mats(&state), &id)
 }
@@ -99,7 +99,7 @@ pub(crate) fn detail(m: &Materials, id: &str) -> Result<Value, String> {
 
 /// Property names with their units, limit names, bases and categories, for
 /// the form that adds a material.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn material_schema(state: St) -> Value {
     schema(&mats(&state))
 }
@@ -126,7 +126,7 @@ pub(crate) fn schema(m: &Materials) -> Value {
 /// Checks a new or edited material and writes it to the user's folder.
 /// `replace` must be true to overwrite one of the user's own entries; a
 /// bundled entry can never be replaced.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn save_material(
     material: Material,
     replace: bool,
@@ -168,7 +168,7 @@ fn header(m: &Material) -> String {
 }
 
 /// Removes one of the user's own materials.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn delete_material(id: String, state: St) -> Result<Vec<MaterialInfo>, String> {
     let m = mats(&state);
     if !m.user_ids.contains(&id) {
@@ -182,7 +182,7 @@ pub(crate) fn delete_material(id: String, state: St) -> Result<Vec<MaterialInfo>
 }
 
 /// Adds a material from a TOML file someone shared.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn import_material(path: String, state: St) -> Result<Vec<MaterialInfo>, String> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
     let mat = Material::from_toml(&text, &path).map_err(|e| e.to_string())?;
@@ -192,7 +192,7 @@ pub(crate) fn import_material(path: String, state: St) -> Result<Vec<MaterialInf
 }
 
 /// Writes any material (library or user) to a TOML file to share.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub(crate) fn export_material(id: String, path: String, state: St) -> Result<(), String> {
     let m = mats(&state);
     let mat = m.lib.get(&id).ok_or(format!("no material '{id}'"))?;

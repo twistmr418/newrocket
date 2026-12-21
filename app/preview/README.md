@@ -1,12 +1,13 @@
-# UI preview: see interface changes in your browser
+# Browser preview: try the app, physics included, in your browser
 
-The preview runs the real newrocket screens in your web browser (Safari or
-Chrome), so you can review changes to the look and feel in seconds. You don't
-need to wait for a new installer.
+The browser preview runs the real newrocket screens **and the real physics**
+in your web browser (Safari or Chrome). You can review changes to the look and
+feel in seconds, and test physics changes too: the checks, flights, heat and
+stress maps and landing spreads are worked out fresh, by the same code as the
+desktop app. You don't need to wait for a new installer.
 
-It opens with a sample rocket ("Dual parachute deployment"), its check results
-and its flight already loaded, so you start in the 3D flight replay.
-
+It opens with a sample rocket ("Dual parachute deployment"), checks it and
+starts the 3D flight replay.
 ## Start it (Mac)
 
 1. In Finder, open the newrocket folder, then `app`, then `preview`.
@@ -28,36 +29,45 @@ browser tab then stops working; you can close it.
 
 ## While you look
 
-- The orange **UI preview** tag next to the logo means you are looking at the
-  preview. Every number in it (heating, stress, flight) is **saved sample
-  data**, not a new calculation. Don't use it to judge whether a rocket is safe.
+- The orange **Browser preview** tag next to the logo means you are in the
+  preview. Its numbers are real calculations, identical to the desktop app's
+  (an automatic test compares them on every change).
+- You can edit the rocket, change the launch site, run the check, fly it and
+  open the recovery area, just as in the app.
+- **Open** shows your browser's file picker. The file stays in that browser
+  tab: the preview never changes files on your computer.
+- **Save** and **Export** put the file in your **Downloads** folder.
+- Materials you add and motor curves you download are kept in this browser
+  between visits.
 - When someone changes a colour or the layout, the page updates by itself,
-  usually within a second. If something looks stuck, reload the page
-  (**Command + R**).
+  usually within a second. After a physics change, reload the page
+  (**Command + R**); an open design that isn't saved is lost on reload.
 - To open the preview somewhere other than the flight replay, add one of these
   to the address: `?start=model` (the rocket on the pad), `?start=check`
   (after the check, before the flight) or `?start=welcome` (the start screen).
 
-## When the preview isn't enough
+## When you need the desktop app
 
-The preview shows how the app **looks and behaves on screen**: layout,
-buttons, colours, labels, panels, plots, the 3D view and the camera moves.
+Almost everything works in the preview. These still need a real desktop build
+(a new .dmg):
 
-These still need a real desktop build (a new .dmg) to test:
-
-- anything about the physics or numbers: heating, stress, flutter, the flight
-  simulation, Monte Carlo landings
-- opening, saving, importing or exporting files, and the native file dialogs
-- editing the rocket: in the preview, edits snap back to the sample design
-- motor downloads, materials files, plugins, and anything else that changes
-  the Rust code
+- the finite-element models (the **Finite-element models** setting, greyed out in the
+  preview), which run the CalculiX program. 3D heat conduction works.
+- Python plugins
+- reading OpenRocket's own motor database (`motors.db`); `.eng` and `.rse`
+  motor files work
+- stopping the optimizer part-way (in the preview it runs to the end)
+- motor downloads from ThrustCurve.org, if their site doesn't allow requests
+  from a browser (the motor picker then says it couldn't reach them)
+- the final check of the finished app: how it installs, opens and feels on a
+  Mac
 
 ## How we use it
 
-1. A batch of interface feedback goes into a branch, and the reviewer checks it
-   in the preview.
-2. A new .dmg is built only when the reviewer approves the preview, or when a batch
-   changes the physics or other backend code.
+1. Each batch of changes, physics included, goes into a branch, and the
+   reviewer checks it in the preview.
+2. A .dmg is built only for the final version, or when something in the list
+   above needs testing.
 
 ## For developers
 
@@ -67,10 +77,26 @@ npm install          # once
 npm run preview:ui   # http://localhost:5174, opens the browser, hot reload
 ```
 
-- `preview/mock.ts` stands in for the Tauri backend. Vite loads it only in
+- `preview/backend.ts` stands in for Tauri's bridge. Vite loads it only in
   `--mode ui-preview` on the dev server (see `vite.config.ts`). It is never
   part of `npm run build` or the desktop app.
-- Sample data lives in `preview/fixtures/`. After a change to what the
-  backend returns, regenerate it with `npm run preview:fixtures` (needs Rust).
+- It passes each command to `web/worker.ts`, a Web Worker that runs the
+  desktop app's Rust commands compiled to WebAssembly (`web/nr_web.wasm`,
+  built from crate `app/web-wasm`, which uses `nr-app` without its `desktop`
+  feature: `src-tauri/src/web.rs` and `web_shim.rs`). Files live on an
+  in-memory file system (`web/engine.ts`): `/materials` (the repository's
+  materials), `/samples`, `/user` (kept in IndexedDB), `/files` (opened
+  files) and `/out` (saved files, downloaded by the page).
+- The engine is committed, so reviewers don't need Rust. **After changing any
+  Rust code, rebuild it** and commit `web/nr_web.wasm` and its `.stamp`:
+  ```sh
+  rustup target add wasm32-wasip1   # once
+  npm run build:wasm
+  npm run check:wasm                # same answers as the desktop app?
+  ```
+  CI fails when the stamp doesn't match the Rust sources.
+- `preview/fixtures/` holds the desktop app's answers for the sample design.
+  `npm run preview:fixtures` (needs Rust) remakes them from the desktop
+  build; `check:wasm` compares the browser engine with them.
 - To review a branch, check it out (`git checkout <branch>`) before
   double-clicking. The launcher pulls the branch that is checked out.

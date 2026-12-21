@@ -517,6 +517,15 @@ pub fn run(design: &Design, base: &SimOptions, settings: &Settings) -> Results {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(all.len().max(1));
+    if threads <= 1 {
+        // One core, or no threads at all (the browser build).
+        return Results {
+            runs: all
+                .iter()
+                .map(|s| run_one(design, base, s.clone()))
+                .collect(),
+        };
+    }
     let chunk = all.len().div_ceil(threads.max(1)).max(1);
     let mut runs: Vec<Run> = Vec::with_capacity(all.len());
     std::thread::scope(|scope| {
