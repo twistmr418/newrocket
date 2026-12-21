@@ -88,3 +88,14 @@ unit = "1/K"
 value = 1.4e-05
 source = "wikipedia-fr4"
 note = "In-plane, lengthwise (crosswise 1.2e-5, through the thickness 7.0e-5). The larger in-plane value is used, which gives the larger thermal stress. Room temperature only: no source gives it up to Tg."
+
+[sources.ncamp-e765-7781]
+title = "NCAMP / NIAR, CAM-RP-2023-010 (2025), Park Aerospace E-765 7781 E-glass fabric epoxy, Material Property Data Report, table 2-1"
+url = "https://www.wichita.edu/industry_and_defense/NIAR/Documents/Park-Aerospace-Corp-7781-E765-Glass-CAM-RP-2023-010-Rev-NC-MPDR-2-25-25.pdf"
+accessed = "2026-12-21"
+
+[properties.shear_modulus]
+unit = "Pa"
+curve = [[219.26, 5.854e+09], [294.26, 4.728e+09], [355.37, 3.739e+09]]
+source = "ncamp-e765-7781"
+note = "In plane, dry, at -65, 70 and 180 °F: 0.849, 0.6857 and 0.5423 Msi, ASTM D3518 (±45° tension). Measured on a close relative, not on G10 itself: woven E-glass in epoxy, 34 % resin by weight, 46 % fibre by volume. Shear stiffness comes mostly from the resin and the fibre share, so expect G10 sheet within roughly 15–20 % (our estimate); a twist test on your own sheet is better (docs/coupon-tests.md). Hot and soaked with moisture it falls to 2.2 GPa."

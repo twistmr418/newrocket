@@ -62,6 +62,10 @@ pub struct LoadSample {
     pub thrust: f64,
     pub drag: f64,
     pub mass: f64,
+    /// Centre of gravity, m from the nose, and pitch inertia about it,
+    /// kg·m², of everything still attached.
+    pub cg: f64,
+    pub pitch_inertia: f64,
     /// Axial compression at each station, N (negative = tension).
     pub axial: Vec<f64>,
     /// Bending moment at each station, N·m.
@@ -402,6 +406,8 @@ pub fn analyse(design: &Design, sim: usize, opts: &LoadOptions) -> Result<LoadRe
             thrust,
             drag,
             mass,
+            cg: x_cg,
+            pitch_inertia: inertia,
             axial,
             moment,
             fins,

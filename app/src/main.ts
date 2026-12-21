@@ -622,8 +622,8 @@ function verdictHeadline(parts: ScenePart[]): string {
   const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
   let text: string;
   if (f) text = `${plural(f, "part")} would fail on this flight. Fix ${f === 1 ? "it" : "them"} before flying.`;
-  else if (m) text = `Nothing fails, but ${plural(m, "part")} ${m === 1 ? "is" : "are"} close to ${m === 1 ? "its" : "their"} limit.`;
-  else if (d) text = `Nothing fails. ${plural(d, "part")} could not be checked fully; give ${d === 1 ? "its" : "their"} material${d === 1 ? "" : "s"} to complete the check.`;
+  else if (m) text = `Nothing found that fails, but ${plural(m, "part")} ${m === 1 ? "is" : "are"} close to ${m === 1 ? "its" : "their"} limit.`;
+  else if (d) text = `Nothing found that fails, but this is not a pass: ${plural(d, "part")} could not be checked fully. Open ${d === 1 ? "it" : "them"} to see what is missing.`;
   else text = "Every part passes on this flight, with the factor of safety.";
   return `<p class="verdict-line">${text}</p>`;
 }

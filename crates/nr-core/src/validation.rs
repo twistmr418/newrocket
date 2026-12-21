@@ -197,6 +197,7 @@ pub fn run_model(model: &str, i: &BTreeMap<String, f64>) -> Result<BTreeMap<Stri
             };
             let v = structures::flutter_speed(
                 &fin,
+                structures::FinSection::Plate,
                 get(i, "shear_modulus_Pa")?,
                 get(i, "pressure_Pa")?,
                 get(i, "speed_of_sound_m_s")?,

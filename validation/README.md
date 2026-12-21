@@ -27,6 +27,7 @@ separately from the Rust code so one mistake is not copied into both.
 | Recovery temperature | Mach 2 turbulent, Mach 3 laminar | hand calculation |
 | Thin-skin wall heating | aluminium skin, 20 s | analytic |
 | Fin flutter | 3 mm fin at 3 km | hand calculation |
+| Fin flutter in flight | nine wings NACA flew to flutter or failure, 1947–1950, see [flutter_flights/](flutter_flights/README.md) | flight data |
 | Tube stress and SP-8007 buckling | 54 mm tube | hand calculation |
 | Margin of safety | basic | hand calculation |
 | `.ork` reader: part positions and lengths | 311 parts in 16 OpenRocket examples | cross-code (OpenRocket) |

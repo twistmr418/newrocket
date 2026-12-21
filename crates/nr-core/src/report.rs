@@ -82,10 +82,19 @@ pub struct Report {
     pub status: Status,
 }
 
-fn worst(statuses: impl Iterator<Item = Status>) -> Status {
+/// The verdict over several checks or parts: the worst that was found, but
+/// never PASS while a check is missing. PASS means that every check was made
+/// and passed. `Fail`, then `Marginal`, then `NoData`, then `Pass`.
+pub fn worst(statuses: impl IntoIterator<Item = Status>) -> Status {
+    let rank = |s: &Status| match s {
+        Status::Pass => 0,
+        Status::NoData => 1,
+        Status::Marginal => 2,
+        Status::Fail => 3,
+    };
     statuses
-        .filter(|s| *s != Status::NoData)
-        .max()
+        .into_iter()
+        .max_by_key(rank)
         .unwrap_or(Status::NoData)
 }
 
@@ -201,6 +210,27 @@ fn temperature_check(what: &str, m: &Material, peak: f64, time: f64, tg_margin: 
             };
         }
     }
+    // Wood, paper and bare laminates have no limit of their own. Where their
+    // strength was measured at this temperature, the strength checks already
+    // allow for the heat.
+    let strength = [
+        "tensile_strength",
+        "flexural_strength",
+        "yield_strength",
+        "compressive_strength",
+    ];
+    if strength.iter().any(|p| m.property_at(p, peak).is_ok()) {
+        return Check {
+            name: format!("{what} temperature"),
+            status: Status::Pass,
+            detail: format!(
+                "peak {}, within the range where the strength of {} is known",
+                c(peak),
+                m.name
+            ),
+            time: Some(time),
+        };
+    }
     Check {
         name: format!("{what} temperature"),
         status: Status::NoData,
@@ -315,14 +345,7 @@ pub fn build(
         if let Some(ps) = ps {
             checks.extend(ps.checks.iter().cloned());
         }
-        // A part's verdict is its worst completed check; it shows NO DATA only
-        // when no check could be made.
-        let status = checks
-            .iter()
-            .map(|c| c.status)
-            .filter(|s| *s != Status::NoData)
-            .max()
-            .unwrap_or(Status::NoData);
+        let status = worst(checks.iter().map(|c| c.status));
         let inner = ph.peak_inner();
         parts.push(PartReport {
             component: ph.component,
@@ -352,13 +375,7 @@ pub fn build(
                 continue;
             }
             let comp = &design.components[ps.component];
-            let status = ps
-                .checks
-                .iter()
-                .map(|c| c.status)
-                .filter(|s| *s != Status::NoData)
-                .max()
-                .unwrap_or(Status::NoData);
+            let status = worst(ps.checks.iter().map(|c| c.status));
             parts.push(PartReport {
                 component: ps.component,
                 name: comp.name.clone(),
@@ -381,12 +398,7 @@ pub fn build(
         }
         parts.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
     }
-    let status = parts
-        .iter()
-        .map(|p| p.status)
-        .filter(|s| *s != Status::NoData)
-        .max()
-        .unwrap_or(Status::NoData);
+    let status = worst(parts.iter().map(|p| p.status));
     Report {
         design: design.name.clone(),
         simulation: design.simulations[sim].name.clone(),

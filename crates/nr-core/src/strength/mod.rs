@@ -1,6 +1,7 @@
 //! Structural checks along the flight: airframe compression and bending,
 //! shell buckling, fin root bending and fin flutter.
 
+use crate::body_freedom;
 use crate::constants::{GAMMA_AIR, R_AIR};
 use crate::design::{Design, Geometry};
 use crate::heating::HeatingResult;
@@ -8,7 +9,7 @@ use crate::loads::LoadResult;
 use crate::materials::{Aliases, Library, Material};
 use crate::report::{Check, Status};
 use crate::safety;
-use crate::structures::{flutter_speed, FinPlanform, Tube};
+use crate::structures::{flutter_speed, FinPlanform, FinSection, Tube};
 use serde::Serialize;
 
 mod fea;
@@ -496,8 +497,10 @@ pub fn analyse(
         }
 
         if let Geometry::FinSet {
+            count,
             shape,
             thickness,
+            cross_section,
             fillet_radius,
             ..
         } = &c.geometry
@@ -633,6 +636,7 @@ pub fn analyse(
                     );
                 }
             }
+            let section = FinSection::from_name(cross_section);
             let planform = FinPlanform {
                 root_chord: root,
                 tip_chord: shape.equivalent_tip_chord(),
@@ -645,12 +649,14 @@ pub fn analyse(
                 .filter(|s| s.fins.iter().any(|f| f.component == ci) && s.velocity > 1.0)
                 .collect();
             match g {
-                Some((g, source)) if root > 0.0 && *thickness > 0.0 && planform.semi_span > 0.0 => {
+                Some((g, ref source))
+                    if root > 0.0 && *thickness > 0.0 && planform.semi_span > 0.0 =>
+                {
                     let worst = attached
                         .iter()
                         .map(|s| {
                             let a = (GAMMA_AIR * R_AIR * s.air_temperature).sqrt();
-                            let vf = flutter_speed(&planform, g, s.pressure, a);
+                            let vf = flutter_speed(&planform, section, g, s.pressure, a);
                             (vf / s.velocity, vf, s.velocity, s.time)
                         })
                         .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -666,10 +672,14 @@ pub fn analyse(
                             name: "fin flutter".into(),
                             status,
                             detail: format!(
-                                "flutter speed {vf:.0} m/s vs flight speed {v:.0} m/s (ratio {:.2}, needs {}); shear modulus {:.2} GPa from {source}; formula scatter 10–20 %",
+                                "flutter speed {vf:.0} m/s vs flight speed {v:.0} m/s (ratio {:.2}, needs {}); shear modulus {:.2} GPa from {source}, {} section; real wings have fluttered up to 31 % below this formula",
                                 vf / v,
                                 opts.flutter_ratio,
-                                g / 1e9
+                                g / 1e9,
+                                match section {
+                                    FinSection::Plate => "flat plate",
+                                    FinSection::Airfoil => "streamlined",
+                                }
                             ),
                             time: Some(time),
                         });
@@ -678,6 +688,108 @@ pub fn analyse(
                 _ => checks.push(no_data(
                     "fin flutter",
                     "no shear modulus for the fin material".into(),
+                    None,
+                )),
+            }
+            // Fins bending while the rocket pitches.
+            let stiffness = mat
+                .ok_or_else(|| "material has no stiffness data in the library".to_string())
+                .and_then(|m| {
+                    property(
+                        m,
+                        &["youngs_modulus", "flexural_modulus"],
+                        temp,
+                        composite_tg(m, opts).as_ref(),
+                    )
+                });
+            let density = mat
+                .and_then(|m| m.property_at("density", temp).ok())
+                .or_else(|| {
+                    c.material
+                        .as_ref()
+                        .filter(|d| d.kind == "bulk")
+                        .map(|d| d.density)
+                });
+            // For an isotropic material G follows from E; it hardly matters
+            // here, because the fin bends rather than twists.
+            let shear = |e: f64| {
+                g.as_ref()
+                    .map_or(e / (2.0 * (1.0 + opts.default_poisson)), |g| g.0)
+            };
+            match (stiffness, density) {
+                (Ok((e, _)), Some(rho))
+                    if root > 0.0 && *thickness > 0.0 && planform.semi_span > 0.0 =>
+                {
+                    let sweep = match shape {
+                        crate::design::FinShape::Trapezoid { sweep, .. } => *sweep,
+                        _ => (root - planform.tip_chord) / 2.0,
+                    };
+                    let fin = body_freedom::Fin::solid(
+                        root,
+                        planform.tip_chord,
+                        sweep,
+                        planform.semi_span,
+                        *thickness,
+                        section,
+                        e,
+                        shear(e),
+                        rho,
+                    );
+                    // The flutter speed goes with 1/√density and little
+                    // else, so the worst moment is at the highest dynamic
+                    // pressure or the highest speed.
+                    let worst = [
+                        attached.iter().max_by(|a, b| a.q.total_cmp(&b.q)),
+                        attached
+                            .iter()
+                            .max_by(|a, b| a.velocity.total_cmp(&b.velocity)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(|s| {
+                        let body = body_freedom::Body {
+                            mass: s.mass,
+                            inertia: s.pitch_inertia,
+                            fin_aft: c.x + 0.5 * root - s.cg,
+                            fins: f64::from(*count),
+                        };
+                        let a = (GAMMA_AIR * R_AIR * s.air_temperature).sqrt();
+                        let rho = s.pressure / (R_AIR * s.air_temperature);
+                        // No crossing found: no flutter at any speed.
+                        let vf = fin
+                            .flutter_in_flight(&body, rho, a)
+                            .map_or(f64::INFINITY, |f| f.0);
+                        (vf, s)
+                    })
+                    .min_by(|a, b| (a.0 / a.1.velocity).total_cmp(&(b.0 / b.1.velocity)));
+                    if let Some((vf, s)) = worst {
+                        let v = s.velocity;
+                        note_util(v * opts.flutter_ratio / vf);
+                        let found = if vf.is_finite() {
+                            format!(
+                                "fins would flap with the rocket pitching at {vf:.0} m/s vs flight speed {v:.0} m/s (ratio {:.2}, needs {})",
+                                vf / v,
+                                opts.flutter_ratio
+                            )
+                        } else {
+                            "no speed found at which the fins would flap with the rocket pitching"
+                                .into()
+                        };
+                        checks.push(Check {
+                            name: "fin and body flutter".into(),
+                            status: safety::flutter_verdict(vf, v, opts.flutter_ratio).into(),
+                            detail: format!(
+                                "{found}; fin bending {:.0} Hz; two NACA flights did this 23–29 % above the calculated speed",
+                                fin.bending_hz
+                            ),
+                            time: Some(s.time),
+                        });
+                    }
+                }
+                (Err(e), _) => checks.push(no_data("fin and body flutter", e, None)),
+                _ => checks.push(no_data(
+                    "fin and body flutter",
+                    "no density for the fin material".into(),
                     None,
                 )),
             }

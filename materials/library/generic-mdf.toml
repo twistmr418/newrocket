@@ -1,0 +1,29 @@
+id = "generic-mdf"
+name = "MDF, medium-density fibreboard (generic)"
+category = "wood"
+description = "Generic class entry for medium-density fibreboard, used for low-cost fins, rings and plates. Values are the weakest of eight mills."
+
+[sources.wood-handbook-12]
+title = "Cai, Z. and Ross, R. J. (2010), Mechanical Properties of Wood-Based Composite Materials, chapter 12 of the Wood Handbook (FPL-GTR-190), USDA Forest Products Laboratory, tables 12-1 and 12-6"
+url = "https://research.fs.usda.gov/treesearch/37420"
+accessed = "2026-12-21"
+
+[properties.density]
+unit = "kg/m^3"
+value = 800.0
+source = "wood-handbook-12"
+note = "Table 12-1 gives specific gravity 0.7-0.9; the middle is used."
+
+[properties.flexural_strength]
+unit = "Pa"
+value = 2.32e+07
+basis = "minimum"
+source = "wood-handbook-12"
+note = "Modulus of rupture, lowest of eight mills in table 12-6 (23.2-39.3 MPa). Table 12-1 gives 35.85 MPa as typical."
+
+[properties.flexural_modulus]
+unit = "Pa"
+value = 2.98e+09
+basis = "minimum"
+source = "wood-handbook-12"
+note = "Modulus of elasticity in bending, lowest of eight mills in table 12-6 (2.98-4.38 GPa). Table 12-1 gives 3.59 GPa as typical."

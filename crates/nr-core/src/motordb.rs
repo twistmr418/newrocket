@@ -155,7 +155,7 @@ impl MotorDb {
         let want = norm(&m.designation);
         let maker = norm(&m.manufacturer);
         let maker_ok = |e: &Entry| {
-            maker.is_empty() || {
+            maker.is_empty() || same_maker(&maker, &norm(&e.motor.manufacturer)) || {
                 let name = norm(&e.motor.manufacturer);
                 let abbrev = e.abbrev.as_deref().map(norm).unwrap_or_default();
                 name == maker
@@ -175,7 +175,17 @@ impl MotorDb {
         };
         let by_name = |e: &&Entry| norm(&e.motor.designation) == want;
         let by_common = |e: &&Entry| e.common_name.as_deref().map(norm) == Some(want.clone());
-        for pick in [&by_name as &dyn Fn(&&Entry) -> bool, &by_common] {
+        // Same maker, size, class and thrust under another spelling, as in
+        // CTI's `4895L1395-P` and RASP's `L1395-BS`. Only with a known size.
+        let core = class_and_thrust(&m.designation);
+        let by_core = |e: &&Entry| {
+            !maker.is_empty()
+                && m.diameter > 0.0
+                && m.length > 0.0
+                && core.is_some()
+                && class_and_thrust(&e.motor.designation) == core
+        };
+        for pick in [&by_name as &dyn Fn(&&Entry) -> bool, &by_common, &by_core] {
             let best = self
                 .entries
                 .iter()
@@ -198,12 +208,42 @@ impl MotorDb {
 /// Motor files are often Latin-1; their numbers are ASCII either way.
 fn read_text(p: &Path) -> Result<String, String> {
     let b = std::fs::read(p).map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&b).into_owned())
+    let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b);
+    Ok(String::from_utf8_lossy(b).into_owned())
 }
 
 fn ext(p: &Path) -> Option<&'static str> {
     let e = p.extension()?.to_str()?.to_ascii_lowercase();
     ["eng", "rse", "db"].into_iter().find(|x| *x == e)
+}
+
+/// RASP files name makers by the codes of the certification lists.
+fn same_maker(a: &str, b: &str) -> bool {
+    const CODES: [(&str, &str); 8] = [
+        ("at", "aerotech"),
+        ("cti", "cesaronitechnology"),
+        ("amw", "animalmotorworks"),
+        ("ctr", "contrailrockets"),
+        ("hyp", "hypertek"),
+        ("lr", "lokiresearch"),
+        ("kba", "kosdonbyaerotech"),
+        ("gr", "gorillarocketmotors"),
+    ];
+    let full = |s: &str| {
+        CODES
+            .iter()
+            .find(|(code, _)| *code == s)
+            .map_or(s.to_string(), |(_, name)| name.to_string())
+    };
+    full(a) == full(b)
+}
+
+/// Letter and average thrust: `L1395` from `4895L1395-P` or `L1395-BS`.
+fn class_and_thrust(designation: &str) -> Option<String> {
+    let d = designation.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits: String = d.chars().skip(1).take_while(char::is_ascii_digit).collect();
+    let letter = d.chars().next().filter(char::is_ascii_uppercase)?;
+    (!digits.is_empty()).then(|| format!("{letter}{digits}"))
 }
 
 fn norm(s: &str) -> String {
@@ -406,6 +446,31 @@ mod tests {
             delay: None,
             ignition: None,
         }
+    }
+
+    #[test]
+    fn same_motor_under_another_spelling() {
+        assert_eq!(class_and_thrust("4895L1395-P").as_deref(), Some("L1395"));
+        assert_eq!(class_and_thrust("L1395-BS").as_deref(), Some("L1395"));
+        assert_eq!(class_and_thrust("I600R").as_deref(), Some("I600"));
+        assert_eq!(class_and_thrust("P-5"), None);
+        assert!(same_maker("cti", "cesaronitechnology"));
+        assert!(!same_maker("at", "cti"));
+        let curve = "L1395-BS 75 621 0 2.475 4.323 CTI\n0.02 100\n3.4 0\n";
+        let mut db = MotorDb::default();
+        db.entries.push(Entry {
+            motor: motor::parse_eng(curve).unwrap().remove(0),
+            abbrev: None,
+            common_name: None,
+            data_source: String::new(),
+            origin: String::new(),
+            priority: 0,
+        });
+        let mut m = mounted("Cesaroni Technology", "4895L1395-P", 0.075);
+        m.length = 0.621;
+        assert!(db.find(&m).is_some());
+        m.diameter = 0.098;
+        assert!(db.find(&m).is_none());
     }
 
     #[test]

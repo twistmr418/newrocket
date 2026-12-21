@@ -73,7 +73,7 @@ fn flat_plate_heating(
     Ok((r.h, r.q_conv))
 }
 
-/// Fin flutter speed in m/s (Peak of Flight 291 formula).
+/// Fin flutter speed in m/s for a flat-plate fin (Peak of Flight 291 formula).
 #[pyfunction]
 fn flutter_speed(
     root_chord: f64,
@@ -90,7 +90,13 @@ fn flutter_speed(
         semi_span,
         thickness,
     };
-    structures::flutter_speed(&fin, shear_modulus, pressure, speed_of_sound)
+    structures::flutter_speed(
+        &fin,
+        structures::FinSection::Plate,
+        shear_modulus,
+        pressure,
+        speed_of_sound,
+    )
 }
 
 /// Margin of safety: allowable / (FS * applied) - 1.

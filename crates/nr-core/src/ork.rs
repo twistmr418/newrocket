@@ -363,6 +363,30 @@ fn assembly_length(n: Node) -> f64 {
     end
 }
 
+/// Front radius of the next outside part with a radius of its own, in this
+/// stage or the ones behind it: what an `auto` radius follows when nothing
+/// ahead sets it.
+fn next_body_radius(c: Node) -> Option<f64> {
+    let own = |n: Node| match n.tag_name().name() {
+        "bodytube" if !is_auto(n, "radius") => num(n, "radius"),
+        "transition" if !is_auto(n, "foreradius") => num(n, "foreradius"),
+        _ => None,
+    };
+    let here = c.next_siblings().skip(1).find_map(own);
+    here.or_else(|| {
+        let stage = c.ancestors().find(|a| a.tag_name().name() == "stage")?;
+        stage
+            .next_siblings()
+            .skip(1)
+            .filter_map(|s| {
+                s.children()
+                    .find(|n| n.tag_name().name() == "subcomponents")
+            })
+            .find_map(|s| s.children().find_map(own))
+    })
+    .filter(|r| *r > 0.0)
+}
+
 fn fin_points(n: Node) -> Option<Vec<[f64; 2]>> {
     let pts: Vec<[f64; 2]> = child(n, "finpoints")?
         .children()
@@ -881,7 +905,7 @@ impl Builder {
         match kind {
             // A `filled` nose or transition is solid: its wall is as thick as its radius.
             "nosecone" => {
-                let aft_radius = auto_radius("aftradius", prev_r, w);
+                let aft_radius = auto_radius("aftradius", next_body_radius(c).or(prev_r), w);
                 Geometry::NoseCone {
                     shape: text(c, "shape").unwrap_or("ogive").into(),
                     shape_parameter: num(c, "shapeparameter").unwrap_or(1.0),
@@ -892,7 +916,7 @@ impl Builder {
             }
             "transition" => {
                 let fore_radius = auto_radius("foreradius", prev_r, w);
-                let aft_radius = auto_radius("aftradius", prev_r, w);
+                let aft_radius = auto_radius("aftradius", next_body_radius(c).or(prev_r), w);
                 Geometry::Transition {
                     shape: text(c, "shape").unwrap_or("conical").into(),
                     fore_radius,
@@ -905,7 +929,7 @@ impl Builder {
                 }
             }
             "bodytube" => Geometry::Tube {
-                outer_radius: auto_radius("radius", prev_r, w),
+                outer_radius: auto_radius("radius", prev_r.or_else(|| next_body_radius(c)), w),
                 thickness,
             },
             "launchlug" => Geometry::Tube {

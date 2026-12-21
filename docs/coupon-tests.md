@@ -10,10 +10,10 @@ Still missing, and the test that settles each:
 
 | Gap | Used for | Test |
 | --- | --- | --- |
-| In-plane shear modulus of G10/FR-4 | Fin flutter (torsion stiffness) | [Strip torsion](#1-shear-modulus-strip-torsion) |
+| In-plane shear modulus of your own G10/FR-4 (the library uses a close relative's) | Fin flutter (torsion stiffness) | [Strip torsion](#1-shear-modulus-strip-torsion) |
 | Hot strength of paper tubes and cardboard | Body tube and fin checks above 40 °C | [Hot three-point bend](#2-hot-strength-three-point-bend-in-an-oven) |
-| Hot strength of wood above 50 °C (balsa, plywood, basswood) | Fin and centering-ring checks | Hot three-point bend |
-| Hot strength of printed PLA above 40 °C | Printed fins, nose cones, rail guides | Hot three-point bend |
+| Hot strength of wood above 100 °C (balsa, plywood, basswood) | Fin and centering-ring checks | Hot three-point bend |
+| Hot strength of printed PLA above 50 °C | Printed fins, nose cones, rail guides | Hot three-point bend |
 
 Published work that may hold these numbers, which this project could not
 download to check: Kasen, MacDonald, Beekman and Schramm (1980), G-10CR and

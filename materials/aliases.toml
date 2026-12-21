@@ -51,6 +51,14 @@ pattern = "plywood"
 material = "generic-hardwood"
 
 [[alias]]
+pattern = "mdf"
+material = "generic-mdf"
+
+[[alias]]
+pattern = "medium density fib"
+material = "generic-mdf"
+
+[[alias]]
 pattern = "basswood"
 material = "generic-hardwood"
 

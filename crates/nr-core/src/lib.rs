@@ -47,6 +47,7 @@ pub mod turbulence;
 pub mod validation;
 
 /// Physical constants used across modules.
+pub mod body_freedom;
 pub mod check;
 pub mod conduction;
 pub mod presets;

@@ -524,6 +524,7 @@ fn modal_flutter_vs_tn4197() {
             semi_span: 0.08,
             thickness: 0.0016,
         },
+        nr_core::structures::FinSection::Plate,
         g,
         air.pressure,
         air.speed_of_sound,
