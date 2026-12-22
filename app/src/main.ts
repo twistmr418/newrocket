@@ -9,6 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Stage, BODY_COLOURS, type CamMode } from "./stage";
 import type { ColourMode } from "./rocket";
+import { Timeline } from "./timeline";
 import { Replay, windProfile, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
 import { FlightPlots, type PlotSpan } from "./plots";
@@ -65,10 +66,12 @@ const state = {
 };
 
 const stage = new Stage($("stage"));
+const timeline = new Timeline($("track"));
 // For scripts/preview.cjs, which inspects the scene in UI checks.
 (window as unknown as { __stage: Stage }).__stage = stage;
 // For the end-to-end tests.
 (window as unknown as { __state: unknown }).__state = state;
+(window as unknown as { __seek: unknown }).__seek = (t: number) => seek(t);
 
 // ---------- helpers ----------
 
@@ -193,7 +196,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   }
   stage.setRocket(stage.makeRocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
   $("welcome").hidden = true;
-  for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
+  for (const id of ["tree", "inspector", "dock", "file", "edgeLeft", "edgeRight"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
@@ -1665,6 +1668,7 @@ function applyMode(mode: Mode) {
   $("dock").classList.toggle("compact", $("timeline").hidden);
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
   $<HTMLInputElement>("scrub").value = "0";
+  timeline.cursor(0);
   legend(mode);
   updatePlayIcon();
   renderTelemetry(null);
@@ -1789,6 +1793,7 @@ async function startFlight() {
   if (state.mode !== "flight" || !stage.rocket) return;
   const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
   state.replay = new Replay(state.flight, stage, recovery, state.ws.launch);
+  timeline.set(state.flight, state.replay.duration);
   state.clock = 0;
   restartDirector();
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
@@ -1959,7 +1964,8 @@ function resume() {
 function seek(t: number) {
   state.clock = t;
   const d = duration();
-  $<HTMLInputElement>("scrub").value = String(d > 0 ? Math.round((t / d) * 1000) : 0);
+  $<HTMLInputElement>("scrub").value = String(d > 0 ? (t / d) * 1000 : 0);
+  timeline.cursor(t);
   renderClock(t);
   const r = stage.rocket;
   const sc = state.check?.scene ?? null;
@@ -2068,6 +2074,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data
     applyMode(b.dataset.mode as Mode);
   });
 }
+const CAMS: CamMode[] = ["director", "cinematic", "range", "chase", "onboard", "side", "free"];
+
 function setCam(cam: CamMode) {
   stage.setCamMode(cam);
   for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) b.setAttribute("aria-checked", String(b.dataset.cam === cam));
@@ -2129,6 +2137,32 @@ $("sim").addEventListener("change", async () => {
     applyMode("model");
     applyMode("flight");
   }
+});
+
+// ---------- room for the 3D view ----------
+
+/** Fold a side panel away, or bring it back; remembered between sessions. */
+function fold(side: "left" | "right", away = !document.body.classList.contains(`no-${side}`)) {
+  document.body.classList.toggle(`no-${side}`, away);
+  localStorage.setItem(`nr.fold.${side}`, away ? "1" : "");
+}
+for (const side of ["left", "right"] as const) if (localStorage.getItem(`nr.fold.${side}`)) fold(side, true);
+$("foldLeft").addEventListener("click", () => fold("left", true));
+$("edgeLeft").addEventListener("click", () => fold("left", false));
+$("edgeRight").addEventListener("click", () => fold("right", false));
+
+let awake = 0;
+/** Nothing but the picture: every panel out of the way until Tab or Escape. */
+function bare(on: boolean) {
+  document.body.classList.toggle("bare", on);
+  $("showUi").hidden = !on;
+  if (on) toast("Panels hidden. Press Tab to bring them back.", "info", 2200);
+}
+$("showUi").addEventListener("click", () => bare(false));
+$("view").addEventListener("pointermove", () => {
+  $("showUi").classList.add("awake");
+  clearTimeout(awake);
+  awake = window.setTimeout(() => $("showUi").classList.remove("awake"), 1600);
 });
 
 // ---------- commands and keys ----------
@@ -2263,11 +2297,22 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "m" && !mod) {
     materials.open(state.library);
   } else if (e.key === "Escape") {
-    select(null);
+    if (document.body.classList.contains("bare")) bare(false);
+    else select(null);
+  } else if (e.key === "Tab" && document.activeElement === document.body) {
+    e.preventDefault();
+    bare(!document.body.classList.contains("bare"));
+  } else if (e.key === "[") {
+    fold("left");
+  } else if (e.key === "]") {
+    fold("right");
+  } else if (["1", "2", "3", "4"].includes(e.key) && !$("maps").hidden) {
+    setMap((["look", "heat", "stress", "verdict"] as const)[Number(e.key) - 1]);
   } else if (k === "f") {
     stage.frame(state.selected);
   } else if (k === "c" && state.mode === "flight") {
-    setCam(stage.camMode === "director" ? "chase" : "director");
+    const i = CAMS.indexOf(stage.camMode);
+    setCam(CAMS[(i + (e.shiftKey ? CAMS.length - 1 : 1)) % CAMS.length]);
   } else if (e.key === " " && state.mode === "flight") {
     e.preventDefault();
     $("play").click();

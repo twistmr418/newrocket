@@ -113,6 +113,7 @@ export class FlightCameras {
   private side = new Damped();
   private heading = new Damped();
   private wide = new Damped1();
+  private mid = new Damped();
   private shot = "";
   private lastAt: THREE.Vector3 | null = null;
   private t0 = 0;
@@ -129,7 +130,7 @@ export class FlightCameras {
 
   private release() {
     this.grabbed = false;
-    this.aim.live = this.fov.live = this.side.live = this.heading.live = this.wide.live = false;
+    this.aim.live = this.fov.live = this.side.live = this.heading.live = this.wide.live = this.mid.live = false;
     this.lastAt = null;
   }
 
@@ -214,6 +215,11 @@ export class FlightCameras {
     }
   }
 
+  /** Between the airframe and its open parachute; shifts gently as one fills or the next takes over. */
+  private middle(dt: number, s: Subject): THREE.Vector3 {
+    return this.mid.to(s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : new THREE.Vector3(), 0.9, dt);
+  }
+
   /**
    * An operator with a long lens on a tripod: pans to the rocket and zooms to
    * hold its size, a little behind fast moves, and pulls out when a parachute opens.
@@ -229,11 +235,9 @@ export class FlightCameras {
     const dir = off.clone().negate().add(lift).normalize();
     const aim = this.aim.to(dir, 0.2, dt).clone().normalize();
     const cap = rad(this.fov.live ? Math.exp(this.fov.v) : fov) / 6;
+    // However fast the move, the rocket stays in the frame; it nears that limit gently.
     const lag = aim.angleTo(dir);
-    if (lag > cap) {
-      aim.copy(dir.clone().lerp(aim, cap / lag).normalize());
-      this.aim.v.copy(aim);
-    }
+    if (lag > 1e-6) aim.copy(dir.clone().lerp(aim, (cap * Math.tanh(lag / cap)) / lag).normalize());
     p.fov = Math.exp(this.fov.to(Math.log(fov), 0.35, dt));
     p.off.copy(off);
     p.aim.copy(off).addScaledVector(aim, d);
@@ -263,7 +267,7 @@ export class FlightCameras {
     const v = side.clone().cross(a).normalize();
     const tilt = s.rig > 0 ? Math.PI / 2 : CHASE_TILT;
     c.up.copy(a).multiplyScalar(Math.sin(tilt)).addScaledVector(v, Math.cos(tilt)).normalize();
-    if (s.canopy) c.aim.copy(s.canopy).sub(s.at).multiplyScalar(0.5);
+    c.aim.copy(this.middle(dt, s));
     return mix(ground, c, e);
   }
 
@@ -280,7 +284,7 @@ export class FlightCameras {
     const under = s.rig > 0 ? 0.1 : -0.34 * smooth(5, 60, s.velocity.y);
     const reach = Math.exp(this.wide.to(Math.log(s.length * 2.5 + s.rig * 1.7), 0.9, dt));
     p.off.copy(back).multiplyScalar(reach).addScaledVector(Y, reach * (under + 0.12));
-    if (s.canopy) p.aim.copy(s.canopy).sub(s.at).multiplyScalar(0.5);
+    p.aim.copy(this.middle(dt, s));
     p.fov = this.fov.to(36 + 12 * smooth(20, 260, speed), 0.8, dt);
     return p;
   }
