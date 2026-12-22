@@ -236,7 +236,13 @@ fn structural(
                         b.at.iter()
                             .map(|&k| {
                                 let j = loads.station(b.x[k]);
-                                sig(f(&b.tube[k], s.axial[j], s.moment[j]), 5)
+                                let v = f(&b.tube[k], s.axial[j], s.moment[j]);
+                                // Under a thousandth of a pascal is only rounding.
+                                if v.abs() < 1e-3 {
+                                    0.0
+                                } else {
+                                    sig(v, 5)
+                                }
                             })
                             .collect()
                     })

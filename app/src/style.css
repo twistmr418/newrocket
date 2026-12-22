@@ -156,7 +156,8 @@ body:not(.no-left) .edge.l, body:not(.no-right) .edge.r, body.bare .edge { displ
 .title-input:hover { border-color: var(--line-2); }
 .title-input:focus { border-color: var(--accent); outline: none; background: var(--field); }
 .sub { color: var(--muted); }
-.right > .sub:first-of-type { margin: 4px 0 0; }
+.right > .sub:first-of-type { margin: 4px 0 14px; }
+.right > .sub:first-of-type + h3 { margin-top: 0; }
 .tool-row { position: relative; display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 30px 9px 10px; text-align: left; border-radius: var(--r-md); }
 .tool-row b { display: block; font-weight: 600; font-size: 13.5px; }
 .tool-row span { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }

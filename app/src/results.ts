@@ -170,6 +170,13 @@ export class Results {
     this.stage.setInset(this.numbers ? this.panel.parentElement!.offsetWidth + 12 : 0);
   }
 
+  /** Take the readings off the model and leave the panel to someone else. */
+  pause() {
+    this.scene = null;
+    this.layer.classList.remove("on");
+    this.stage.setInset(0);
+  }
+
   /** The flight has moved on. */
   seek(t: number) {
     this.t = t;

@@ -560,7 +560,7 @@ function renderFlightPanel() {
       <div class="readout"><b>${Number.isFinite(sm.maxaltitude) ? fmt.mH(sm.maxaltitude) : "–"}</b><span>Apogee</span></div>
       <div class="readout"><b>${Number.isFinite(sm.maxvelocity) ? `${speed.num(sm.maxvelocity)}<small>${speed.unit()}</small>` : "–"}</b><span>Top speed</span></div>
       <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
-      <div class="readout"><b>${n("flighttime", 1)}<small>s</small></b><span>Flight time</span></div>
+      <div class="readout"><b>${(Number.isFinite(sm.flighttime) ? sm.flighttime : f.branches[0]?.columns.time?.at(-1) ?? NaN).toFixed(1).replace("NaN", "–")}<small>s</small></b><span>Flight time</span></div>
     </div>
     <div class="modes plot-span" role="radiogroup" aria-label="Part of the flight to plot">
       ${(["ascent", "all", "descent"] as PlotSpan[]).map((k) => `<button role="radio" data-span="${k}" aria-checked="${k === plotSpan()}">${{ ascent: "Ascent", all: "Whole flight", descent: "Descent" }[k]}</button>`).join("")}
@@ -1663,7 +1663,12 @@ function placeRocket(ws: Workspace, sweep: boolean) {
 
 /** Paint the chosen map on the rocket at the present moment, with its scale. */
 function paint() {
-  if (state.mode === "landings") return;
+  if (state.mode === "landings") {
+    // The landing map has a summary of its own in the same place.
+    if (!landingsData) results.show("look", null, null);
+    else results.pause();
+    return;
+  }
   const sc = state.check?.scene ?? null;
   results.show(sc ? state.map : "look", sc, state.mode === "flight" ? state.clock : null);
   stage.invalidate();
