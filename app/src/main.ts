@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Stage, BODY_COLOURS, type CamMode } from "./stage";
-import { Rocket, type ColourMode } from "./rocket";
+import type { ColourMode } from "./rocket";
 import { Replay, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
 import { FlightPlots, type PlotSpan } from "./plots";
@@ -65,7 +65,6 @@ const state = {
 };
 
 const stage = new Stage($("stage"));
-stage.setBloom(0.25);
 // For scripts/preview.cjs, which inspects the scene in UI checks.
 (window as unknown as { __stage: Stage }).__stage = stage;
 // For the end-to-end tests.
@@ -192,7 +191,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
+  stage.setRocket(stage.makeRocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
   $("welcome").hidden = true;
   for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
@@ -1213,7 +1212,7 @@ async function loadCad(ws: Workspace) {
     }
   }
   if (state.ws !== ws || state.replay) return;
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), false);
+  stage.setRocket(stage.makeRocket(ws.geometry, cadFor(ws), loadDecal), false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
 }
@@ -1631,7 +1630,6 @@ function setMap(map: MapKind) {
   if (r) {
     const cm = colourFor(state.mode);
     r.colour(cm, state.check?.scene ?? null, state.mode === "flight" ? state.clock : null);
-    stage.setBloom(cm === "heat" ? 0.6 : 0.25);
   }
   state.pauseAt = state.mode === "flight" ? peakMoment() : null;
   legend(state.mode);
@@ -1661,7 +1659,6 @@ function applyMode(mode: Mode) {
   const cm = colourFor(mode);
   r.setXray(mode === "xray");
   r.colour(cm, sc, mode === "flight" ? state.clock : null);
-  stage.setBloom(cm === "heat" ? 0.6 : 0.25);
   $("timeline").hidden = mode !== "flight";
   $("telemetry").hidden = mode !== "flight";
   $("maps").hidden = !sc || mode === "landings";
@@ -1813,7 +1810,7 @@ function stopFlight() {
   stage.stopFollow();
   state.playing = false;
   if (state.ws) {
-    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
+    stage.setRocket(stage.makeRocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
     stage.rocket?.select(state.selected);
   }
   stage.toHero();

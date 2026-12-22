@@ -31,6 +31,15 @@ export const STRESS: Ramp = [
   [1.0, "#dc3c3d"],
 ];
 
+/** Turbo (Google Research, 2019): the engineer's blue-to-red scale, evened out so equal steps look equal. */
+export const TURBO: Ramp = [
+  [0.0, "#30123b"], [0.071, "#4145ab"], [0.143, "#4675ed"], [0.214, "#39a2fc"], [0.286, "#1bcfd4"], [0.357, "#24eca6"], [0.429, "#61fc6c"],
+  [0.5, "#a4fc3b"], [0.571, "#d1e834"], [0.643, "#f3c63a"], [0.714, "#fe9b2d"], [0.786, "#f36315"], [0.857, "#d93806"], [0.929, "#b11901"], [1.0, "#7a0402"],
+];
+
+/** Share of strength shown by the STRESS ramp, on a log scale: 1 % to 100 %. */
+export const utilSpan: [number, number] = [0.01, 1];
+
 /**
  * Temperature range the heat ramp spans: the flight's own range, but at
  * least 40 K wide, so a flight that barely warms reads as cool rather than
@@ -38,16 +47,6 @@ export const STRESS: Ramp = [
  */
 export function heatSpan([lo, hi]: [number, number]): [number, number] {
   return [lo, Math.max(hi, lo + 40)];
-}
-
-/** Glow from absolute temperature: none below 60 °C, full by about 310 °C. */
-export function heatGlow(kelvin: number): number {
-  return Math.max(0, Math.min(1, (kelvin - 333.15) / 250));
-}
-
-/** Position on the STRESS ramp for a utilisation: 1 % → 0, 10 % → 0.5, 100 % → 1. */
-export function stressPosition(u: number): number {
-  return Math.max(0, Math.min(1, (Math.log10(Math.max(u, 1e-6)) + 2) / 2));
 }
 
 export const STATUS: Record<string, string> = {

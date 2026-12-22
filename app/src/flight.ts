@@ -108,8 +108,7 @@ export class Replay {
     }
     // Exhaust smoke from lift-off to burn-out.
     const burnout = main.events.find((e) => norm(e.kind) === "burnout")?.time ?? 0;
-    const smoke = this.t.findIndex((v) => v > burnout);
-    stage.setTrails(this.branchPaths, BODY_COLOURS, smoke < 0 ? 0 : smoke);
+    stage.setTrails(this.branchPaths, BODY_COLOURS);
     stage.revealTrails(this.branchPaths.map(() => 0));
   }
 
@@ -182,7 +181,6 @@ export class Replay {
       }
     }
     const thrust = at(this.t, col(main, "thrust"), t);
-    r?.setPlume(thrust / this.maxThrust, performance.now() / 1000);
     s.showRail(t < 1.5 || y < 2);
     const counts = this.branchTimes.map((ts) => {
       const i = ts.findIndex((v) => v > t);
@@ -215,7 +213,6 @@ export class Replay {
     this.stage.carrier.position.set(0, 0, 0);
     this.stage.carrier.quaternion.identity();
     this.last.identity();
-    this.stage.rocket?.setPlume(0, 0);
     for (const c of this.canopies) {
       c.group.visible = false;
       c.group.parent?.remove(c.group);

@@ -192,8 +192,13 @@ export interface Station {
   span: number | null;
   peak: number;
   history: [number, number][];
+  /** Temperature half way through and inside the wall, K, and heat flowing
+   * into the surface, W/m², at the times of `history`. */
+  mid?: number[];
+  inner?: number[];
+  flux?: number[];
   /** The station round the body, windward (azimuth 0) to leeward (π). */
-  around?: { azimuth: number; peak: number; surface: number[] }[];
+  around?: { azimuth: number; peak: number; surface: number[]; mid?: number[]; inner?: number[]; flux?: number[] }[];
 }
 
 export interface ScenePart {
@@ -207,6 +212,18 @@ export interface ScenePart {
   checks: { name: string; status: Status; detail: string }[];
   stations: Station[];
   util_profile: [number, number][];
+  /** Peak stress along the part: [x, Pa]. */
+  stress_profile?: [number, number][];
+  /** Lowest allowable stress the profile is judged against, Pa. */
+  allowable?: number | null;
+  /** Stress through the flight at each section, Pa, compression positive:
+   * from the axial load, and the extra from bending on the sheltered side. */
+  stress?: { time: number[]; x: number[]; axial: number[][]; bending: number[][] };
+  /** Fin bending stress at the root through the flight, Pa, and its share of that out along the span. */
+  fin?: { time: number[]; stress: number[]; along: [number, number][] };
+  /** Finite-element stress per element: [x or chord share, angle or span share, Pa]. */
+  fe_map?: [number, number, number][];
+  fe_allowable?: number | null;
 }
 
 export interface SceneData {
@@ -219,6 +236,11 @@ export interface SceneData {
   factor_of_safety: number;
   temperature_range: [number, number];
   peak_range: [number, number];
+  /** Largest and smallest heat flux into the skin over the flight, W/m². */
+  flux_peak?: number;
+  flux_min?: number;
+  /** Sideways bending of the airframe through the flight: w[time][x], m. */
+  deflection?: { time: number[]; x: number[]; w: number[][]; note?: string } | null;
   flight_end: number;
   parts: ScenePart[];
 }

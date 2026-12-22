@@ -3,17 +3,18 @@
 // a recognisable model for each, sized to the bay it sits in.
 
 import * as THREE from "three";
+import { LOOKS, type Look } from "./gfx/materials";
 import type { GeoPart } from "./types";
 
 export interface Hardware {
   meshes: THREE.Mesh[];
-  look: THREE.MeshPhysicalMaterialParameters;
+  look: Look;
   /** Seen from outside the rocket (a motor retainer), not only in the cut-away. */
   external: boolean;
 }
 
-const STEEL: THREE.MeshPhysicalMaterialParameters = { color: "#b9bec6", metalness: 1, roughness: 0.32, clearcoat: 0.3 };
-const ZINC: THREE.MeshPhysicalMaterialParameters = { color: "#d6d2c4", metalness: 1, roughness: 0.38 };
+const STEEL = LOOKS.steel;
+const ZINC = LOOKS.zinc;
 
 /** A loop with a threaded shank and a nut: the loop's centre at the origin, shank along −y. */
 function eyeBolt(r: number): THREE.BufferGeometry[] {
@@ -135,18 +136,16 @@ export function hardware(p: GeoPart, L: number, bayR: number, parent: GeoPart | 
     const knurl = new THREE.CylinderGeometry(ro * 1.04, ro * 1.04, h * 0.5, 24, 1, true);
     knurl.translate(0, -h * 0.15, 0);
     const meshes = place([body, lip, knurl], aft + h / 2);
-    return { meshes, look: { color: "#c5372e", metalness: 0.9, roughness: 0.35, clearcoat: 0.6 }, external: true };
+    return { meshes, look: { ...LOOKS.anodised, color: "#b3261c" }, external: true };
   }
   if (/nomex|blanket|protector|deployment ?bag|d-?bag/.test(n)) {
     const l = Math.max(len, bayR * 2.2);
-    return { meshes: place(blanket(l, bayR), L - (p.x + l / 2)), look: { color: "#e8a33b", roughness: 0.85, sheen: 1, sheenColor: new THREE.Color("#ffd28a") }, external: false };
+    return { meshes: place(blanket(l, bayR), L - (p.x + l / 2)), look: LOOKS.nomex, external: false };
   }
   if (p.kind === "shockcord" || /kevlar|aramid|tubular nylon|shock ?cord|harness|tether|elastic/.test(n)) {
     const kevlar = /kevlar|aramid/.test(`${n} ${p.material ?? ""}`.toLowerCase());
     const l = Math.max(len, bayR * 3);
-    const look: THREE.MeshPhysicalMaterialParameters = kevlar
-      ? { color: "#e3c04a", roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color("#fff0a8") }
-      : { color: "#2c3038", roughness: 0.75, sheen: 0.5, sheenColor: new THREE.Color("#8890a0") };
+    const look = kevlar ? LOOKS.kevlar : LOOKS.cord;
     return { meshes: place(cordBundle(l, bayR, Math.min(bayR * 0.09, 0.004)), L - (p.x + l / 2)), look, external: false };
   }
   if (/altimeter|flight ?computer|avionics|tracker|gps|telemetry|stratologger|easymini|eggtimer|raven|sled|e-?bay|av-?bay/.test(n)) {
@@ -154,15 +153,15 @@ export function hardware(p: GeoPart, L: number, bayR: number, parent: GeoPart | 
     const board = box(bayR * 1.1, l, 0.0016);
     const chip = box(bayR * 0.35, l * 0.25, 0.003);
     chip.translate(0, l * 0.1, 0.0022);
-    return { meshes: place([board, chip], L - (p.x + l / 2)), look: { color: "#1f6b45", roughness: 0.45, clearcoat: 0.8 }, external: false };
+    return { meshes: place([board, chip], L - (p.x + l / 2)), look: LOOKS.board, external: false };
   }
   if (/battery|lipo|9 ?v/.test(n)) {
     const l = Math.max(len, bayR * 1.2);
-    return { meshes: place([box(bayR * 0.7, l, bayR * 0.45)], L - (p.x + l / 2)), look: { color: "#2c5fa8", roughness: 0.4, clearcoat: 0.6 }, external: false };
+    return { meshes: place([box(bayR * 0.7, l, bayR * 0.45)], L - (p.x + l / 2)), look: { ...LOOKS.plastic, color: "#24508f" }, external: false };
   }
   if (/nose ?weight|ballast|clay|lead|weight/.test(n)) {
     const l = Math.max(len, bayR * 0.6);
-    return { meshes: place([new THREE.CylinderGeometry(bayR * 0.6, bayR * 0.6, l, 32)], L - (p.x + l / 2)), look: { color: "#6d7178", metalness: 0.6, roughness: 0.55 }, external: false };
+    return { meshes: place([new THREE.CylinderGeometry(bayR * 0.6, bayR * 0.6, l, 32)], L - (p.x + l / 2)), look: { ...LOOKS.steel, color: "#6d7178", roughness: 0.6 }, external: false };
   }
   // Anything else stored as a mass: a neutral capsule so it can still be
   // seen and picked in the cut-away.
@@ -170,7 +169,7 @@ export function hardware(p: GeoPart, L: number, bayR: number, parent: GeoPart | 
   const r = Math.min(bayR * 0.5, l / 2);
   return {
     meshes: place([new THREE.CapsuleGeometry(r, Math.max(l - 2 * r, 0.001), 6, 20)], L - (p.x + l / 2)),
-    look: { color: "#9aa0aa", roughness: 0.6 },
+    look: { ...LOOKS.plastic, color: "#9aa0aa" },
     external: false,
   };
 }
