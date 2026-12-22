@@ -377,7 +377,15 @@ impl Design {
                 let label = format!("{} {}", mm.manufacturer, mm.designation);
                 match db.find(&mm) {
                     Some(e) => {
-                        let key = format!("db:{}", e.origin);
+                        // One file can hold many motors, so name the motor too.
+                        let key = format!(
+                            "db:{}#{} {} {:.1}x{:.1}",
+                            e.origin,
+                            e.motor.manufacturer,
+                            e.motor.designation,
+                            e.motor.diameter * 1000.0,
+                            e.motor.length * 1000.0
+                        );
                         self.motor_data
                             .entry(key.clone())
                             .or_insert_with(|| e.motor.clone());

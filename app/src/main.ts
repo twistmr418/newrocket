@@ -938,8 +938,9 @@ const ANCHOR = /eye ?bolt|u-?bolt|quick ?link|swivel|screw ?eye|eye ?nut/i;
 const LB = 4.4482216152605;
 
 /** Which rated part this is: its cord, its shroud lines or its anchor hardware. */
-function ratedKind(p: PartInfo): "cord" | "lines" | "anchor" | null {
+function ratedKind(p: PartInfo): "cord" | "lines" | "anchor" | "nose" | null {
   if (p.kind === "shockcord") return "cord";
+  if (p.kind === "nosecone") return "nose";
   if (p.kind === "parachute") return "lines";
   if (p.kind === "masscomponent" && ANCHOR.test(p.name)) return "anchor";
   return null;
@@ -953,6 +954,10 @@ function ratingSource(p: PartInfo): string {
 
 function currentRating(p: PartInfo): { lib: MaterialInfo | null; newtons: number | null } {
   const src = ratingSource(p);
+  if (p.kind === "nosecone") {
+    const held = /held (\d+(?:\.\d+)?)\s*lb\s*$/i.exec(src)?.[1];
+    return { lib: null, newtons: held ? Number(held) * LB : null };
+  }
   const tag = /\[([a-z0-9._-]+)\]\s*$/i.exec(src)?.[1];
   const lib = tag ? state.library.find((m) => m.id === tag) ?? null : null;
   if (lib?.breaking_load) return { lib, newtons: lib.breaking_load };
@@ -963,6 +968,11 @@ function currentRating(p: PartInfo): { lib: MaterialInfo | null; newtons: number
 function ratingSection(p: PartInfo): string {
   const k = ratedKind(p)!;
   const { lib, newtons } = currentRating(p);
+  if (k === "nose") {
+    return `<h3>Nose cone joint</h3>
+    <div class="material"><div class="build-row rate-row"><span>Pull it takes to come off</span><div class="unit-input"><input id="rateLb" type="number" min="1" step="1" value="${newtons ? (newtons / LB).toFixed(0) : ""}" aria-label="Pull the nose cone joint holds" ${state.ws?.editable ? "" : "disabled"}><span>lb</span></div></div>
+    <p>${newtons ? "The check compares this with the pull as the rocket slows down." : "Drag slows the rocket and can pull the nose cone off. Enter what the shear pins or the fit hold; until then the check assumes a fit that just lifts the rocket."}</p></div>`;
+  }
   const cat = k === "anchor" ? "hardware" : "line";
   const opts = state.library
     .filter((m) => m.category === cat && m.breaking_load)

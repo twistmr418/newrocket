@@ -1103,7 +1103,7 @@ async fn set_rating(
                 "linematerial",
                 f.child_text(&id, "linematerial").unwrap_or_default(),
             ),
-            "masscomponent" => ("name", kind.1.clone()),
+            "masscomponent" | "nosecone" => ("name", kind.1.clone()),
             other => return Err(format!("a {other} has no rated strength")),
         };
         let new = match (&library_id, rating_lb) {
@@ -1125,7 +1125,13 @@ async fn set_rating(
                 } else {
                     base
                 };
-                format!("{base}, {} lb", (lb * 10.0).round() / 10.0)
+                let lb = (lb * 10.0).round() / 10.0;
+                if kind.0 == "nosecone" {
+                    let base = base.trim_end_matches("held").trim_end_matches([',', ' ']);
+                    format!("{base}, held {lb} lb")
+                } else {
+                    format!("{base}, {lb} lb")
+                }
             }
             _ => return Err("give a rated library entry or a breaking load".into()),
         };

@@ -526,7 +526,7 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .paint-pick input[type=color] { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; background: none; cursor: pointer; }
 .paint-pick .link { margin-left: auto; }
 .paint-shine { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
-.paint-shine input { flex: 1; accent-color: var(--accent); }
+.paint-shine input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .decal-row b { color: var(--ink); font-weight: 600; }
 .decal-fields .unit-input span { white-space: nowrap; }
 
