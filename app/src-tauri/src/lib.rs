@@ -1631,10 +1631,28 @@ async fn save_svg(path: String, svg: String) -> Result<(), String> {
 /// Saves a picture or film the window made of the 3D view, sent as base64.
 /// Only files that really are one, so the window cannot write anything else
 /// through this.
-#[cfg_attr(feature = "desktop", tauri::command)]
-async fn save_media(path: String, data: String) -> Result<(), String> {
+/// (The browser preview downloads them itself.)
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn save_media(path: String, data: String, more: bool) -> Result<(), String> {
     let bytes = decode_base64(&data).ok_or("The picture did not arrive whole.")?;
     let name = path.to_ascii_lowercase();
+    if more {
+        // The next piece of a film that was begun just before.
+        use std::io::{Read, Write};
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("{path}: {e}"))?;
+        let mut head = [0; 8];
+        let begun =
+            name.ends_with(".mp4") && f.read_exact(&mut head).is_ok() && &head[4..] == b"ftyp";
+        if !begun {
+            return Err("Only a film being saved can be added to.".into());
+        }
+        return f.write_all(&bytes).map_err(|e| format!("{path}: {e}"));
+    }
     let png = name.ends_with(".png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n");
     let mp4 = name.ends_with(".mp4") && bytes.get(4..8) == Some(b"ftyp");
     if !png && !mp4 {
@@ -1644,6 +1662,7 @@ async fn save_media(path: String, data: String) -> Result<(), String> {
 }
 
 /// Standard base64, padded.
+#[cfg(feature = "desktop")]
 fn decode_base64(s: &str) -> Option<Vec<u8>> {
     let s = s.trim_end_matches('=').as_bytes();
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -1787,6 +1806,7 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "desktop")]
     #[test]
     fn pictures_arrive_whole_and_nothing_else_is_written() {
         assert_eq!(decode_base64("iVBORw0KGgo=").unwrap(), b"\x89PNG\r\n\x1a\n");
@@ -1794,13 +1814,20 @@ mod tests {
         assert!(decode_base64("a b").is_none());
         let dir = std::env::temp_dir().join("nr-save-media");
         std::fs::create_dir_all(&dir).unwrap();
-        let save = |name: &str, data: &str| {
+        let save = |name: &str, data: &str, more: bool| {
             let path = dir.join(name).to_string_lossy().into_owned();
-            block_on(save_media(path, data.into()))
+            tauri::async_runtime::block_on(save_media(path, data.into(), more))
         };
-        assert!(save("a.png", "iVBORw0KGgo=").is_ok());
-        assert!(save("a.sh", "iVBORw0KGgo=").is_err());
-        assert!(save("b.png", "AAEC/w==").is_err());
+        assert!(save("a.png", "iVBORw0KGgo=", false).is_ok());
+        assert!(save("a.sh", "iVBORw0KGgo=", false).is_err());
+        assert!(save("b.png", "AAEC/w==", false).is_err());
+        assert!(save("a.png", "AAEC/w==", true).is_err());
+        assert!(save("c.mp4", "AAAAGGZ0eXA=", false).is_ok());
+        assert!(save("c.mp4", "AAEC", true).is_ok());
+        assert_eq!(
+            std::fs::read(dir.join("c.mp4")).unwrap(),
+            b"\0\0\0\x18ftyp\0\x01\x02"
+        );
     }
 
     pub(super) fn materials() -> Materials {

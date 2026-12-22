@@ -13,6 +13,7 @@ const ICONS = {
   probe: icon(`<path d="M10 17s4.8-4.9 4.8-8.500a4.8 4.8 0 0 0-9.6 0C5.2 12.1 10 17 10 17z"/><circle cx="10" cy="8.4" r="1.6"/>`),
   path: icon(`<path d="M3.5 16.500C5 7.5 8.5 3.8 11 3.800c2.8 0 4.3 4.2 5.5 9.7" stroke-dasharray="2.6 2.2"/><circle cx="3.5" cy="16.5" r="1" fill="currentColor"/>`),
   image: icon(`<path d="M3 6.500h3.300L7.7 4.500h4.600l1.4 2H17v9H3z"/><circle cx="10" cy="10.8" r="2.7"/>`),
+  film: icon(`<path d="M3 5.5h9.5v9H3zM12.5 8.7 17 6.2v7.6l-4.5-2.5"/>`),
   hide: icon(`<path d="M12 3.500h4.500V8M8 16.500H3.500V12M16.3 3.700l-5 5M3.7 16.300l5-5"/>`),
 };
 type Tool = keyof typeof ICONS;
@@ -23,6 +24,7 @@ export interface ViewActions {
   /** Show temperatures if nothing readable is on the model; false when there is no check yet. */
   readings: () => boolean;
   image: () => void;
+  film: () => void;
   hide: () => void;
   say: (text: string) => void;
 }
@@ -76,6 +78,7 @@ export class ViewBar {
     add("path", "Flight path", "L", "Shows or hides the line the rocket flew.", true);
     rule();
     add("image", "Save picture", "K", "Saves this view as a PNG at twice the screen's sharpness.", false);
+    add("film", "Make a film", "R", "Draws the flight frame by frame at full quality and saves it as a video.", false);
     add("hide", "Hide panels", "Tab", "Nothing but the picture, until Tab or Escape.", false);
 
     this.panel = document.createElement("div");
@@ -175,6 +178,9 @@ export class ViewBar {
       case "image":
         this.act.image();
         return;
+      case "film":
+        this.act.film();
+        return;
       case "hide":
         this.act.hide();
         return;
@@ -258,7 +264,7 @@ export class ViewBar {
     };
     for (const [t, b] of this.buttons) {
       if (t in on) b.setAttribute("aria-pressed", String(on[t]));
-      b.hidden = t === "path" ? !this.flight : ["explode", "section", "studio", "frame"].includes(t) && this.flight;
+      b.hidden = t === "path" || t === "film" ? !this.flight : ["explode", "section", "studio", "frame"].includes(t) && this.flight;
     }
     for (const hr of this.bar.querySelectorAll("hr")) {
       // No rule at the top of the bar.

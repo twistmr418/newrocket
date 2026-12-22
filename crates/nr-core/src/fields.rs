@@ -565,6 +565,7 @@ fn fin_bending(shape: &FinShape, thickness: f64) -> (Vec<f64>, Vec<f64>) {
     let (mut share, mut flex) = (Vec::new(), Vec::new());
     let (mut slope, mut w) = (0.0, 0.0);
     let steps = n / (OUT - 1);
+    #[allow(clippy::needless_range_loop)] // `k` counts faces, one more than strips
     for k in 0..=n {
         let y = k as f64 * dy;
         if k % steps == 0 {

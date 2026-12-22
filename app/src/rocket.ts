@@ -893,12 +893,15 @@ export class Rocket {
 
   private refreshVisibility(now = false) {
     const open = this.xray || this.explodeWant > 0.001 || this.solo != null || this.seeThrough || this.split.length > 0;
+    let shown = false;
     for (const pm of this.meshes) {
       const inSolo = !this.solo || this.solo.has(pm.part.index);
       const glass = this.seeThrough && !pm.internal && this.cover(pm.part) && !this.solo;
       const here = !this.gone?.has(pm.part.index);
+      const before = pm.want;
       pm.want = inSolo && !glass && (!pm.internal || open) && here ? 1 : 0;
       pm.ghostWant = (glass || (!inSolo && this.soloGhost && !pm.internal)) && here ? 1 : 0;
+      if (pm.want > before) shown = true;
       if (now) pm.fade = pm.want;
       const cut = this.isCut(pm);
       const was = pm.mat.clippingPlanes?.length ?? 0;
@@ -908,6 +911,8 @@ export class Rocket {
       if (pm.cap) pm.cap.userData.on = cut;
     }
     for (const m of this.motors) m.group.visible = !this.solo;
+    // Parts coming into view need their colours.
+    if (shown && this.last.scene) this.recolour();
   }
 
   private addCap(pm: PartMesh) {
@@ -1049,6 +1054,8 @@ export class Rocket {
     // From outside only the outer face can be seen; the cut-away shows through the wall.
     const skin = !this.xray;
     for (const pm of this.meshes) {
+      // Hidden parts are filled in when they come into view.
+      if (pm.want < 1 && pm.fade < 0.01) continue;
       const sp = byComp.get(pm.part.index);
       for (const mesh of [pm.mesh, pm.cap]) {
         if (!mesh) continue;
@@ -1165,18 +1172,18 @@ export class Rocket {
       return (i) => scale(root * interp(sp.fin!.along, Math.max(0, pos.getX(i)) / span));
     }
     if (sp.stress && t != null) {
-      const { time, x, axial, bending, radius } = sp.stress;
+      const { time, x, axial, bending } = sp.stress;
       if (ended(time, t)) return null;
       const [a, b, f] = bracket(time, t);
       const ax = x.map((_, k) => axial[a][k] + (axial[b][k] - axial[a][k]) * f);
       const be = x.map((_, k) => bending[a][k] + (bending[b][k] - bending[a][k]) * f);
+      const w = this.stressField(mesh, sp.stress, pos);
+      const last = x.length - 1;
       return (i) => {
-        const [p, q, g] = bracket(x, L - pos.getY(i));
-        const r = Math.hypot(pos.getX(i), pos.getZ(i));
-        // Compression is positive; it is greatest on the sheltered side.
-        const edge = radius[p] + (radius[q] - radius[p]) * g;
-        const c = r > 1e-6 ? -Math.cos(this.fromWind(pos.getX(i), pos.getZ(i))) * Math.min(1, r / edge) : 0;
-        const v = ax[p] + (ax[q] - ax[p]) * g + (be[p] + (be[q] - be[p]) * g) * c;
+        const p = w.idx[i];
+        const q = Math.min(p + 1, last);
+        const g = w.g[i];
+        const v = ax[p] + (ax[q] - ax[p]) * g + (be[p] + (be[q] - be[p]) * g) * w.c[i];
         return scale(share ? Math.abs(v) : v);
       };
     }
@@ -1188,6 +1195,27 @@ export class Rocket {
       return sp.utilisation != null ? () => sp.utilisation! : null;
     }
     return sp.peak_stress != null ? () => sp.peak_stress! : null;
+  }
+
+  private loads = new Map<THREE.Mesh, { from: ScenePart["stress"]; idx: Uint16Array; g: Float32Array; c: Float32Array }>();
+
+  /** Where each vertex falls between the load stations, and its share of the bending there. */
+  private stressField(mesh: THREE.Mesh, from: NonNullable<ScenePart["stress"]>, pos: THREE.BufferAttribute) {
+    const have = this.loads.get(mesh);
+    if (have?.from === from) return have;
+    const f = { from, idx: new Uint16Array(pos.count), g: new Float32Array(pos.count), c: new Float32Array(pos.count) };
+    for (let i = 0; i < pos.count; i++) {
+      const [p, q, g] = bracket(from.x, this.length - pos.getY(i));
+      f.idx[i] = p;
+      f.g[i] = p === q ? 0 : g;
+      const [rx, rz] = [pos.getX(i), pos.getZ(i)];
+      const r = Math.hypot(rx, rz);
+      const edge = from.radius[p] + (from.radius[q] - from.radius[p]) * g;
+      // Compression is positive; it is greatest on the sheltered side.
+      f.c[i] = r > 1e-6 ? -Math.cos(this.fromWind(rx, rz)) * Math.min(1, r / edge) : 0;
+    }
+    this.loads.set(mesh, f);
+    return f;
   }
 
   /** Lines where the solver's own points are: heating stations, load stations or finite elements. */
@@ -1311,6 +1339,7 @@ export class Rocket {
     if (angle === this.windward) return;
     this.windward = angle;
     this.fields.clear();
+    this.loads.clear();
     for (const pm of this.meshes) pm.mesh.geometry.userData.grid = undefined;
     this.style.uniforms.uDeflDir.value.set(-Math.cos(angle), 0, -Math.sin(angle));
   }

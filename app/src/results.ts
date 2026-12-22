@@ -373,6 +373,34 @@ export class Results {
     this.panel.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
   }
 
+  /** The scale across the foot of a film, centred on `x`. */
+  filmScale(ctx: CanvasRenderingContext2D, x: number, y: number, u: number) {
+    const sh = this.rocket?.shown;
+    if (!this.numbers || !sh) return;
+    const [w, s] = [380 * u, this.scale];
+    const ramp = this.map === "heat" ? HEAT : this.stress === "share" ? STRESS : TURBO;
+    const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+    for (const [k, c] of ramp) g.addColorStop(k, c);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - w / 2, y - 12 * u, w, 12 * u);
+    ctx.fillStyle = "#fff";
+    ctx.font = `500 ${19 * u}px Archivo`;
+    ctx.textAlign = "left";
+    ctx.fillText(short(s.from(sh.lo)), x - w / 2, y + 29 * u);
+    ctx.textAlign = "right";
+    ctx.fillText(short(s.from(sh.hi)), x + w / 2, y + 29 * u);
+    ctx.textAlign = "center";
+    ctx.fillText(`${s.name}, ${s.unit}`, x, y - 24 * u);
+    if (sh.max != null) {
+      const k = x - w / 2 + this.place(sh.max) * w;
+      ctx.beginPath();
+      ctx.moveTo(k, y);
+      ctx.lineTo(k - 7 * u, y + 11 * u);
+      ctx.lineTo(k + 7 * u, y + 11 * u);
+      ctx.fill();
+    }
+  }
+
   // ---------- probes ----------
 
   /** Pin a probe where the rocket was clicked. */

@@ -349,11 +349,6 @@ pub fn invoke(cmd: &str, a: Value) -> Result<Value, String> {
             let svg: String = arg(&a, "svg")?;
             to_json(block_on(save_svg(path, svg))?)
         }
-        "save_media" => {
-            let path: String = arg(&a, "path")?;
-            let data: String = arg(&a, "data")?;
-            to_json(block_on(save_media(path, data))?)
-        }
         "material_detail" => {
             let id: String = arg(&a, "id")?;
             to_json(matlib::material_detail(id, st)?)

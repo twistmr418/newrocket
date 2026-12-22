@@ -217,9 +217,9 @@ export class Stage {
   }
 
   /** Change the graphics setting. The caller puts the rocket back, so its surfaces are remade too. */
-  setQuality(q: QualityChoice) {
+  setQuality(q: QualityChoice, remember = true) {
     this.choice = q;
-    saveQuality(q);
+    if (remember) saveQuality(q);
     this.build(this.startTier(), true);
     this.resize();
   }
@@ -446,9 +446,9 @@ export class Stage {
   }
 
   private resize() {
-    const w = this.host.clientWidth || 1;
-    const h = this.host.clientHeight || 1;
-    const ratio = this.ratios[this.step];
+    const w = this.filming?.w ?? (this.host.clientWidth || 1);
+    const h = this.filming?.h ?? (this.host.clientHeight || 1);
+    const ratio = this.filming ? 1 : this.ratios[this.step];
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     const k = ratio * this.world.gfx.supersample;
@@ -540,6 +540,34 @@ export class Stage {
   toHero(ms = 1200) {
     const { pos, target } = this.heroView();
     this.animateCamera(pos, target, ms);
+  }
+
+  private filming: { w: number; h: number } | null = null;
+
+  /** Hold the live view and draw at a film's size instead, frame by frame. Call the result to go back. */
+  beginFilm(w: number, h: number): () => void {
+    const inset = this.insetWant;
+    this.filming = { w, h };
+    this.insetWant = this.insetNow = 0;
+    this.camera.clearViewOffset();
+    this.renderer.setAnimationLoop(null);
+    this.resize();
+    this.renderer.domElement.classList.add("filming");
+    return () => {
+      this.filming = null;
+      this.insetWant = inset;
+      this.renderer.domElement.classList.remove("filming");
+      this.resize();
+      this.lastTick = performance.now();
+      this.renderer.setAnimationLoop((t) => this.tick(t));
+    };
+  }
+
+  /** One film frame, `dt` seconds after the last. */
+  filmFrame(dt: number) {
+    this.frameDt = dt;
+    this.rocket?.update(dt);
+    this.draw(performance.now(), false);
   }
 
   private insetWant = 0;
