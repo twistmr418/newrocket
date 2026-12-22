@@ -12,7 +12,8 @@ export const COVER = /* glsl */ `
 uniform float uCover;
 float cloudCover(vec2 p, vec2 drift){
   vec2 q = (p+drift)*0.00021; float a = fbm(q,4); float b = fbm(q*0.31+7.7,3);
-  return smoothstep(1.0-uCover, 1.32-uCover, a*0.86+b*0.52); }
+  // Launches wait for clear sky overhead.
+  return smoothstep(1.0-uCover, 1.32-uCover, a*0.86+b*0.52)*smoothstep(2200.0,6500.0,length(p)); }
 `;
 
 /**
@@ -73,7 +74,7 @@ export class Terrain {
          float a = h21(mod(i,p)), b = h21(mod(i+vec2(1,0),p)), c = h21(mod(i+vec2(0,1),p)), d = h21(mod(i+vec2(1,1),p));
          return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx)); }
        float worn(vec2 uv){ float p = 5.0, v = 0.0, a = 1.0, s = 0.0; vec2 x = uv*p; vec2 d = vec2(0.0);
-         vec2 w = vec2(fbmP(uv*4.0,vec2(4.0),4),fbmP(uv*4.0+3.0,vec2(4.0),4))-0.5; x += w*1.6;
+         vec2 w = vec2(fbmP(uv*4.0,vec2(4.0),4),fbmP(uv*4.0+3.0,vec2(4.0),4))-0.5; x += w*0.55;
          for (int i = 0; i < 8; i++) { vec3 k = ndP(x,p); float r = 1.0-abs(k.x*2.0-1.0); vec2 g = -sign(k.x*2.0-1.0)*2.0*k.yz; d += g*a*0.6; v += a*r*r/(1.0+dot(d,d)*0.45); s += a; a *= 0.5; x = x*2.0+7.0; p *= 2.0; }
          return v/s; }
        void main(){ float e = ${(1 / m2).toFixed(7)}; float h = worn(vUv), l = worn(vUv-vec2(e,0.0)), r = worn(vUv+vec2(e,0.0)), d = worn(vUv-vec2(0.0,e)), u = worn(vUv+vec2(0.0,e));
@@ -106,6 +107,8 @@ export class Terrain {
       uDetail: { value: details.get("playa") },
       uWorn: { value: this.worn.texture },
       uCover: this.cover,
+      /** Long lenses throw the background out of focus. */
+      uSoft: { value: 0 },
       uDrift: { value: new THREE.Vector2() },
       uFarProj: this.farProj,
       uRocketDust: { value: 0 },
@@ -156,6 +159,7 @@ export class Terrain {
     this.group.add(this.far, wipe, this.near);
     this.far.onBeforeRender = (_r, _s, cam) => {
       const c = cam as THREE.PerspectiveCamera;
+      this.uniforms.uSoft.value = Math.max(0, Math.log2(14 / c.fov));
       this.farProj.value.copy(c.projectionMatrix);
       const [n0, f0] = [40, 160000];
       this.farProj.value.elements[10] = -(f0 + n0) / (f0 - n0);
@@ -175,7 +179,7 @@ export class Terrain {
           "#include <begin_vertex>",
           `vec3 transformed = position; vec2 mapUv = position.xz/${(REACH * 2).toFixed(1)}+0.5;
            #ifdef FAR_LAND
-             transformed.y = texture2D(uMap,mapUv).r - dot(position.xz,position.xz)/12742000.0-0.02;
+             transformed.y = texture2D(uMap,mapUv).r*(1.0-smoothstep(0.58,0.88,length(position.xz)/${REACH.toFixed(1)})) - dot(position.xz,position.xz)/12742000.0-0.02;
            #endif
            vW = transformed;`,
         )
@@ -187,7 +191,7 @@ export class Terrain {
         .replace(
           "#include <common>",
           `#include <common>
-           varying vec3 vW; uniform sampler2D uMap; uniform sampler2D uSite; uniform sampler2D uDetail; uniform sampler2D uWorn; uniform vec2 uDrift; uniform float uRocketDust; uniform float uTime; uniform vec2 uWind;
+           varying vec3 vW; uniform sampler2D uMap; uniform sampler2D uSite; uniform sampler2D uDetail; uniform sampler2D uWorn; uniform float uSoft; uniform vec2 uDrift; uniform float uRocketDust; uniform float uTime; uniform vec2 uWind;
            ${NOISE} ${SKY_LOOKUP} ${AERIAL} ${COVER}
            vec3 gBump; float gRough;`,
         )
@@ -225,7 +229,7 @@ export class Terrain {
           #ifdef FAR_LAND
             // Gravel fans, banded rock and scree on the ranges, scrub in the washes.
             float rn = fbm(P*0.0016,5), fine = fbm(P*0.011,4);
-            vec4 w1 = texture2D(uWorn,mat2(0.94,0.34,-0.34,0.94)*P/3700.0), w2 = texture2D(uWorn,mat2(0.77,-0.64,0.64,0.77)*P/1130.0+0.3);
+            vec4 w1 = texture2D(uWorn,mat2(0.94,0.34,-0.34,0.94)*P/3700.0,uSoft), w2 = texture2D(uWorn,mat2(0.77,-0.64,0.64,0.77)*P/1130.0+0.3,uSoft);
             vec2 wornS = mat2(0.94,-0.34,0.34,0.94)*(w1.xy*2.0-1.0)*1.0+mat2(0.77,0.64,-0.64,0.77)*(w2.xy*2.0-1.0)*0.45; float dip = (w1.b-0.5)*0.75+(w2.b-0.5)*0.45;
             float strata = 0.5+0.5*sin((high*0.034+rn*7.0+fine*1.6));
             // Washes that braid down the fans, pale with fresh silt.

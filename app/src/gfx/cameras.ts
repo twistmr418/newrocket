@@ -25,6 +25,8 @@ export interface Subject {
   canopy: THREE.Vector3 | null;
   touchdown: THREE.Vector3;
   thrust: number;
+  /** The section that carries the onboard camera, as if the whole rocket were still on it. */
+  pod: { at: THREE.Vector3; q: THREE.Quaternion };
 }
 
 /** A camera placement relative to the subject, so blends keep the rocket in shot at any speed. */
@@ -226,14 +228,13 @@ export class FlightCameras {
     const lift = s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : new THREE.Vector3();
     const dir = off.clone().negate().add(lift).normalize();
     const aim = this.aim.to(dir, 0.2, dt).clone().normalize();
-    const cap = rad(this.fov.live ? this.fov.v : fov) / 6;
+    const cap = rad(this.fov.live ? Math.exp(this.fov.v) : fov) / 6;
     const lag = aim.angleTo(dir);
     if (lag > cap) {
       aim.copy(dir.clone().lerp(aim, cap / lag).normalize());
       this.aim.v.copy(aim);
     }
     p.fov = Math.exp(this.fov.to(Math.log(fov), 0.35, dt));
-    this.fov.v = Math.log(p.fov);
     p.off.copy(off);
     p.aim.copy(off).addScaledVector(aim, d);
     return p;
@@ -288,10 +289,10 @@ export class FlightCameras {
   private onboard(s: Subject, along: number): Pose {
     const p = pose();
     const g = this.ground.clone().setY(0).normalize();
-    const out = g.applyQuaternion(s.q);
-    const a = Y.clone().applyQuaternion(s.q);
+    const out = g.applyQuaternion(s.pod.q);
+    const a = Y.clone().applyQuaternion(s.pod.q);
     const stand = s.radius * 1.9 + 0.035;
-    p.off.copy(out).multiplyScalar(stand).addScaledVector(a, s.length * (0.5 - along));
+    p.off.copy(s.pod.at).sub(s.at).addScaledVector(out, stand).addScaledVector(a, s.length * (0.5 - along));
     p.aim.copy(p.off).addScaledVector(a, -1).addScaledVector(out, 0.13);
     p.up.copy(out);
     p.fov = 78;
@@ -310,10 +311,10 @@ export class FlightCameras {
     }
     this.side.to(n, 2, dt);
     p.fov = 30;
-    const tall = s.length * 1.55 + s.rig * 1.35;
+    const tall = s.length * 1.75 + s.rig * 1.35;
     const r = Math.exp(this.wide.to(Math.log(tall / (2 * Math.tan(rad(p.fov / 2))) / Math.min(1, aspect)), 0.9, dt));
     p.off.copy(this.side.v).normalize().multiplyScalar(r);
-    const lead = s.velocity.clone().multiplyScalar(1 / Math.max(30, s.velocity.length())).multiplyScalar(s.length * 0.28);
+    const lead = s.velocity.clone().multiplyScalar(1 / Math.max(30, s.velocity.length())).multiplyScalar(s.length * 0.12);
     p.aim.copy(this.aim.to(s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : lead, 0.8, dt));
     p.off.add(p.aim);
     return p;

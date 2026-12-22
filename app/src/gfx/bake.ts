@@ -200,7 +200,7 @@ export function bakePuffs(renderer: THREE.WebGLRenderer, cell: number, grid = 4)
          vec3 w = vec3(fbm3(q,3),fbm3(q+5.2,3),fbm3(q+9.7,3))-0.5;
          float n = fbm3(q*1.35+w*1.9,5);
          float b = 1.0-abs(fbm3(q*2.6+w*2.4,4)*2.0-1.0);
-         return clamp((n*0.75+b*0.38-0.30-r*r*0.62)*4.2,0.0,1.0)*smoothstep(1.0,0.72,r); }
+         return clamp((n*0.75+b*0.38-0.30-r*r*0.62)*4.2,0.0,1.0)*(1.0-smoothstep(0.72,1.0,r)); }
        float lit(vec3 p, vec3 l, float s){ float t = 0.0; for (int i = 1; i <= 6; i++) { float k = float(i)*0.10; t += dens(p+l*k,s)*0.10; } return exp(-t*4.6); }
        void main(){
          vec2 g = vUv*grid; float s = floor(g.x)+floor(g.y)*grid+1.0; vec2 q = (fract(g)*2.0-1.0)*1.04;
@@ -210,7 +210,7 @@ export function bakePuffs(renderer: THREE.WebGLRenderer, cell: number, grid = 4)
            float o = 1.0-exp(-d*dz*8.0);
            vec3 L = vec3(lit(p,vec3(a.x,0,0),s),lit(p,vec3(0,a.y,0),s),lit(p,vec3(0,0,a.z),s));
            acc += T*o*L; T *= 1.0-o; if (T < 0.01) break; }
-         float al = 1.0-T; gl_FragColor = vec4(al > 0.002 ? acc/al : vec3(0.5), al*smoothstep(1.0,0.9,max(abs(q.x),abs(q.y)))); }`,
+         float al = 1.0-T; gl_FragColor = vec4(al > 0.002 ? acc/al : vec3(0.5), al*(1.0-smoothstep(0.88,0.99,max(abs(q.x),abs(q.y))))); }`,
       { grid: { value: grid }, neg: { value: neg ? 1 : 0 } },
     );
     return rt;

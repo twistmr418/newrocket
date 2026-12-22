@@ -17,6 +17,8 @@ export interface FxUniforms {
   uFar: THREE.IUniform<number>;
 }
 
+export const fxUniforms = (): FxUniforms => ({ uDepth: { value: null }, uFxSize: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.01 }, uFar: { value: 1000 } });
+
 /** Layer that marks the parts to outline. */
 export const OUTLINE_LAYER = 6;
 
@@ -60,7 +62,7 @@ export class Pipeline {
   private mask: THREE.ShaderMaterial;
   private frame = 0;
 
-  constructor(private renderer: THREE.WebGLRenderer, private gfx: Gfx) {
+  constructor(private renderer: THREE.WebGLRenderer, private gfx: Gfx, fx: FxUniforms) {
     const half = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false } as const;
     this.fxRt = new THREE.WebGLRenderTarget(4, 4, half);
     this.hazeRt = new THREE.WebGLRenderTarget(4, 4, half);
@@ -70,7 +72,7 @@ export class Pipeline {
     this.aoB = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
     this.ldr = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
     for (let i = 0; i < 6; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, half));
-    this.fx = { uDepth: { value: null }, uFxSize: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.01 }, uFar: { value: 1000 } };
+    this.fx = fx;
     const mat = (frag: string, uniforms: Record<string, THREE.IUniform>, defines = {}) =>
       new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false });
 

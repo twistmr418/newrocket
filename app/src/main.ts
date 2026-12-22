@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Stage, BODY_COLOURS, type CamMode } from "./stage";
 import type { ColourMode } from "./rocket";
-import { Replay, type Telemetry } from "./flight";
+import { Replay, windProfile, type Telemetry } from "./flight";
 import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
 import { FlightPlots, type PlotSpan } from "./plots";
 import { MaterialsSheet } from "./materials";
@@ -168,7 +168,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   // Keep the same part selected through edits that renumber parts.
   const selId = state.selected != null ? state.ws?.parts[state.selected]?.id : undefined;
   state.ws = ws;
-  if (fresh) applySky(ws.path);
+  applySky(ws.path);
   if (!fresh && selId != null) {
     const i = ws.parts.findIndex((q) => q.id === selId);
     state.selected = i >= 0 ? i : null;
@@ -1788,7 +1788,7 @@ async function startFlight() {
   }
   if (state.mode !== "flight" || !stage.rocket) return;
   const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
-  state.replay = new Replay(state.flight, stage, recovery);
+  state.replay = new Replay(state.flight, stage, recovery, state.ws.launch);
   state.clock = 0;
   restartDirector();
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
@@ -1809,10 +1809,6 @@ function stopFlight() {
   queueMicrotask(renderInspector);
   stage.stopFollow();
   state.playing = false;
-  if (state.ws) {
-    stage.setRocket(stage.makeRocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
-    stage.rocket?.select(state.selected);
-  }
   stage.toHero();
 }
 
@@ -1975,6 +1971,8 @@ function seek(t: number) {
   }
 }
 
+stage.onView = () => state.replay?.face();
+
 stage.onFrame = (now) => {
   const dt = state.lastFrame ? Math.min(0.1, (now - state.lastFrame) / 1000) : 0;
   state.lastFrame = now;
@@ -2082,6 +2080,7 @@ function applySky(path: string) {
   const c = loadClock(path);
   const { elevation, azimuth } = sunAngles(c.latitude, c.minutes, dayOfYear());
   stage.setSun(elevation, azimuth);
+  if (state.ws) stage.setAir(state.ws.launch.altitude, windProfile(state.ws.launch)(3));
 }
 
 function launchTitle(ws: Workspace): string {

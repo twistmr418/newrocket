@@ -146,6 +146,8 @@ export interface LaunchSite {
   temperature: number | null;
   pressure: number | null;
   wind_speed: number;
+  /** Degrees the mean wind blows from, clockwise from north. */
+  wind_direction?: number;
   rod_length: number;
   rod_angle: number;
   /** Wind by height: [m above the site, m/s, degrees it blows from]. */

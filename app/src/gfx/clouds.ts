@@ -94,11 +94,16 @@ export class Clouds {
             float ca = dot(d,uSunDir); float ph = mix(hg(ca,0.72),hg(ca,-0.18),0.45)+0.035;
             vec3 sky = skyView(vec3(0.0,1.0,0.0))*0.9+skyView(normalize(vec3(-uSunDir.x,0.25,-uSunDir.z)))*0.6; vec3 gnd = uSunColour*max(uSunDir.y,0.0)*0.06;
             vec3 L = vec3(0.0); float T = 1.0, tm = 0.0, wm = 0.0;
-            for (int i = 0; i < STEPS; i++) { float t = t0+(float(i)+j)*ds; vec3 p = o+d*t; float k = density(p,true); if (k < 0.002) continue;
+            // Long strides through clear air; on meeting cloud, step back and go finely.
+            float t = t0+j*ds; float st = ds; int clear = 0;
+            for (int i = 0; i < STEPS*2; i++) { if (t > t1) break; vec3 p = o+d*t; bool fine = st < ds*0.9; float k = density(p,fine);
+              if (k < 0.002) { if (fine && ++clear > 5) { st = ds; clear = 0; } t += st; continue; }
+              if (!fine) { t = max(t0,t-ds)+ds*0.2*j; st = ds*0.2; clear = 0; continue; }
+              clear = 0;
               float od = 0.0; for (int s = 0; s < 5; s++) { float l = 40.0*pow(1.9,float(s)); od += density(p+uSunDir*l,s < 2)*l*0.9; }
               float sg = 0.021; float bt = exp(-od*sg)*0.75+exp(-od*sg*0.22)*0.25; float powder = 1.0-exp(-k*9.0);
               float h = (p.y-B)/(TT-B); vec3 S = uSunColour*bt*ph*4.6*mix(powder,1.0,0.45)+(sky*(0.35+0.65*h)+gnd*(1.0-h))*0.62*uAmb+vec3(0.0015,0.002,0.0035);
-              float a = 1.0-exp(-k*sg*ds); L += T*a*S; tm += T*a*t; wm += T*a; T *= 1.0-a; if (T < 0.015) { T = 0.0; break; } }
+              float a = 1.0-exp(-k*sg*st); L += T*a*S; tm += T*a*t; wm += T*a; T *= 1.0-a; if (T < 0.015) { T = 0.0; break; } t += st; }
             if (wm > 0.0) { float tt = tm/wm; float al = 1.0-T; vec3 c = aerial(L/al,o+d*tt,o); float far = smoothstep(LIM,LIM*0.45,tt); L = c*al*far; T = 1.0-al*far; }
             outc = vec4(L,T);
           }
@@ -115,9 +120,13 @@ export class Clouds {
       new THREE.ShaderMaterial({
         depthWrite: false, toneMapped: false,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-        uniforms: { t: { value: null } },
+        uniforms: { t: { value: null }, uSpread: { value: 1 } },
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.9999999, 1.0); }`,
-        fragmentShader: `varying vec2 vUv; uniform sampler2D t; void main(){ vec2 e = 0.75/vec2(textureSize(t,0)); gl_FragColor = (texture2D(t,vUv+e)+texture2D(t,vUv-e)+texture2D(t,vUv+vec2(e.x,-e.y))+texture2D(t,vUv+vec2(-e.x,e.y)))*0.25; }`,
+// Nine samples, wide while the picture is still grainy and tight once it has settled.
+        fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float uSpread;
+          void main(){ vec2 e = uSpread/vec2(textureSize(t,0)); vec4 c = texture2D(t,vUv)*0.25;
+            c += (texture2D(t,vUv+vec2(e.x,0.0))+texture2D(t,vUv-vec2(e.x,0.0))+texture2D(t,vUv+vec2(0.0,e.y))+texture2D(t,vUv-vec2(0.0,e.y)))*0.125;
+            c += (texture2D(t,vUv+e)+texture2D(t,vUv-e)+texture2D(t,vUv+vec2(e.x,-e.y))+texture2D(t,vUv+vec2(-e.x,e.y)))*0.0625; gl_FragColor = c; }`,
       }),
     );
     this.mesh.frustumCulled = false;
@@ -154,6 +163,7 @@ export class Clouds {
     this.lastPos.copy(cam.position);
     const m = this.mesh.material as THREE.ShaderMaterial;
     m.uniforms.t.value = this.a.texture;
+    m.uniforms.uSpread.value = (this.since < 10 ? 1.8 - this.since * 0.1 : 0.8) + 2.2 * THREE.MathUtils.clamp(1 - cam.fov / 12, 0, 1);
     // From below, hills hide clouds; from above, clouds hide the land.
     m.depthTest = cam.position.y < CLOUD_BASE - 200;
   }

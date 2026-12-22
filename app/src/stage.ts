@@ -8,7 +8,7 @@ import type { Geometry, Landings } from "./types";
 import { DetailMaps } from "./gfx/bake";
 import { FlightCameras, type CamMode, type Subject } from "./gfx/cameras";
 import { Clouds } from "./gfx/clouds";
-import { Pipeline } from "./gfx/pipeline";
+import { fxUniforms, Pipeline } from "./gfx/pipeline";
 import { gpuName, loadQuality, PRESETS, saveQuality, tierFor, TIERS, type Gfx, type QualityChoice, type Tier } from "./gfx/quality";
 import { LaunchSite } from "./gfx/site";
 import { Sky } from "./gfx/sky";
@@ -78,6 +78,8 @@ export class Stage {
   readonly controls: OrbitControls;
   readonly sky: Sky;
   readonly wind = new THREE.Vector2();
+  /** Depth and size of the picture, for effects that hide behind solid things. */
+  readonly fxUniforms = fxUniforms();
   private world!: World;
   details!: DetailMaps;
   private oldDetails: DetailMaps[] = [];
@@ -95,6 +97,8 @@ export class Stage {
   private landings = new THREE.Group();
   /** Per-frame hook; return true while it animates something (keeps frames coming). */
   onFrame: ((now: number) => boolean | void) | null = null;
+  /** Called once the camera is placed, before the frame is drawn. */
+  onView: (() => void) | null = null;
   /** Called after every drawn frame, for markers pinned to the model. */
   onDrawn: (() => void) | null = null;
   /** Render frames until this time (ms); otherwise only the wind and clouds move. */
@@ -239,7 +243,7 @@ export class Stage {
     const terrain = new Terrain(r, this.sky.uniforms, this.details, gfx);
     const clouds = gfx.cloudSteps ? new Clouds(r, this.sky.uniforms, terrain.cover, terrain.uniforms.uDrift, gfx) : null;
     const site = new LaunchSite(this.details, gfx);
-    this.world = { gfx, terrain, clouds, site, pipeline: new Pipeline(r, gfx) };
+    this.world = { gfx, terrain, clouds, site, pipeline: new Pipeline(r, gfx, this.fxUniforms) };
     this.scene.add(terrain.group, site.group);
     if (clouds) this.scene.add(clouds.mesh);
     this.sun.shadow.mapSize.set(gfx.shadowSize, gfx.shadowSize);
@@ -259,10 +263,6 @@ export class Stage {
     return new Rocket(geo, { details: this.details, roundness: this.world.gfx.roundness, cad, decals });
   }
 
-  /** Depth and size of the picture, for effects that hide behind solid things. */
-  get fxUniforms() {
-    return this.world.pipeline.fx;
-  }
   get air() {
     return this.sky.uniforms;
   }
@@ -548,7 +548,7 @@ export class Stage {
 
   /** Overlay lines pass behind the rocket and the hills. */
   private hideBehindScene(m: LineMaterial) {
-    Object.assign(m.uniforms, this.world.pipeline.fx);
+    Object.assign(m.uniforms, this.fxUniforms);
     m.fragmentShader = m.fragmentShader
       .replace("void main() {", `uniform sampler2D uDepth; uniform vec2 uFxSize;
         void main() {
@@ -578,7 +578,7 @@ export class Stage {
       line.userData.main = colour === colours[0];
       this.trails.add(line);
     };
-    paths.forEach((p, i) => add(p, colours[i] ?? "#e0480f", i === 0 ? 1.8 : 1.4, i === 0 ? 0.9 : 0.6));
+    paths.forEach((p, i) => add(p, colours[i] ?? "#e0480f", i === 0 ? 1.5 : 1.3, i === 0 ? 0.4 : 0.35));
   }
 
   /**
@@ -836,6 +836,7 @@ export class Stage {
       this.camera.updateProjectionMatrix();
     }
     this.light();
+    this.onView?.();
     this.aimShadow();
     // Clouds drift with the wind aloft.
     (w.terrain.uniforms.uDrift.value as THREE.Vector2).set(-this.wind.x, -this.wind.y).multiplyScalar(this.worldTime * 1.6);
@@ -844,6 +845,8 @@ export class Stage {
       w.clouds?.render(this.camera);
     }
     const p = w.pipeline;
+    // The path is drawn where it helps to follow the flight, not over the filmed views.
+    this.trails.visible = !["cinematic", "range", "onboard"].includes(this.camMode) || !this.follow;
     p.outlineOn = !this.follow && (this.rocket?.outlined().length ?? 0) > 0;
     p.aoRadius = THREE.MathUtils.clamp((this.rocket?.radius ?? 0.05) * 2, 0.03, 0.25);
     this.renderer.info.reset();

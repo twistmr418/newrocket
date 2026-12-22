@@ -686,6 +686,61 @@ export class Rocket {
     return this.solo != null;
   }
 
+  // ---------- coming apart ----------
+
+  private split: THREE.Group[] = [];
+
+  /**
+   * Put the parts between each pair of heights (from the base, m) into their
+   * own group, so sections can move apart under parachutes. `stowed`: parts
+   * that have come out and are drawn by the recovery rig instead.
+   */
+  splitAt(planes: number[]): THREE.Group[] {
+    this.rejoin();
+    if (!planes.length) return [];
+    this.split = [...planes, Infinity].map(() => {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      this.group.add(g);
+      return g;
+    });
+    const owner = (p: GeoPart): number => {
+      // A coupler, and what is fixed in it, stays with the section it is listed in.
+      let q: GeoPart | undefined = p;
+      while (q && q.shape !== "body" && q.parent != null) q = this.geo.parts.find((r) => r.index === q!.parent) ?? undefined;
+      const b = q ?? p;
+      const y = this.length - (b.x + b.length / 2);
+      return planes.filter((v) => y > v).length;
+    };
+    for (const pm of this.meshes) {
+      const g = this.split[owner(pm.part)];
+      g.add(pm.mesh);
+      if (pm.ghost) g.add(pm.ghost);
+    }
+    for (const m of this.motors) this.split[0].add(m.group);
+    this.refreshVisibility(true);
+    return this.split;
+  }
+
+  rejoin() {
+    if (!this.split.length) return;
+    for (const g of this.split) {
+      for (const c of [...g.children]) this.group.add(c);
+      this.group.remove(g);
+    }
+    this.split = [];
+    this.gone = null;
+    this.refreshVisibility(true);
+  }
+
+  private gone: Set<number> | null = null;
+  /** Hide packed parts once they are out. */
+  stow(out: Set<number> | null) {
+    if (out === this.gone) return;
+    this.gone = out;
+    this.refreshVisibility(true);
+  }
+
   // ---------- cut-away ----------
 
   /**
@@ -723,10 +778,10 @@ export class Rocket {
   }
 
   private refreshVisibility(now = false) {
-    const open = this.xray || this.explodeWant > 0.001 || this.solo != null;
+    const open = this.xray || this.explodeWant > 0.001 || this.solo != null || this.split.length > 0;
     for (const pm of this.meshes) {
       const inSolo = !this.solo || this.solo.has(pm.part.index);
-      pm.want = inSolo && (!pm.internal || open) ? 1 : 0;
+      pm.want = inSolo && (!pm.internal || open) && !this.gone?.has(pm.part.index) ? 1 : 0;
       pm.ghostWant = !inSolo && this.soloGhost && !pm.internal ? 1 : 0;
       if (now) pm.fade = pm.want;
       const cut = this.isCut(pm);
