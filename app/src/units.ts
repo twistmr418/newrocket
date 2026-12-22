@@ -84,3 +84,15 @@ export const pressure = {
   unit: () => (imperial() ? "psi" : "kPa"),
   num: (pa: number, digits = 1) => (imperial() ? pa / 6894.757 : pa / 1000).toFixed(digits),
 };
+
+/** Stresses from Pa: MPa or psi. */
+export const stress = {
+  unit: () => (imperial() ? "psi" : "MPa"),
+  from: (pa: number) => (imperial() ? pa / 6894.757 : pa / 1e6),
+};
+
+/** Heat flux from W/m²: kW/m² or BTU/(ft²·s). */
+export const flux = {
+  unit: () => (imperial() ? "BTU/ft²s" : "kW/m²"),
+  from: (w: number) => (imperial() ? w / 11356.5 : w / 1000),
+};

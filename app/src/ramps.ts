@@ -81,6 +81,11 @@ export function sample(ramp: Ramp, t: number, out = new THREE.Color()): THREE.Co
 }
 
 /** CSS linear-gradient for a legend. */
-export function css(ramp: Ramp): string {
-  return `linear-gradient(90deg, ${ramp.map(([t, c]) => `${c} ${t * 100}%`).join(", ")})`;
+export function css(ramp: Ramp, angle = "90deg", bands = 0): string {
+  if (!bands) return `linear-gradient(${angle}, ${ramp.map(([t, c]) => `${c} ${t * 100}%`).join(", ")})`;
+  const stops = Array.from({ length: bands }, (_, k) => {
+    const c = `#${sample(ramp, (k + 0.5) / bands).getHexString()}`;
+    return `${c} ${(k / bands) * 100}% ${((k + 1) / bands) * 100}%`;
+  });
+  return `linear-gradient(${angle}, ${stops.join(", ")})`;
 }

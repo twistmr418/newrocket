@@ -120,8 +120,8 @@ export class ResultStyle {
     /** Deflected shape: sideways shift (r) and slope (g) along the rocket, already magnified. */
     uDefl: { value: null as THREE.Texture | null },
     uDeflOn: { value: 0 },
-    uDeflDir: { value: new THREE.Vector3(1, 0, 0) },
-    uFinDefl: { value: 0 },
+    /** The sheltered side: the wind meets the rocket on +x. */
+    uDeflDir: { value: new THREE.Vector3(-1, 0, 0) },
     uLen: { value: 1 },
   };
   ramp(r: Ramp) {
@@ -139,6 +139,8 @@ export interface PartUniforms {
   /** 1 solid to 0 gone, as a fine dissolve. */
   uFade: THREE.IUniform<number>;
   uToRocket: THREE.IUniform<THREE.Matrix4>;
+  /** Magnified deflection of a fin's tip, m. */
+  uFinDefl: THREE.IUniform<number>;
 }
 
 /**
@@ -156,6 +158,7 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
     uFlat: { value: new THREE.Vector4(0, 0, 0, 0) },
     uFade: { value: 1 },
     uToRocket: { value: new THREE.Matrix4() },
+    uFinDefl: { value: 0 },
   };
   m.userData.u = u;
   m.customProgramCacheKey = () => "part";
@@ -244,14 +247,18 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
 }
 
 /** The see-through stand-in for a part that is being looked past: a pale edge, almost nothing face on. */
+/** Outlined parts: pale against the landscape, dark against the studio's backdrop. */
+export const GHOST_COLOUR = { value: new THREE.Color(1.15, 1.25, 1.4) };
+export const GHOST_FILL = { value: 0.12 };
+
 export function ghostMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.FrontSide,
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    uniforms: { uAlpha: { value: 0 }, uColour: { value: new THREE.Color(0.75, 0.86, 1.0) } },
+    uniforms: { uAlpha: { value: 0 }, uColour: GHOST_COLOUR, uFill: GHOST_FILL },
     vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 p = modelViewMatrix*vec4(position,1.0); vN = normalMatrix*normal; vV = -p.xyz; gl_Position = projectionMatrix*p; }`,
-    fragmentShader: `varying vec3 vN; varying vec3 vV; uniform float uAlpha; uniform vec3 uColour;
-      void main(){ float f = 1.0-abs(dot(normalize(vN),normalize(vV))); gl_FragColor = vec4(uColour*(0.55+f*1.1),(0.05+0.62*pow(f,2.4))*uAlpha); }`,
+    fragmentShader: `varying vec3 vN; varying vec3 vV; uniform float uAlpha; uniform float uFill; uniform vec3 uColour;
+      void main(){ float f = 1.0-abs(dot(normalize(vN),normalize(vV))); gl_FragColor = vec4(uColour,(uFill+0.8*pow(f,2.0))*uAlpha); }`,
   });
 }
 

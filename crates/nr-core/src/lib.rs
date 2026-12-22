@@ -13,6 +13,7 @@ pub mod design;
 pub mod designfile;
 pub mod drag;
 pub mod fea;
+pub mod fields;
 pub mod flightcsv;
 pub mod flightlog;
 pub mod flutter;

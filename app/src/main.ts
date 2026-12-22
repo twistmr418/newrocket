@@ -8,10 +8,13 @@ import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Stage, BODY_COLOURS, type CamMode } from "./stage";
-import type { ColourMode } from "./rocket";
+import { adoptFields } from "./fields";
+import { Results, type MapKind } from "./results";
+import { ViewBar } from "./viewbar";
+import { PartNames } from "./labels";
 import { Timeline } from "./timeline";
 import { Replay, windProfile, type Telemetry } from "./flight";
-import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
+import { STATUS } from "./ramps";
 import { FlightPlots, type PlotSpan } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
@@ -35,7 +38,6 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Mode = "model" | "xray" | "flight" | "landings";
-type MapKind = "look" | "heat" | "stress" | "verdict";
 
 const state = {
   ws: null as Workspace | null,
@@ -194,9 +196,9 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(stage.makeRocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
+  placeRocket(ws, fresh || first);
   $("welcome").hidden = true;
-  for (const id of ["tree", "inspector", "dock", "file", "edgeLeft", "edgeRight"]) $(id).hidden = false;
+  for (const id of ["tree", "inspector", "dock", "file", "edgeLeft", "edgeRight", "viewbar"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
@@ -333,7 +335,9 @@ async function runCheck() {
   run.classList.remove("busy");
   run.disabled = false;
   if (!r) return;
+  adoptFields(r.scene);
   state.check = r;
+  results.clearProbes();
   state.stale = false;
   state.flight = r.flight;
   const secs = ((performance.now() - started) / 1000).toFixed(1);
@@ -1215,7 +1219,7 @@ async function loadCad(ws: Workspace) {
     }
   }
   if (state.ws !== ws || state.replay) return;
-  stage.setRocket(stage.makeRocket(ws.geometry, cadFor(ws), loadDecal), false);
+  placeRocket(ws, false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
 }
@@ -1508,6 +1512,9 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
 function select(index: number | null, frame = false) {
   state.selected = index;
   stage.rocket?.select(index);
+  results.selected = index;
+  tools.select(index);
+  if (results.readable) paint();
   renderTree();
   renderInspector();
   if (frame && state.mode !== "flight") stage.frame(index);
@@ -1570,22 +1577,34 @@ canvas.addEventListener("pointerup", async () => {
   stage.rocket?.endShift();
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || state.mode === "flight") return;
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   const hit = stage.pick(e.clientX, e.clientY);
+  if (tools.probing) {
+    if (hit) results.probe(hit.hit);
+    return;
+  }
   select(hit ? hit.index : null);
 });
+canvas.addEventListener("dblclick", (e) => {
+  const hit = !tools.probing && state.mode !== "flight" ? stage.pick(e.clientX, e.clientY) : null;
+  if (hit) stage.frame(hit.index);
+});
 canvas.addEventListener("pointermove", (e) => {
-  const hit = state.ws && state.mode !== "flight" ? stage.pick(e.clientX, e.clientY) : null;
+  const live = state.mode === "flight";
+  const hit = state.ws && !(live && !results.readable) && e.buttons === 0 ? stage.pick(e.clientX, e.clientY) : null;
   stage.rocket?.hover(hit?.index ?? null);
   if (!hit || !state.ws) {
     tip.hidden = true;
     canvas.style.cursor = "";
     return;
   }
-  canvas.style.cursor = "pointer";
+  canvas.style.cursor = tools.probing ? "crosshair" : "pointer";
   const p = state.ws.parts[hit.index];
   const r = partResult(hit.index);
   const facts: string[] = [];
+  const here = results.readable ? stage.rocket?.valueAt(hit.hit) : null;
+  if (here != null) facts.push(`${results.text(here)} here`);
+  else if (results.readable) facts.push("no result here");
   if (r?.peak_temperature != null) facts.push(`peak ${fmt.c(r.peak_temperature)}`);
   if (r?.utilisation != null) facts.push(`${Math.min(999, r.utilisation * 100).toFixed(0)} % of strength`);
   if (r) facts.push(STATUS_LABEL[r.status].toLowerCase());
@@ -1599,29 +1618,47 @@ canvas.addEventListener("pointerleave", () => (tip.hidden = true));
 
 // ---------- view modes, legend, timeline ----------
 
-function legend(mode: Mode) {
-  const l = $("legend");
-  const sc: SceneData | null = state.check?.scene ?? null;
-  if (mode === "landings") return;
-  if (!sc || state.map === "look") {
-    l.hidden = true;
-    return;
-  }
-  l.hidden = false;
-  if (state.map === "heat") {
-    const live = mode === "flight";
-    const [lo, hi] = heatSpan(live ? sc.temperature_range : sc.peak_range);
-    l.innerHTML = `${live ? "Skin temperature" : "Peak skin temperature"}<div class="ramp" style="background:${css(HEAT)}"></div><div class="ends"><span>${fmt.c(lo)}</span><span>${fmt.c(hi)}</span></div>`;
-  } else if (state.map === "stress") {
-    l.innerHTML = `${mode === "flight" ? "Peak stress over the flight" : "Peak stress"} × factor of safety ÷ strength, log scale<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>1 %</span><span>10 %</span><span>100 %, at the limit</span></div>`;
-  } else {
-    l.innerHTML = `<div class="row">${(["pass", "marginal", "fail", "no_data"] as const).map((k) => `<span><i style="background:${STATUS[k]}"></i>${STATUS_LABEL[k]}</span>`).join("")}</div>`;
-  }
+const results = new Results(stage, $("view"), $("legend"), (i) => esc(shown(state.ws?.parts[i]?.name ?? "")));
+results.onPart = (i) => select(i, true);
+results.onChange = () => paint();
+const names = new PartNames(stage, $("view"), (i) => (i == null ? "Motor" : esc(shown(state.ws?.parts[i]?.name ?? ""))));
+names.onPick = (i) => select(i);
+stage.onDrawn = () => {
+  results.layout();
+  names.layout(state.selected);
+};
+const tools = new ViewBar($("viewbar"), stage, results, {
+  section: (on) => applyMode(on ? "xray" : "model"),
+  readings: () => {
+    if (!state.check) {
+      toast("Run the check first: probes read its temperatures and stresses.");
+      return false;
+    }
+    if (!results.readable) setMap("heat");
+    return true;
+  },
+  image: () => void savePicture(),
+  hide: () => bare(true),
+  say: (t) => toast(t),
+});
+
+/** Build the design's 3D model and stand it on the pad. */
+function placeRocket(ws: Workspace, sweep: boolean) {
+  const r = stage.makeRocket(ws.geometry, cadFor(ws), loadDecal);
+  const from = ((ws.launch?.wind_direction ?? 90) * Math.PI) / 180;
+  r.setWindward(Math.atan2(-Math.cos(from), Math.sin(from)));
+  results.clearProbes();
+  names.clear();
+  stage.setRocket(r, sweep);
+  tools.carry(!sweep);
 }
 
-function colourFor(_mode: Mode): ColourMode {
-  if (!state.check) return "model";
-  return state.map === "look" ? "model" : state.map;
+/** Paint the chosen map on the rocket at the present moment, with its scale. */
+function paint() {
+  if (state.mode === "landings") return;
+  const sc = state.check?.scene ?? null;
+  results.show(sc ? state.map : "look", sc, state.mode === "flight" ? state.clock : null);
+  stage.invalidate();
 }
 
 /** Colour the rocket by heat, stress or verdict (after a check), in any view. */
@@ -1629,20 +1666,16 @@ function setMap(map: MapKind) {
   state.map = map;
   for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.setAttribute("aria-checked", String(b.dataset.map === map));
   $("maps").hidden = !state.check || state.mode === "landings";
-  const r = stage.rocket;
-  if (r) {
-    const cm = colourFor(state.mode);
-    r.colour(cm, state.check?.scene ?? null, state.mode === "flight" ? state.clock : null);
-  }
   state.pauseAt = state.mode === "flight" ? peakMoment() : null;
-  legend(state.mode);
-  stage.invalidate();
+  paint();
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.addEventListener("click", () => setMap(b.dataset.map as MapKind));
 
 function applyMode(mode: Mode) {
   stage.invalidate(1200);
   const prev = state.mode;
+  // Between the pad and the flight the camera jumps: fade across.
+  if (prev !== mode && (prev === "flight" || mode === "flight")) stage.dissolve();
   state.mode = mode;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
   if (prev === "flight" && mode !== "flight") stopFlight();
@@ -1659,9 +1692,8 @@ function applyMode(mode: Mode) {
   const r = stage.rocket;
   if (!r) return;
   const sc = state.check?.scene ?? null;
-  const cm = colourFor(mode);
   r.setXray(mode === "xray");
-  r.colour(cm, sc, mode === "flight" ? state.clock : null);
+  tools.mode(mode);
   $("timeline").hidden = mode !== "flight";
   $("telemetry").hidden = mode !== "flight";
   $("maps").hidden = !sc || mode === "landings";
@@ -1669,7 +1701,7 @@ function applyMode(mode: Mode) {
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
   $<HTMLInputElement>("scrub").value = "0";
   timeline.cursor(0);
-  legend(mode);
+  paint();
   updatePlayIcon();
   renderTelemetry(null);
   if (mode === "flight" && prev !== "flight") startFlight();
@@ -1902,7 +1934,7 @@ function peakMoment(): Moment | null {
       }
     }
     if (bi < 0) return null;
-    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
+    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows the stress at this moment.` };
   }
   // Peak heating: the moment the air heats the skin hardest. Stagnation
   // heat flux goes as √ρ · V³ (Sutton–Graves), with ρ ∝ p / T. The skin's
@@ -1967,11 +1999,9 @@ function seek(t: number) {
   $<HTMLInputElement>("scrub").value = String(d > 0 ? (t / d) * 1000 : 0);
   timeline.cursor(t);
   renderClock(t);
-  const r = stage.rocket;
-  const sc = state.check?.scene ?? null;
   if (state.mode === "flight" && state.replay) {
     const tel = state.replay.seek(t);
-    if (sc && r && state.map === "heat") r.colour("heat", sc, t);
+    results.seek(t);
     renderTelemetry(tel);
     state.plots?.cursor(t);
   }
@@ -2075,6 +2105,26 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data
   });
 }
 const CAMS: CamMode[] = ["director", "cinematic", "range", "chase", "onboard", "side", "free"];
+
+/** Keys for the tools beside the view. */
+const TOOL_KEYS: Record<string, Parameters<ViewBar["use"]>[0]> = { f: "frame", e: "explode", i: "isolate", g: "through", x: "section", s: "studio", p: "probe", l: "path", k: "image" };
+
+/** Save the view as a picture, twice as sharp as the screen. */
+async function savePicture() {
+  const base = (state.ws?.name ?? "rocket").replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const png = await stage.picture(2);
+  const path = await save({ defaultPath: `${base}.png`, filters: [{ name: "Picture", extensions: ["png"] }] });
+  if (!path || !png) return;
+  if ((await call("save_media", { path: /\.png$/i.test(path) ? path : `${path}.png`, data: await base64(png) })) !== null) toast("Picture saved.");
+}
+
+const base64 = (b: Blob) =>
+  new Promise<string>((done, fail) => {
+    const r = new FileReader();
+    r.onload = () => done(String(r.result).split(",", 2)[1]);
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(b);
+  });
 
 function setCam(cam: CamMode) {
   stage.setCamMode(cam);
@@ -2196,7 +2246,7 @@ $("saveAs").addEventListener("click", () => saveDesign(true));
   sel.addEventListener("change", () => {
     setUnitSystem(sel.value as UnitSystem);
     renderInspector();
-    legend(state.mode);
+    paint();
     if (state.mode === "landings" && landingsData) landingLegend(landingsData);
   });
 }
@@ -2298,6 +2348,7 @@ document.addEventListener("keydown", (e) => {
     materials.open(state.library);
   } else if (e.key === "Escape") {
     if (document.body.classList.contains("bare")) bare(false);
+    else if (tools.back()) return;
     else select(null);
   } else if (e.key === "Tab" && document.activeElement === document.body) {
     e.preventDefault();
@@ -2308,8 +2359,8 @@ document.addEventListener("keydown", (e) => {
     fold("right");
   } else if (["1", "2", "3", "4"].includes(e.key) && !$("maps").hidden) {
     setMap((["look", "heat", "stress", "verdict"] as const)[Number(e.key) - 1]);
-  } else if (k === "f") {
-    stage.frame(state.selected);
+  } else if (!mod && !e.altKey && state.ws && k in TOOL_KEYS) {
+    tools.use(TOOL_KEYS[k]);
   } else if (k === "c" && state.mode === "flight") {
     const i = CAMS.indexOf(stage.camMode);
     setCam(CAMS[(i + (e.shiftKey ? CAMS.length - 1 : 1)) % CAMS.length]);

@@ -25,8 +25,11 @@ interface PartMesh {
   u: PartUniforms;
   /** Where it sits in the assembled rocket. */
   home: THREE.Vector3;
-  /** Which way it moves in the exploded view: along the rocket (y) and outwards. */
+  /** How it moves when taken apart: along the rocket (y), then outwards. */
   away: THREE.Vector3;
+  out: THREE.Vector3;
+  /** How far a fin reaches from the axis, m. */
+  finTip?: number;
   ghost: THREE.Mesh | null;
   /** 1 solid, 0 gone; eased towards `want`. */
   fade: number;
@@ -37,21 +40,34 @@ interface PartMesh {
   cap?: THREE.Mesh;
 }
 
-/** A point on the rocket and the result there. */
-export interface Extreme {
-  value: number;
-  part: number;
+/** A point fixed to a part's surface. */
+export interface Spot {
   mesh: THREE.Mesh;
+  part: number;
   local: THREE.Vector3;
+  /** Which way the surface faces there, in the mesh's own frame. */
+  normal: THREE.Vector3;
 }
 
-/** The result now shown: its scale and where it is highest and lowest. */
+/** A point on the rocket and the result there. */
+export interface Extreme extends Spot {
+  value: number;
+}
+
+/** A picked point: the corners of its triangle and their weights. */
+export interface Pin extends Spot {
+  at: [number, number, number];
+  w: [number, number, number];
+}
+
+/** The result now shown and its scale. */
 export interface Shown {
   lo: number;
   hi: number;
   log: boolean;
-  min: Extreme | null;
-  max: Extreme | null;
+  /** Its highest and lowest value on the parts in view now. */
+  min: number | null;
+  max: number | null;
 }
 
 /** Loads a decal image stored in the design file. */
@@ -167,6 +183,9 @@ const lerpAt = (t: number[], v: number[], q: number) => {
   return v[a] + (v[b] - v[a]) * f;
 };
 
+/** Loads are worked out up to apogee: past the last one there is nothing to show. */
+const ended = (time: number[], t: number | null) => t != null && time.length > 0 && t > time[time.length - 1] + 0.05;
+
 /** How each vertex of a part blends its heating stations. */
 interface HeatField {
   sp: ScenePart;
@@ -279,7 +298,7 @@ export class Rocket {
   private soloGhost = true;
   private selected: number | null = null;
   private hovered: number | null = null;
-  private motors: { group: THREE.Group; away: number }[] = [];
+  private motors: { group: THREE.Group; away: number; ends: [number, number]; home: THREE.Vector3; out: number; wide: number }[] = [];
   private details: DetailMaps;
   private seg: number;
   private deflTex: THREE.DataTexture | null = null;
@@ -326,7 +345,8 @@ export class Rocket {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const pm: PartMesh = {
-          mesh, part: p, internal, mat, u: mat.userData.u as PartUniforms, home: mesh.position.clone(), away: new THREE.Vector3(), ghost: null,
+          mesh, part: p, internal, mat, u: mat.userData.u as PartUniforms, home: mesh.position.clone(), away: new THREE.Vector3(), out: new THREE.Vector3(), ghost: null,
+          finTip: mesh.userData.fin ? (mesh.userData.fin as { tip: number }).tip : undefined,
           fade: internal ? 0 : 1, want: internal ? 0 : 1, ghostWant: 0, section: p.offsets ? undefined : built.section,
         };
         this.attributes(mesh.geometry);
@@ -405,7 +425,7 @@ export class Rocket {
         add(ng, LOOKS.graphite);
         g.position.set(dx, 0, dz);
         this.group.add(g);
-        this.motors.push({ group: g, away: 0 });
+        this.motors.push({ group: g, away: 0, ends: [L - back, L - m.x], home: new THREE.Vector3(dx, 0, dz), out: 0, wide: m.radius });
         this.nozzles.push([dx, L - back, dz, re]);
       }
       aft = Math.min(aft, L - (m.x + m.length));
@@ -512,7 +532,7 @@ export class Rocket {
           pivot.updateMatrixWorld(true);
           // Bake the pivot into the mesh so each fin is one object.
           m.applyMatrix4(pivot.matrix);
-          m.userData.fin = { root, out: new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)) };
+          m.userData.fin = { root, tip: root + Math.max(0, ...(p.outline ?? []).map((o) => o[1])), out: new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)) };
           out.push(m);
         }
         return { meshes: out };
@@ -529,7 +549,7 @@ export class Rocket {
           const a = (p.roll ?? 0) + (2 * Math.PI * i) / count;
           const d = (p.root_radius ?? this.radius) + r;
           m.position.set(Math.cos(a) * d, L - p.x, Math.sin(a) * d);
-          m.userData.fin = { root: d, out: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
+          m.userData.fin = { root: d, tip: d + r, out: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
           out.push(m);
         }
         return { meshes: out };
@@ -594,64 +614,119 @@ export class Rocket {
   }
 
   /**
-   * The exploded view's layout: body sections part along the axis, what is
-   * inside each one slides out behind it in the order it sits, and fins and
-   * lugs stand off sideways.
+   * Where everything goes when the rocket is taken apart: the airframe opens
+   * along its axis, and what was inside is laid out in rows beside it, each
+   * part level with the place it came from. Fins and lugs stand off outwards.
    */
   private planExplode() {
     const parts = this.geo.parts;
+    const R = this.radius;
     const shells = parts.filter((p) => p.shape === "body").sort((a, b) => a.x - b.x);
-    const gap = Math.max(this.length * 0.028, this.radius * 0.7);
+    const gap = Math.max(this.length * 0.022, R * 0.55);
     const host = (p: GeoPart): GeoPart | null => {
       let q: GeoPart | undefined = p;
       while (q && q.shape !== "body") q = q.parent != null ? parts.find((r) => r.index === q!.parent) : undefined;
       return q ?? null;
     };
+    const outside = (p: GeoPart) => ["fins", "tubefins", "lug", "railbutton"].includes(p.shape);
+    // Shells only ever move aft of where they were, just clear of the one before.
     const aft = new Map<number, number>();
     let cursor = -Infinity;
-    // `at` is where each piece's front end goes; pieces only ever move aft.
-    const lay = (p: { index: number; x: number; length: number }) => {
-      const at = Math.max(p.x, cursor === -Infinity ? p.x : cursor + gap);
-      aft.set(p.index, at - p.x);
-      cursor = at + Math.max(p.length, 0.002);
-      return at;
-    };
     for (const s of shells) {
-      lay(s);
-      const inside = parts.filter((p) => p !== s && host(p) === s && !["fins", "tubefins", "lug", "railbutton"].includes(p.shape) && this.byIndex.has(p.index)).sort((a, b) => a.x - b.x);
-      const outside = parts.filter((p) => p !== s && host(p) === s && ["fins", "tubefins", "lug", "railbutton"].includes(p.shape));
-      for (const p of outside) aft.set(p.index, aft.get(s.index)!);
-      for (const p of inside) {
-        // Rings and tubes on one tube nest inside each other: keep a small stagger.
-        const g = p.length > 0 ? p : { ...p, length: 0.004 };
-        lay(g);
-      }
+      const at = Math.max(s.x, cursor + gap);
+      aft.set(s.index, at - s.x);
+      cursor = at + s.length;
     }
-    const span = Number.isFinite(cursor) ? cursor : this.length;
-    // Centred on the assembled rocket.
-    const centre = (span - this.length) / 2;
+    const spread = cursor === -Infinity ? 0 : cursor - this.length;
+    // Rows beside the axis, filled longest part first so small ones gather round.
+    const rows: [number, number][][] = [];
+    const reach = Math.max(R, ...this.meshes.filter((m) => m.finTip).map((m) => m.finTip!));
+    const lay = (x: number, len: number): number => {
+      const pad = R * 0.35;
+      const [a, b] = [x - pad, x + Math.max(len, 0.003) + pad];
+      let k = rows.findIndex((row) => row.every(([c, d]) => b <= c || a >= d));
+      if (k < 0) k = rows.push([]) - 1;
+      rows[k].push([a, b]);
+      return reach + R * (2.2 + 4 * k);
+    };
+    const beside = new Map<number, number>();
+    const inner = parts.filter((p) => p.shape !== "body" && !outside(p) && this.byIndex.has(p.index) && host(p));
+    for (const p of [...inner].sort((a, b) => b.length - a.length)) {
+      const slide = aft.get(host(p)!.index)!;
+      aft.set(p.index, slide);
+      beside.set(p.index, lay(p.x + slide, p.length));
+    }
     for (const pm of this.meshes) {
-      pm.away.set(0, centre - (aft.get(pm.part.index) ?? 0), 0);
+      const p = pm.part;
+      const h = host(p);
+      const slide = aft.get(p.index) ?? (h ? aft.get(h.index)! : 0);
+      pm.away.set(0, spread / 2 - slide, 0);
+      pm.out.copy(this.bench).multiplyScalar(beside.get(p.index) ?? 0);
       const fin = pm.mesh.userData.fin as { out: THREE.Vector3 } | undefined;
-      if (fin) pm.away.addScaledVector(fin.out, this.radius * 2.6);
-      if (pm.part.shape === "lug") pm.away.x += this.radius * 1.6;
-      if (pm.part.shape === "railbutton") pm.away.x -= this.radius * 1.6;
+      if (fin) pm.out.addScaledVector(fin.out, R * 1.1);
+      if (p.shape === "lug") pm.out.x += R * 1.2;
+      if (p.shape === "railbutton") pm.out.x -= R * 1.2;
     }
-    for (const m of this.motors) m.away = centre - (span + gap * 1.4 - (this.geo.motors[0]?.x ?? 0));
-    const motorLength = Math.max(0, ...this.geo.motors.map((m) => m.length));
-    this.explodedLength = span + (this.motors.length ? gap * 1.4 + motorLength : 0);
+    for (const m of this.motors) {
+      const x = this.length - m.ends[1];
+      const s = shells.filter((q) => q.x <= x + (m.ends[1] - m.ends[0]) / 2).pop();
+      const slide = s ? aft.get(s.index)! : 0;
+      m.away = spread / 2 - slide;
+      m.out = lay(x + slide, m.ends[1] - m.ends[0]);
+    }
   }
 
-  /** Length of the exploded rocket, for framing. */
-  explodedLength = 0;
+  /** Which way, in the rocket's frame, is down when it lies on the bench. */
+  private bench = new THREE.Vector3(1, 0, 0);
+  setBench(down: THREE.Vector3) {
+    if (this.bench.distanceToSquared(down) < 1e-8) return;
+    this.bench.copy(down);
+    this.planExplode();
+    this.place();
+  }
+
+  /** How far apart it is now, 0 to 1. */
+  get apart(): number {
+    return this.explode;
+  }
+
+  /** The laid-out parts, for their names: where each is now and where it came from, in the rocket's frame. */
+  laidOut(): { index: number | null; box: THREE.Box3; from: THREE.Vector3 | null }[] {
+    const out: { index: number | null; box: THREE.Box3; from: THREE.Vector3 | null }[] = [];
+    const seen = new Map<number, THREE.Box3>();
+    const one = new THREE.Vector3(1, 1, 1);
+    for (const pm of this.meshes) {
+      if (pm.want < 1) continue;
+      const g = pm.mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().compose(pm.mesh.position, pm.mesh.quaternion, one));
+      const have = seen.get(pm.part.index);
+      if (have) {
+        have.union(b);
+        continue;
+      }
+      seen.set(pm.part.index, b);
+      const inside = pm.internal && pm.out.lengthSq() > 0;
+      out.push({ index: pm.part.index, box: b, from: inside ? b.getCenter(new THREE.Vector3()).setX(0).setZ(0) : null });
+    }
+    if (!this.solo) {
+      for (const m of this.motors) {
+        const b = new THREE.Box3().setFromCenterAndSize(m.group.position.clone().setY(m.group.position.y + (m.ends[0] + m.ends[1]) / 2), new THREE.Vector3(m.wide * 2, m.ends[1] - m.ends[0], m.wide * 2));
+        out.push({ index: null, box: b, from: b.getCenter(new THREE.Vector3()).setX(0).setZ(0) });
+      }
+    }
+    return out;
+  }
 
   private place() {
     const n = this.meshes.length;
+    // The airframe opens first, then what was inside comes out beside it.
+    const open = (k: number) => ease(Math.min(1, k / 0.72));
+    const side = (k: number) => ease(Math.min(1, Math.max(0, (k - 0.3) / 0.7)));
     this.meshes.forEach((pm, i) => {
-      // Outer sections lead, small parts follow a touch later.
-      const lag = 0.18 * (i / Math.max(1, n));
-      const k = ease(Math.min(1, Math.max(0, (this.explode - lag * (1 - this.explode)) / 1)));
-      pm.mesh.position.copy(pm.home).addScaledVector(pm.away, k);
+      const lag = 0.12 * (i / Math.max(1, n));
+      const k = Math.min(1, Math.max(0, this.explode - lag * (1 - this.explode)));
+      pm.mesh.position.copy(pm.home).addScaledVector(pm.away, open(k)).addScaledVector(pm.out, side(k));
       pm.mesh.position.y += this.shift.get(pm.part.index) ?? 0;
       pm.mesh.updateMatrix();
       if (this.explode === 0) pm.u.uToRocket.value.copy(pm.mesh.matrix);
@@ -659,9 +734,12 @@ export class Rocket {
         pm.ghost.position.copy(pm.mesh.position);
         pm.ghost.quaternion.copy(pm.mesh.quaternion);
       }
-      if (pm.cap) pm.cap.position.y = pm.mesh.position.y - (pm.part.shape === "recovery" ? 0 : pm.home.y);
+      if (pm.cap) {
+        pm.cap.position.y = pm.mesh.position.y - (pm.part.shape === "recovery" ? 0 : pm.home.y);
+        pm.cap.visible &&= this.explode === 0 || pm.out.lengthSq() === 0;
+      }
     });
-    for (const m of this.motors) m.group.position.y = m.away * ease(this.explode);
+    for (const m of this.motors) m.group.position.copy(m.home).addScaledVector(this.bench, m.out * side(this.explode)).setY(m.away * open(this.explode));
   }
 
   setExplode(k: number, now = false) {
@@ -684,6 +762,36 @@ export class Rocket {
 
   get isolated(): boolean {
     return this.solo != null;
+  }
+
+  private seeThrough = false;
+  /** Turn the airframe to a pale outline, so what is inside shows. */
+  setSeeThrough(on: boolean) {
+    this.seeThrough = on;
+    this.refreshVisibility();
+  }
+
+  /** Parts that hide others: the outer skin. */
+  private cover(p: GeoPart): boolean {
+    return p.shape === "body";
+  }
+
+  /** The space parts will take up once every move in progress has finished, in the rocket's own frame. */
+  bounds(index: number | null): THREE.Box3 {
+    const out = new THREE.Box3();
+    const only = index == null ? null : new Set(this.family(index));
+    const m = new THREE.Matrix4();
+    for (const pm of this.meshes) {
+      if (only ? !only.has(pm.part.index) : pm.want < 1 && pm.ghostWant < 1) continue;
+      const g = pm.mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      m.compose(pm.home.clone().addScaledVector(pm.away, this.explodeWant).addScaledVector(pm.out, this.explodeWant), pm.mesh.quaternion, new THREE.Vector3(1, 1, 1));
+      out.union(g.boundingBox!.clone().applyMatrix4(m));
+    }
+    if (!only && !this.solo) {
+      for (const q of this.motors) for (const y of q.ends) out.expandByPoint(this.bench.clone().multiplyScalar((q.out + q.wide) * this.explodeWant).setY(y + q.away * this.explodeWant));
+    }
+    return out;
   }
 
   // ---------- coming apart ----------
@@ -766,9 +874,15 @@ export class Rocket {
     return this.xray && (pm.part.shape === "body" || (this.fullSection && pm.section != null));
   }
 
+  get cutaway(): boolean {
+    return this.xray;
+  }
+
   setXray(on: boolean) {
     this.xray = on;
     this.refreshVisibility();
+    // What counts as the highest and lowest value changes with what can be seen.
+    this.recolour();
   }
 
   /** Cut everything that is turned (rings, couplers, tubes), not just the airframe. */
@@ -778,11 +892,13 @@ export class Rocket {
   }
 
   private refreshVisibility(now = false) {
-    const open = this.xray || this.explodeWant > 0.001 || this.solo != null || this.split.length > 0;
+    const open = this.xray || this.explodeWant > 0.001 || this.solo != null || this.seeThrough || this.split.length > 0;
     for (const pm of this.meshes) {
       const inSolo = !this.solo || this.solo.has(pm.part.index);
-      pm.want = inSolo && (!pm.internal || open) && !this.gone?.has(pm.part.index) ? 1 : 0;
-      pm.ghostWant = !inSolo && this.soloGhost && !pm.internal ? 1 : 0;
+      const glass = this.seeThrough && !pm.internal && this.cover(pm.part) && !this.solo;
+      const here = !this.gone?.has(pm.part.index);
+      pm.want = inSolo && !glass && (!pm.internal || open) && here ? 1 : 0;
+      pm.ghostWant = (glass || (!inSolo && this.soloGhost && !pm.internal)) && here ? 1 : 0;
       if (now) pm.fade = pm.want;
       const cut = this.isCut(pm);
       const was = pm.mat.clippingPlanes?.length ?? 0;
@@ -845,6 +961,16 @@ export class Rocket {
     this.cutNormal.set(Math.sin(angle), 0, Math.cos(angle));
   }
 
+  /** Let the cut face the camera again. */
+  freeCut() {
+    this.cutLocked = false;
+  }
+
+  /** Where the cut plane stands now, rad. */
+  get cutAngle(): number {
+    return Math.atan2(this.cutNormal.x, this.cutNormal.z);
+  }
+
   // ---------- each frame ----------
 
   /** Ease whatever is changing. True while something still moves. */
@@ -882,7 +1008,7 @@ export class Rocket {
         pm.ghost.renderOrder = 4;
         pm.ghost.position.copy(pm.mesh.position);
         pm.ghost.quaternion.copy(pm.mesh.quaternion);
-        this.group.add(pm.ghost);
+        (pm.mesh.parent ?? this.group).add(pm.ghost);
       }
       if (pm.ghost) {
         const a = (pm.ghost.material as THREE.ShaderMaterial).uniforms.uAlpha;
@@ -890,7 +1016,7 @@ export class Rocket {
         pm.ghost.visible = a.value > 0.01;
       }
       if (pm.cap) {
-        pm.cap.visible = pm.cap.userData.on === true && this.cutOpen > 0.985 && pm.fade > 0.5;
+        pm.cap.visible = pm.cap.userData.on === true && this.cutOpen > 0.985 && pm.fade > 0.5 && (this.explode === 0 || pm.out.lengthSq() === 0);
       }
     }
     return busy;
@@ -918,8 +1044,10 @@ export class Rocket {
     for (const sp of scene.parts) byComp.set(sp.component, sp);
     const u = this.style.uniforms;
     const tmp = new THREE.Color();
-    let min: Extreme | null = null;
-    let max: Extreme | null = null;
+    let min = Infinity;
+    let max = -Infinity;
+    // From outside only the outer face can be seen; the cut-away shows through the wall.
+    const skin = !this.xray;
     for (const pm of this.meshes) {
       const sp = byComp.get(pm.part.index);
       for (const mesh of [pm.mesh, pm.cap]) {
@@ -934,6 +1062,7 @@ export class Rocket {
         const val = mesh.geometry.getAttribute("aVal") as THREE.BufferAttribute;
         const f = sp ? this.sampler(pm, sp, mesh, mode, t) : null;
         const arr = val.array as Float32Array;
+        const depth = mesh.geometry.getAttribute("aDepth") as THREE.BufferAttribute;
         if (!f) arr.fill(NO_VALUE);
         else {
           for (let i = 0; i < arr.length; i++) {
@@ -943,9 +1072,9 @@ export class Rocket {
               continue;
             }
             arr[i] = v;
-            if (mesh !== pm.mesh || pm.part.offsets) continue;
-            if (!max || v > max.value) max = { value: v, part: pm.part.index, mesh, local: at(mesh, i) };
-            if (!min || v < min.value) min = { value: v, part: pm.part.index, mesh, local: at(mesh, i) };
+            if (mesh !== pm.mesh || pm.want < 1 || (skin && depth.getX(i) > 0.001)) continue;
+            if (v > max) max = v;
+            if (v < min) min = v;
           }
         }
         val.needsUpdate = true;
@@ -962,11 +1091,11 @@ export class Rocket {
     if (mode === "heat") {
       this.style.ramp(HEAT);
       if (this.heatQuantity === "flux") {
-        hi = Math.max(1, scene.flux_peak ?? max?.value ?? 1);
+        hi = Math.max(1, scene.flux_peak ?? (Number.isFinite(max) ? max : 1));
         lo = Math.min(0, t == null ? 0 : scene.flux_min ?? 0);
       } else {
         [lo, hi] = heatSpan(t == null ? scene.peak_range : scene.temperature_range);
-        if (t == null && min) lo = Math.min(lo, min.value);
+        if (t == null && min < lo) lo = min;
       }
     } else if (this.stressQuantity === "share") {
       this.style.ramp(STRESS);
@@ -974,22 +1103,27 @@ export class Rocket {
       log = true;
     } else {
       this.style.ramp(TURBO);
-      lo = 0;
-      hi = Math.max(1, this.stressTop(scene));
+      [lo, hi] = this.stressRange(scene, t != null);
     }
     u.uRange.value.set(lo, hi);
     u.uLog.value = log ? 1 : 0;
-    this.shown = { lo, hi, log, min, max };
+    this.shown = { lo, hi, log, min: Number.isFinite(min) ? min : null, max: Number.isFinite(max) ? max : null };
   }
 
-  /** The largest stress in the current result over the whole flight, so the scale holds still as it plays. */
-  private stressTop(scene: SceneData): number {
-    let top = 0;
+  /** Lowest and highest stress of the result over the whole flight, so the scale holds still as it plays. */
+  private stressRange(scene: SceneData, live: boolean): [number, number] {
+    let lo = 0;
+    let hi = 1;
     for (const p of scene.parts) {
-      if (this.stressQuantity === "fe") for (const m of p.fe_map ?? []) top = Math.max(top, m[2]);
-      else top = Math.max(top, p.peak_stress ?? 0);
+      if (this.stressQuantity === "fe") {
+        for (const m of p.fe_map ?? []) hi = Math.max(hi, m[2]);
+        continue;
+      }
+      for (const v of p.fin?.stress ?? []) hi = Math.max(hi, v);
+      for (const q of p.stress_profile ?? []) hi = Math.max(hi, q[1]);
+      if (live) p.stress?.axial.forEach((row, i) => row.forEach((a, k) => (lo = Math.min(lo, a - Math.abs(p.stress!.bending[i][k])))));
     }
-    return top;
+    return [lo, hi];
   }
 
   /** The result at each vertex of a mesh, or null when the solver has none for this part. */
@@ -1025,24 +1159,29 @@ export class Rocket {
     const allow = sp.allowable ?? null;
     const scale = (v: number) => (share ? (allow != null ? (v * (this.last.scene?.factor_of_safety ?? 1)) / allow : NaN) : v);
     if (pm.part.shape === "fins" && sp.fin) {
+      if (ended(sp.fin.time, t)) return null;
       const span = Math.max(...(pm.part.outline ?? [[0, 1]]).map((o) => o[1])) || 1;
       const root = t == null ? Math.max(...sp.fin.stress) : lerpAt(sp.fin.time, sp.fin.stress, t);
       return (i) => scale(root * interp(sp.fin!.along, Math.max(0, pos.getX(i)) / span));
     }
     if (sp.stress && t != null) {
-      const { time, x, axial, bending } = sp.stress;
+      const { time, x, axial, bending, radius } = sp.stress;
+      if (ended(time, t)) return null;
       const [a, b, f] = bracket(time, t);
       const ax = x.map((_, k) => axial[a][k] + (axial[b][k] - axial[a][k]) * f);
       const be = x.map((_, k) => bending[a][k] + (bending[b][k] - bending[a][k]) * f);
       return (i) => {
         const [p, q, g] = bracket(x, L - pos.getY(i));
-        const rx = pos.getX(i);
-        const r = Math.hypot(rx, pos.getZ(i));
-        // Compression is positive; it is greatest on the sheltered side (−x).
-        const c = r > 1e-6 ? -rx / r : 0;
-        return scale(Math.abs(ax[p] + (ax[q] - ax[p]) * g + (be[p] + (be[q] - be[p]) * g) * c));
+        const r = Math.hypot(pos.getX(i), pos.getZ(i));
+        // Compression is positive; it is greatest on the sheltered side.
+        const edge = radius[p] + (radius[q] - radius[p]) * g;
+        const c = r > 1e-6 ? -Math.cos(this.fromWind(pos.getX(i), pos.getZ(i))) * Math.min(1, r / edge) : 0;
+        const v = ax[p] + (ax[q] - ax[p]) * g + (be[p] + (be[q] - be[p]) * g) * c;
+        return scale(share ? Math.abs(v) : v);
       };
     }
+    // The rest have one figure for the whole flight, which says nothing about this moment.
+    if (t != null) return null;
     if (sp.stress_profile?.length) return (i) => scale(interp(sp.stress_profile!, L - pos.getY(i)));
     if (share) {
       if (sp.util_profile.length) return (i) => interp(sp.util_profile, L - pos.getY(i));
@@ -1091,7 +1230,7 @@ export class Rocket {
       } else {
         const a = Math.atan2(pos.getZ(i), pos.getX(i));
         const fe = mode === "stress" && this.stressQuantity === "fe";
-        out.setXY(i, where(xs, L - pos.getY(i)), ys.length ? where(ys, fe ? (a + 2 * Math.PI) % (2 * Math.PI) : Math.abs(a)) : 0.5);
+        out.setXY(i, where(xs, L - pos.getY(i)), ys.length ? where(ys, fe ? (a + 2 * Math.PI) % (2 * Math.PI) : this.fromWind(pos.getX(i), pos.getZ(i))) : 0.5);
       }
     }
     out.needsUpdate = true;
@@ -1104,7 +1243,9 @@ export class Rocket {
   deform(scene: SceneData | null, t: number | null, scale: number): { real: number; note?: string } | null {
     const u = this.style.uniforms;
     const d = scene?.deflection;
-    if (!scene || !d || !scale || t == null || !d.time.length) {
+    this.bent = null;
+    for (const pm of this.meshes) pm.u.uFinDefl.value = 0;
+    if (!scene || !d || !scale || t == null || !d.time.length || ended(d.time, t)) {
       u.uDeflOn.value = 0;
       return scene && scale ? { real: NaN, note: d?.note ?? "No deflection result for this rocket." } : null;
     }
@@ -1132,10 +1273,74 @@ export class Rocket {
     }
     this.deflTex.needsUpdate = true;
     u.uDeflOn.value = 1;
+    this.bent = { x: d.x, w: w.map((v) => v * scale) };
+    for (const pm of this.meshes) {
+      const fin = pm.part.shape === "fins" ? scene.parts.find((p) => p.component === pm.part.index)?.fin : undefined;
+      if (!fin?.bent) continue;
+      this.finShape(pm, fin.bent.along);
+      const tip = lerpAt(fin.time, fin.bent.tip, t);
+      if (!Number.isFinite(tip)) continue;
+      // Each fin is drawn as the most loaded one, bending to the sheltered side.
+      const side = new THREE.Vector3(0, 0, 1).applyQuaternion(pm.mesh.quaternion).dot(u.uDeflDir.value);
+      pm.u.uFinDefl.value = tip * scale * (side < -1e-6 ? -1 : 1);
+      real = Math.max(real, Math.abs(tip));
+    }
     return { real };
   }
 
-  private fields = new WeakMap<THREE.Mesh, HeatField>();
+  /** The magnified bend now drawn, for tags that sit on the surface. */
+  private bent: { x: number[]; w: number[] } | null = null;
+
+  /** How far out along its span each point of a fin bends, as a share of its tip. */
+  private finShape(pm: PartMesh, along: [number, number][]) {
+    const g = pm.mesh.geometry;
+    if (g.userData.finBent === along) return;
+    g.userData.finBent = along;
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const out = g.getAttribute("aFin") as THREE.BufferAttribute;
+    const span = Math.max(...(pm.part.outline ?? [[0, 1]]).map((o) => o[1])) || 1;
+    for (let i = 0; i < pos.count; i++) out.setX(i, interp(along, Math.max(0, pos.getX(i)) / span));
+    out.needsUpdate = true;
+  }
+
+  /** Angle about the axis of the side the wind meets, rad from +x towards +z. */
+  private windward = 0;
+
+  /** Turn the results so their windward side faces the wind. */
+  setWindward(angle: number) {
+    if (angle === this.windward) return;
+    this.windward = angle;
+    this.fields.clear();
+    for (const pm of this.meshes) pm.mesh.geometry.userData.grid = undefined;
+    this.style.uniforms.uDeflDir.value.set(-Math.cos(angle), 0, -Math.sin(angle));
+  }
+
+  /** Angle round the body from the windward side, 0 to π. */
+  private fromWind(x: number, z: number): number {
+    const a = Math.abs(Math.atan2(z, x) - this.windward) % (2 * Math.PI);
+    return a > Math.PI ? 2 * Math.PI - a : a;
+  }
+
+  /** How far the drawn airframe is bent sideways at a height, m, towards the sheltered side. */
+  bendAt(y: number): number {
+    if (!this.bent) return 0;
+    const [a, b, f] = bracket(this.bent.x, this.length - y);
+    return this.bent.w[a] + (this.bent.w[b] - this.bent.w[a]) * f;
+  }
+
+  /** Where a point of a part is drawn in the world, bend included. */
+  worldOf(mesh: THREE.Object3D, local: THREE.Vector3): THREE.Vector3 {
+    const q = local.clone();
+    const pm = this.byMesh.get(mesh);
+    const fin = pm && this.bent ? this.last.scene?.parts.find((s) => s.component === pm.part.index)?.fin?.bent : undefined;
+    if (pm && fin) q.z += interp(fin.along, Math.max(0, q.x) / (Math.max(...(pm.part.outline ?? [[0, 1]]).map((o) => o[1])) || 1)) * pm.u.uFinDefl.value;
+    const p = q.applyMatrix4(mesh.matrix);
+    p.addScaledVector(this.style.uniforms.uDeflDir.value, this.bendAt(p.y));
+    // Loose sections hang from groups of their own.
+    return p.applyMatrix4((mesh.parent ?? this.group).matrixWorld);
+  }
+
+  private fields = new Map<THREE.Mesh, HeatField>();
 
   /** Per-vertex blend of the part's heating stations, worked out once per check. */
   private heatField(pm: PartMesh, sp: ScenePart, mesh: THREE.Mesh, pos: THREE.BufferAttribute): HeatField {
@@ -1175,7 +1380,7 @@ export class Rocket {
         continue;
       }
       const x = this.length - pos.getY(i);
-      const phi = Math.abs(Math.atan2(pos.getZ(i), pos.getX(i)));
+      const phi = this.fromWind(pos.getX(i), pos.getZ(i));
       // Bracket in x.
       let a = 0;
       while (a < order.length - 2 && st[order[a + 1]].x < x) a++;
@@ -1212,6 +1417,99 @@ export class Rocket {
     const chordLen = p.length || 1;
     const span = Math.max(...(p.outline ?? [[0, 1]]).map((o) => o[1])) || 1;
     return { chord: -pos.getY(i) / chordLen, span: pos.getX(i) / span };
+  }
+
+  /**
+   * Where the result is highest and lowest on the parts in view. Many points
+   * can share the value (a ring round the tube): take the one facing `eye`.
+   */
+  extremes(eye: THREE.Vector3): { min: Extreme | null; max: Extreme | null } {
+    const s = this.shown;
+    if (!s || s.min == null || s.max == null) return { min: null, max: null };
+    const tol = Math.max(1e-9, (s.max - s.min) * 0.002);
+    const best: { min: [PartMesh, number, number] | null; max: [PartMesh, number, number] | null } = { min: null, max: null };
+    const [toEye, n, p] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (const pm of this.meshes) {
+      if (pm.want < 1) continue;
+      const g = pm.mesh.geometry;
+      const val = (g.getAttribute("aVal") as THREE.BufferAttribute).array as Float32Array;
+      const pos = g.getAttribute("position") as THREE.BufferAttribute;
+      const nor = g.getAttribute("normal") as THREE.BufferAttribute;
+      const local = pm.mesh.worldToLocal(eye.clone());
+      const depth = g.getAttribute("aDepth") as THREE.BufferAttribute;
+      const skin = !this.xray;
+      for (let i = 0; i < val.length; i++) {
+        const v = val[i];
+        if (v <= NO_VALUE * 0.9) continue;
+        const hot: boolean = v >= s.max - tol;
+        if ((!hot && v > s.min + tol) || (skin && depth.getX(i) > 0.001)) continue;
+        p.fromBufferAttribute(pos, i);
+        const face: number = n.fromBufferAttribute(nor, i).dot(toEye.copy(local).sub(p).normalize());
+        const k: "max" | "min" = hot ? "max" : "min";
+        if (!best[k] || face > best[k]![2]) best[k] = [pm, i, face];
+      }
+    }
+    const out = (b: [PartMesh, number, number] | null, value: number): Extreme | null =>
+      b && {
+        value, part: b[0].part.index, mesh: b[0].mesh,
+        local: new THREE.Vector3().fromBufferAttribute(b[0].mesh.geometry.getAttribute("position") as THREE.BufferAttribute, b[1]),
+        normal: new THREE.Vector3().fromBufferAttribute(b[0].mesh.geometry.getAttribute("normal") as THREE.BufferAttribute, b[1]),
+      };
+    return { min: out(best.min, s.min), max: out(best.max, s.max) };
+  }
+
+  /** Highest and lowest value now shown on one part. */
+  spanOf(index: number): [number, number] | null {
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const pm of this.meshes) {
+      if (pm.part.index !== index) continue;
+      for (const v of (pm.mesh.geometry.getAttribute("aVal") as THREE.BufferAttribute).array as Float32Array) {
+        if (v <= NO_VALUE * 0.9) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+    }
+    return lo <= hi ? [lo, hi] : null;
+  }
+
+  /** The shown result at a pinned point at every moment the solver has. */
+  history(p: Pin): [number, number][] {
+    const { mode, scene } = this.last;
+    const sp = scene?.parts.find((q) => q.component === p.part);
+    const pm = this.byMesh.get(p.mesh) ?? this.meshes.find((m) => m.cap === p.mesh);
+    if (!sp || !pm || (mode !== "heat" && mode !== "stress") || (mode === "stress" && this.stressQuantity === "fe")) return [];
+    const times = mode === "heat" ? sp.stations[0]?.history.map((h) => h[0]) : pm.part.shape === "fins" ? sp.fin?.time : sp.stress?.time;
+    if (!times?.length) return [];
+    const step = Math.max(1, Math.floor(times.length / 140));
+    const out: [number, number][] = [];
+    for (let k = 0; k < times.length; k += step) {
+      const f = this.sampler(pm, sp, p.mesh, mode, times[k]);
+      if (!f) continue;
+      const v = f(p.at[0]) * p.w[0] + f(p.at[1]) * p.w[1] + f(p.at[2]) * p.w[2];
+      if (Number.isFinite(v)) out.push([times[k], v]);
+    }
+    return out;
+  }
+
+  /** Pin a point of a part, to read its result again at any moment. */
+  pin(hit: THREE.Intersection): Pin | null {
+    const mesh = hit.object as THREE.Mesh;
+    const pm = this.byMesh.get(mesh);
+    if (!hit.face || !pm) return null;
+    const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const local = mesh.worldToLocal(hit.point.clone());
+    const at3 = [hit.face.a, hit.face.b, hit.face.c] as [number, number, number];
+    const [a, b, c] = at3.map((i) => new THREE.Vector3().fromBufferAttribute(pos, i));
+    const w = THREE.Triangle.getBarycoord(local, a, b, c, new THREE.Vector3());
+    return w ? { mesh, part: pm.part.index, local, normal: hit.face.normal.clone(), at: at3, w: [w.x, w.y, w.z] } : null;
+  }
+
+  /** The result now shown at a pinned point, or null where there is none. */
+  read(p: Pin): number | null {
+    const val = p.mesh.geometry.getAttribute("aVal") as THREE.BufferAttribute | undefined;
+    if (!val || !this.shown) return null;
+    const v = p.at.map((i) => val.getX(i));
+    return v.some((q) => q <= NO_VALUE * 0.9) ? null : v[0] * p.w[0] + v[1] * p.w[1] + v[2] * p.w[2];
   }
 
   /** The value shown at a point of a mesh (a picked face), or null. */
@@ -1309,7 +1607,6 @@ function packedCloth(r: number, len: number): THREE.BufferGeometry {
 }
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
-const at = (m: THREE.Mesh, i: number) => new THREE.Vector3().fromBufferAttribute(m.geometry.getAttribute("position") as THREE.BufferAttribute, i);
 
 /** Finite-element stresses, blended between element centres. */
 function feSampler(sp: ScenePart, pm: PartMesh, pos: THREE.BufferAttribute, L: number): Sampler | null {

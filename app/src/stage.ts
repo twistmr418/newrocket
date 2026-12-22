@@ -13,6 +13,7 @@ import { gpuName, loadQuality, PRESETS, saveQuality, tierFor, TIERS, type Gfx, t
 import { LaunchSite } from "./gfx/site";
 import { Sky } from "./gfx/sky";
 import { Studio } from "./gfx/studio";
+import { GHOST_COLOUR, GHOST_FILL } from "./gfx/materials";
 import { Terrain } from "./gfx/terrain";
 
 export type { CamMode, Subject };
@@ -289,21 +290,68 @@ export class Stage {
     this.invalidate(1500);
   }
 
+  /** 0 standing on the pad, 1 lying across the studio bench, nose to the left. */
+  private bench = 0;
+
   /** Photo-studio lighting in place of the launch range. */
   setStudio(on: boolean) {
+    if (on === this.inStudio) return;
+    this.dissolve();
     this.inStudio = on;
+    this.bench = on ? 1 : 0;
+    this.pose();
     if (on && !this.studio) {
       this.studio = new Studio(this.renderer);
       this.scene.add(this.studio.group);
     }
     this.showStudio();
+    if (!this.follow) {
+      const { pos, target } = this.heroView();
+      this.camera.position.copy(target).addScaledVector(pos.sub(target), 1.16);
+      this.controls.target.copy(target);
+      this.toHero(1100);
+    }
     this.invalidate(1500);
   }
+
+  /** Fade from the picture on screen now to whatever is drawn next. */
+  dissolve(ms = 420) {
+    if (reduceMotion || !this.lastRender) return;
+    const from = this.renderer.domElement;
+    this.draw(performance.now(), false);
+    const c = document.createElement("canvas");
+    c.width = from.width;
+    c.height = from.height;
+    c.getContext("2d")!.drawImage(from, 0, 0);
+    c.className = "dissolve";
+    this.host.append(c);
+    c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => c.remove(), () => c.remove());
+    setTimeout(() => c.remove(), ms + 400);
+  }
+
+  /** Stand the rocket up, or lay it across the bench turned about its own middle. */
+  private pose() {
+    if (this.follow || !this.rocket) return;
+    const mid = 0.12 + this.rocket.length / 2;
+    const az = THREE.MathUtils.degToRad(this.heroAzimuth);
+    const q = this.carrier.quaternion.identity();
+    if (this.studioOn && this.bench) {
+      // Its nose to the left of someone at the resting shot.
+      const left = new THREE.Vector3(-Math.cos(az), 0, Math.sin(az));
+      q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), left);
+    }
+    // Down on the bench is this way in the rocket's own frame.
+    this.rocket.setBench(new THREE.Vector3(-Math.cos(az), 0, Math.sin(az)));
+    this.carrier.position.set(0, mid, 0).sub(new THREE.Vector3(0, mid, 0).applyQuaternion(q));
+    this.carrier.updateMatrixWorld(true);
+  }
+
   get studioOn(): boolean {
     return this.inStudio && !this.follow && !this.landings.children.length;
   }
 
   private showStudio() {
+    this.pose();
     const on = this.studioOn;
     const w = this.world;
     this.sky.mesh.visible = !on;
@@ -312,10 +360,21 @@ export class Stage {
     if (w.clouds) w.clouds.mesh.visible = !on;
     if (this.studio) this.studio.group.visible = on;
     if (on && this.rocket) {
-      // The backdrop's floor sits just under the rocket.
-      const box = new THREE.Box3().setFromObject(this.rocket.group);
-      this.studio!.group.position.y = box.min.y - 0.002;
+      this.studio!.group.position.y = this.floor();
+      GHOST_COLOUR.value.setRGB(0.09, 0.12, 0.17);
+      GHOST_FILL.value = 0.05;
+    } else {
+      GHOST_COLOUR.value.setRGB(1.15, 1.25, 1.4);
+      GHOST_FILL.value = 0.12;
     }
+  }
+
+  /** The backdrop's floor, clear of whatever hangs lowest over it. */
+  private floor(): number {
+    const r = this.rocket!;
+    const b = r.bounds(null);
+    r.group.updateWorldMatrix(true, false);
+    return b.applyMatrix4(r.group.matrixWorld).min.y - Math.max(r.radius * 2, r.length * 0.09);
   }
 
   private light() {
@@ -348,7 +407,7 @@ export class Stage {
     const L = this.rocket?.length ?? 1;
     const s = this.subject;
     const c = new THREE.Vector3();
-    let reach = Math.max(1.2, (this.rocket?.explodedLength ?? 0) * (this.rocket?.exploded ?? 0), L) * 0.62;
+    let reach = Math.max(1.2, L * (1 + 0.5 * (this.rocket?.exploded ?? 0))) * 0.62;
     if (this.follow && s) {
       const up = s.at.y - L / 2;
       if (up < 12) {
@@ -363,7 +422,7 @@ export class Stage {
         reach = L * 0.62 + s.rig * 0.75;
       }
     } else {
-      c.set(0, 0.12 + (L * 0.5 + ((this.rocket?.explodedLength ?? L) - L) * 0.5 * (this.rocket?.exploded ?? 0)), 0);
+      c.set(0, 0.12 + L * 0.5, 0);
       const d = this.camera.position.distanceTo(this.controls.target);
       if (!this.studioOn) reach = Math.max(reach, Math.min(16, d * 0.42));
     }
@@ -396,6 +455,7 @@ export class Stage {
     this.world.pipeline.resize(w * k, h * k);
     this.world.clouds?.resize(w * k, h * k);
     this.camera.aspect = w / h;
+    if (this.insetNow) this.applyInset();
     for (const g of [this.trails, this.landings]) {
       for (const c of g.children) if ((c as Line2).isLine2) ((c as Line2).material as LineMaterial).resolution.set(w, h);
     }
@@ -422,9 +482,8 @@ export class Stage {
     const L = r.length;
     // Standing on the rail, base a little above the pad.
     r.group.position.set(0, 0.12, 0);
-    this.carrier.position.set(0, 0, 0);
-    this.carrier.quaternion.identity();
     this.carrier.add(r.group);
+    this.pose();
     this.standRail();
     this.showStudio();
 
@@ -462,8 +521,12 @@ export class Stage {
    * the panels, seen three-quarters on.
    */
   heroView(): { pos: THREE.Vector3; target: THREE.Vector3 } {
-    const k = this.rocket?.exploded ?? 0;
-    const L = this.rocket ? this.rocket.length + (Math.max(this.rocket.explodedLength, this.rocket.length) - this.rocket.length) * k : 1;
+    if (this.studioOn && this.rocket) {
+      const az = THREE.MathUtils.degToRad(this.heroAzimuth - 16);
+      const up = THREE.MathUtils.degToRad(13);
+      return this.fit(null, new THREE.Vector3(Math.sin(az) * Math.cos(up), Math.sin(up), Math.cos(az) * Math.cos(up)), 0.86)!;
+    }
+    const L = this.rocket?.length ?? 1;
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     // Fit the rocket (and the pad) into about 70 % of the view height.
     const dist = (L * 1.12) / 0.74 / (2 * Math.tan(fov / 2));
@@ -477,6 +540,53 @@ export class Stage {
   toHero(ms = 1200) {
     const { pos, target } = this.heroView();
     this.animateCamera(pos, target, ms);
+  }
+
+  private insetWant = 0;
+  private insetNow = 0;
+  /** Keep the subject in the middle of what a panel `px` wide on the left leaves free. */
+  setInset(px: number) {
+    if (px === this.insetWant) return;
+    this.insetWant = px;
+    this.invalidate(900);
+  }
+  private shiftView(dt: number) {
+    if (this.insetNow === this.insetWant && (this.insetNow === 0) === !this.camera.view?.enabled) return;
+    const k = reduceMotion ? 1 : 1 - Math.exp(-dt / 0.16);
+    this.insetNow += (this.insetWant - this.insetNow) * k;
+    if (Math.abs(this.insetNow - this.insetWant) < 0.4) this.insetNow = this.insetWant;
+    this.applyInset();
+  }
+  private applyInset() {
+    const [w, h] = [this.host.clientWidth || 1, this.host.clientHeight || 1];
+    if (this.insetNow) this.camera.setViewOffset(w, h, -this.insetNow / 2, 0, w, h);
+    else this.camera.clearViewOffset();
+  }
+
+  /** Whether the line the rocket flew is drawn. */
+  pathOn = true;
+
+  /** The view as a picture, `k` times as sharp as the screen. */
+  async picture(k: number): Promise<Blob | null> {
+    const was = this.ratios;
+    const step = this.step;
+    const most = this.renderer.capabilities.maxTextureSize;
+    const ratio = Math.min(this.ratios[0] * k, most / Math.max(this.host.clientWidth, this.host.clientHeight));
+    this.ratios = [ratio];
+    this.step = 0;
+    this.resize();
+    this.frameDt = 0;
+    // A few passes let the clouds settle at the new size.
+    for (let i = 0; i < 6; i++) this.draw(performance.now(), false);
+    const c = this.renderer.domElement;
+    const flat = document.createElement("canvas");
+    flat.width = c.width;
+    flat.height = c.height;
+    flat.getContext("2d")!.drawImage(c, 0, 0);
+    this.ratios = was;
+    this.step = step;
+    this.resize();
+    return new Promise((done) => flat.toBlob(done, "image/png"));
   }
 
   /** Smoothly move the camera (one deliberate motion, ease in-out). */
@@ -500,14 +610,28 @@ export class Stage {
   /** Frame a part (or the whole rocket) from the current side. */
   frame(index: number | null) {
     if (!this.rocket || this.follow) return;
-    const box = new THREE.Box3();
-    for (const m of this.rocket.meshList()) if (index == null || m.userData.index === index) box.expandByObject(m);
-    if (box.isEmpty()) return;
-    const c = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3()).length();
-    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
-    const dist = Math.max(size * 1.9, this.rocket.radius * 7);
-    this.animateCamera(c.clone().add(dir.multiplyScalar(dist)), c, 900);
+    const v = this.fit(index, this.camera.position.clone().sub(this.controls.target).normalize(), index == null ? 0.82 : 0.62);
+    if (v) this.animateCamera(v.pos, v.target, 900);
+  }
+
+  /** Where to stand, looking along `dir`, for a part (or all) to fill a share of the picture. */
+  private fit(index: number | null, dir: THREE.Vector3, share: number): { pos: THREE.Vector3; target: THREE.Vector3 } | null {
+    const r = this.rocket!;
+    const box = r.bounds(index);
+    if (box.isEmpty()) return null;
+    r.group.updateWorldMatrix(true, false);
+    const target = box.getCenter(new THREE.Vector3()).applyMatrix4(r.group.matrixWorld);
+    const side = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+    const over = dir.clone().cross(side);
+    const v = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * share;
+    const h = v * this.camera.aspect * (1 - this.insetWant / (this.host.clientWidth || 1));
+    let dist = 0;
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(r.group.matrixWorld).sub(target);
+      dist = Math.max(dist, p.dot(dir) + Math.max(Math.abs(p.dot(side)) / h, Math.abs(p.dot(over)) / v));
+    }
+    dist = Math.max(dist, r.radius * 5);
+    return { pos: target.clone().addScaledVector(dir, dist), target };
   }
 
   private aimRay(clientX: number, clientY: number) {
@@ -668,7 +792,10 @@ export class Stage {
         (m.material as THREE.Material | undefined)?.dispose?.();
       });
     }
-    if (!data) return;
+    if (!data) {
+      this.showStudio();
+      return;
+    }
     // East is +x, north is -z, as in the flight replay.
     const at = (e: number, n: number, y = 0.03) => new THREE.Vector3(e, y, -n);
     let extent = 30;
@@ -769,6 +896,7 @@ export class Stage {
     if (data.bodies.length) centre.divideScalar(data.bodies.length);
     const d = extent * 2.4;
     this.animateCamera(centre.clone().add(new THREE.Vector3(d * 0.4, d * 0.62, d * 0.7)), centre, 1600);
+    this.showStudio();
   }
 
   showRail(on: boolean) {
@@ -806,6 +934,10 @@ export class Stage {
     }
     const busy = this.onFrame?.(now) === true;
     const moving = this.rocket?.update(this.frameDt) === true;
+    if (moving && this.studioOn) {
+      const g = this.studio!.group.position;
+      g.y += (this.floor() - g.y) * (1 - Math.exp(-this.frameDt / 0.2));
+    }
     const active = busy || moving || this.follow || this.flyTo != null || now < this.activeUntil || (this.world.clouds?.settling ?? 0) > 0;
     if (!active) {
       // Nothing is happening: let the wind and clouds move at half rate while the
@@ -821,6 +953,7 @@ export class Stage {
     const dt = this.frameDt;
     this.worldTime += Math.min(dt, 0.1);
     this.sky.uniforms.uTime.value = this.worldTime;
+    this.shiftView(dt);
     if (this.follow && this.subject) this.cameras.update(dt, this.subject, this.camera.aspect);
     else if (this.controls.enabled) this.controls.update();
     if (this.camera.position.y < 0.05 && !this.studioOn) this.camera.position.y = 0.05;
@@ -846,7 +979,7 @@ export class Stage {
     }
     const p = w.pipeline;
     // The path is drawn where it helps to follow the flight, not over the filmed views.
-    this.trails.visible = !["cinematic", "range", "onboard"].includes(this.camMode) || !this.follow;
+    this.trails.visible = this.pathOn && !["cinematic", "range", "onboard"].includes(this.camMode) || !this.follow;
     p.outlineOn = !this.follow && (this.rocket?.outlined().length ?? 0) > 0;
     p.aoRadius = THREE.MathUtils.clamp((this.rocket?.radius ?? 0.05) * 2, 0.03, 0.25);
     this.renderer.info.reset();

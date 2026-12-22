@@ -77,6 +77,9 @@ pub struct CheckOutput {
     pub rail: Option<RailResult>,
     /// Notes from flying the design (all simulations, not only this one).
     pub sim_notes: Vec<String>,
+    /// Temperature, heat flux, stress and bending over the flight, for the
+    /// app's 3D views (see [`crate::fields`]).
+    pub fields: serde_json::Value,
 }
 
 impl CheckOutput {
@@ -351,6 +354,15 @@ pub fn run(
             rep.add_checks(design, pc.component, id, std::slice::from_ref(&pc.check));
         }
     }
+    let fields = crate::fields::fields(
+        design,
+        sim,
+        &heating,
+        load_result.as_ref().zip(strength_result.as_ref()),
+        lib,
+        &aliases,
+        &sopts,
+    );
     Ok(CheckOutput {
         sim,
         report: rep,
@@ -360,5 +372,6 @@ pub fn run(
         recovery: rec,
         rail: rail_result,
         sim_notes,
+        fields,
     })
 }

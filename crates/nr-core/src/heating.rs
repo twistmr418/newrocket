@@ -107,6 +107,14 @@ pub struct StationResult {
     pub peak_heat_flux: f64,
     /// Down-sampled history: time (s), surface T (K), inner T (K).
     pub history: Vec<[f64; 3]>,
+    /// Temperature halfway through the wall (`wall_thickness`) at the times
+    /// of `history`, K.
+    #[serde(skip)]
+    pub mid: Vec<f64>,
+    /// Heat flux into the surface from the air at the times of `history`,
+    /// W/m² (negative while the air cools it).
+    #[serde(skip)]
+    pub flux: Vec<f64>,
     /// The same station round the rocket (`HeatingOptions::around`), from
     /// windward to leeward. Empty when not computed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -122,6 +130,14 @@ pub struct AroundResult {
     pub peak_inner_temperature: f64,
     /// Surface temperature at the times of the station's `history`, K.
     pub surface: Vec<f64>,
+    /// Halfway through the wall, at the inner face, K, and the heat flux,
+    /// W/m², at the same times.
+    #[serde(skip)]
+    pub mid: Vec<f64>,
+    #[serde(skip)]
+    pub inner: Vec<f64>,
+    #[serde(skip)]
+    pub flux: Vec<f64>,
 }
 
 /// Heating of one part.
@@ -657,6 +673,9 @@ pub fn analyse(
                                 peak_surface_temperature: r.peak_surface_temperature,
                                 peak_inner_temperature: r.peak_inner_temperature,
                                 surface: r.history.iter().map(|h| h[1]).collect(),
+                                mid: r.mid.clone(),
+                                inner: r.history.iter().map(|h| h[2]).collect(),
+                                flux: r.flux.clone(),
                             })
                             .collect();
                     }
@@ -771,6 +790,8 @@ fn run_fin_3d(
                 peak_inner_time: 0.0,
                 peak_heat_flux: 0.0,
                 history: Vec::new(),
+                mid: Vec::new(),
+                flux: Vec::new(),
                 around: Vec::new(),
             }
         })
@@ -872,6 +893,9 @@ fn run_fin_3d(
                     fin.surface_temperature(*i, *j)
                 };
                 r.history.push([t1, ts, fin.mid_temperature(*i, *j)]);
+                r.mid.push(fin.quarter_temperature(*i, *j));
+                let (h, tr) = if *i == 0 { le } else { faces[j * nx + i] };
+                r.flux.push(h * (tr - ts));
             }
         }
     }
@@ -965,6 +989,8 @@ fn run_nose_2d(
             peak_inner_time: 0.0,
             peak_heat_flux: 0.0,
             history: Vec::new(),
+            mid: Vec::new(),
+            flux: Vec::new(),
             around: Vec::new(),
         })
         .collect();
@@ -1048,8 +1074,11 @@ fn run_nose_2d(
         }
         if w % sample_every == 0 {
             for (r, (_, i)) in res.iter_mut().zip(&points) {
-                r.history
-                    .push([t1, nose.surface_temperature(*i), nose.inner_temperature(*i)]);
+                let ts = nose.surface_temperature(*i);
+                r.history.push([t1, ts, nose.inner_temperature(*i)]);
+                r.mid.push(nose.mid_temperature(*i));
+                let (h, tr) = films[*i];
+                r.flux.push(h * (tr - ts));
             }
         }
     }
@@ -1193,6 +1222,8 @@ fn run_station(
         peak_inner_time: 0.0,
         peak_heat_flux: 0.0,
         history: Vec::new(),
+        mid: Vec::new(),
+        flux: Vec::new(),
         around: Vec::new(),
     };
     let sample_every = (hist.len() / 300).max(1);
@@ -1250,11 +1281,10 @@ fn run_station(
             res.peak_heat_flux = res.peak_heat_flux.max(h * (tr - ts));
         }
         if w % sample_every == 0 {
-            res.history.push([
-                t1,
-                wall.surface_temperature(h, tr),
-                wall.inner_temperature(),
-            ]);
+            let ts = wall.surface_temperature(h, tr);
+            res.history.push([t1, ts, wall.inner_temperature()]);
+            res.mid.push(wall.mid_temperature());
+            res.flux.push(h * (tr - ts));
         }
     }
     res
