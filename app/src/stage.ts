@@ -5,7 +5,7 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Rocket, type RocketOptions } from "./rocket";
 import type { Geometry, Landings } from "./types";
-import { DetailMaps } from "./gfx/bake";
+import { DetailMaps, timeGpu } from "./gfx/bake";
 import { FlightCameras, type CamMode, type Subject } from "./gfx/cameras";
 import { Clouds } from "./gfx/clouds";
 import { fxUniforms, Pipeline } from "./gfx/pipeline";
@@ -19,24 +19,28 @@ import { Terrain } from "./gfx/terrain";
 export type { CamMode, Subject };
 
 /** A text label that stays the same size on screen. */
+/** A map label: dark type on a small paper chip, as the results' own tags. */
 function label(text: string, pos: THREE.Vector3, faint = false): THREE.Sprite {
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d")!;
-  const font = `${faint ? 500 : 600} 44px "Archivo Narrow", sans-serif`;
+  const font = `${faint ? 500 : 650} 40px "Archivo Narrow", sans-serif`;
   ctx.font = font;
-  c.width = Math.ceil(ctx.measureText(text).width) + 24;
-  c.height = 60;
+  c.width = Math.ceil(ctx.measureText(text).width) + 40;
+  c.height = 64;
   ctx.font = font;
-  ctx.fillStyle = faint ? "rgba(22,24,29,0.7)" : "#16181d";
-  ctx.shadowColor = "rgba(250,249,245,0.95)";
-  ctx.shadowBlur = 8;
-  ctx.fillText(text, 12, 46);
+  ctx.fillStyle = faint ? "rgba(250,249,245,0.82)" : "#faf9f5";
+  ctx.beginPath();
+  ctx.roundRect(2, 4, c.width - 4, 56, 10);
+  ctx.fill();
+  ctx.fillStyle = faint ? "#4a4c55" : "#16181d";
+  ctx.fillText(text, 20, 46);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true }));
   const hpx = 0.02;
   sp.scale.set((hpx * c.width) / c.height, hpx, 1);
-  sp.center.set(0.5, 0);
+  sp.center.set(0.5, -0.25);
   sp.position.copy(pos);
   sp.renderOrder = 6;
   return sp;
@@ -108,6 +112,7 @@ export class Stage {
   /** Frame-time average (ms) for the automatic resolution. */
   frameMs = 16;
   private slowFor = 0;
+  private wasActive = false;
   private fastFor = 0;
   private step = 0;
   private ratios: number[] = [1];
@@ -213,7 +218,12 @@ export class Stage {
   }
 
   private startTier(): Tier {
-    return this.choice === "auto" ? tierFor(this.gpu) : this.choice;
+    if (this.choice !== "auto") return this.choice;
+    const t = tierFor(this.gpu);
+    // Some browsers hide the card's name, or give the same one for all: time it.
+    if (t === "low") return t;
+    const ms = timeGpu(this.renderer);
+    return ms > 60 ? "low" : ms > 22 ? "medium" : t;
   }
 
   /** Change the graphics setting. The caller puts the rocket back, so its surfaces are remade too. */
@@ -968,6 +978,7 @@ export class Stage {
     }
     const active = busy || moving || this.follow || this.flyTo != null || now < this.activeUntil || (this.world.clouds?.settling ?? 0) > 0;
     if (!active) {
+      this.wasActive = false;
       // Nothing is happening: let the wind and clouds move at half rate while the
       // window is in front, and otherwise keep the last picture.
       const alive = this.tier !== "low" && !reduceMotion && document.hasFocus();
@@ -1013,7 +1024,9 @@ export class Stage {
     this.renderer.info.reset();
     p.render(this.scene, this.camera, this.fx.children.some((c) => c.visible) ? this.fx : null, w.gfx.distortion && this.haze.children.some((c) => c.visible) ? this.haze : null, this.trails.children.length || this.landings.children.length ? this.overlay : null);
     this.onDrawn?.();
-    if (active) this.adapt(this.lastRender ? now - this.lastRender : 16);
+    // Only frames that follow straight on from another tell how fast it runs.
+    if (active && this.wasActive) this.adapt(Math.min(now - this.lastRender, 400));
+    this.wasActive = active;
     this.lastRender = now;
   }
 
@@ -1023,7 +1036,7 @@ export class Stage {
    * resolution again after a few smooth seconds.
    */
   private adapt(gap: number) {
-    if (gap > 150 || this.choice !== "auto") return; // first frame after idle
+    if (this.choice !== "auto") return;
     this.frameMs += (gap - this.frameMs) * 0.1;
     if (this.frameMs > 21) {
       this.slowFor += gap;

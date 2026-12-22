@@ -44,6 +44,10 @@ browser tab then stops working; you can close it.
 - When someone changes a colour or the layout, the page updates by itself,
   usually within a second. After a physics change, reload the page
   (**Command + R**); an open design that isn't saved is lost on reload.
+- The buttons at the right of the 3D view take the rocket apart, cut it open,
+  probe a result, save a picture or make a film of the flight. Films need Chrome
+  or another browser that can encode video; the page says so if yours can't.
+- **Settings > Graphics** goes from Low to Cinematic. Auto suits your computer.
 - To open the preview somewhere other than the flight replay, add one of these
   to the address: `?start=model` (the rocket on the pad), `?start=check`
   (after the check, before the flight) or `?start=welcome` (the start screen).

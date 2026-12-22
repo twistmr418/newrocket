@@ -315,11 +315,13 @@ export class FlightCameras {
     }
     this.side.to(n, 2, dt);
     p.fov = 30;
-    const tall = s.length * 1.75 + s.rig * 1.35;
+    const tall = s.length * 1.75 + s.rig * 1.6;
     const r = Math.exp(this.wide.to(Math.log(tall / (2 * Math.tan(rad(p.fov / 2))) / Math.min(1, aspect)), 0.9, dt));
     p.off.copy(this.side.v).normalize().multiplyScalar(r);
     const lead = s.velocity.clone().multiplyScalar(1 / Math.max(30, s.velocity.length())).multiplyScalar(s.length * 0.12);
-    p.aim.copy(this.aim.to(s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : lead, 0.8, dt));
+    // Under a parachute: from the top of the canopy to the part hanging lowest.
+    const mid = s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5).addScaledVector(Y, -s.length * 0.3) : lead;
+    p.aim.copy(this.aim.to(mid, 0.8, dt));
     p.off.add(p.aim);
     return p;
   }

@@ -219,3 +219,29 @@ export function bakePuffs(renderer: THREE.WebGLRenderer, cell: number, grid = 4)
   const b = make(true);
   return { pos: a.texture, neg: b.texture, dispose: () => (a.dispose(), b.dispose()) };
 }
+
+/** How long the graphics card takes over a fixed piece of work, in milliseconds. */
+export function timeGpu(renderer: THREE.WebGLRenderer): number {
+  const rt = new THREE.WebGLRenderTarget(768, 768, { depthBuffer: false });
+  const m = new THREE.ShaderMaterial({
+    vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { k: { value: 0 } },
+    fragmentShader: /* glsl */ `varying vec2 vUv; uniform float k;
+      void main(){ vec2 z = vUv; for (int i = 0; i < 640; i++) z = fract(vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y) + vUv + k); gl_FragColor = vec4(z, 0.0, 1.0); }`,
+  });
+  const q = new FullScreenQuad(m);
+  const px = new Uint8Array(4);
+  const was = renderer.getRenderTarget();
+  let best = Infinity;
+  // The first round compiles the shader; reading a pixel waits for the drawing.
+  for (let i = 0; i < 3; i++) {
+    m.uniforms.k.value = i * 0.1;
+    renderer.setRenderTarget(rt);
+    const t = performance.now();
+    q.render(renderer);
+    renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px);
+    if (i) best = Math.min(best, performance.now() - t);
+  }
+  renderer.setRenderTarget(was);
+  for (const d of [rt, m, q]) d.dispose();
+  return best;
+}
