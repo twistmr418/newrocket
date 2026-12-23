@@ -77,6 +77,10 @@ pub struct PartStrength {
     pub fe_map: Vec<[f64; 3]>,
     /// Allowable stress the FE map is judged against, Pa.
     pub fe_allowable: Option<f64>,
+    /// Stress the flight stress is judged against, Pa (tubes and noses: the
+    /// lower of strength and buckling; fins: root bending), at the part's
+    /// hottest moment, and what sets it.
+    pub allowable: Option<(f64, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,7 +124,7 @@ fn root_temperature(heating: Option<&HeatingResult>, component: usize) -> f64 {
         .map_or_else(|| part_temperature(heating, component), |t| t.max(293.15))
 }
 
-fn library_material<'a>(
+pub(crate) fn library_material<'a>(
     design: &Design,
     component: usize,
     heating: Option<&HeatingResult>,
@@ -141,7 +145,7 @@ fn library_material<'a>(
 /// First of several properties the material has at temperature `t`.
 /// Glass transition of the resin that governs a composite's hot strength:
 /// the material's own (wet first), else the resin named for the run.
-fn composite_tg(m: &Material, opts: &StrengthOptions) -> Option<(f64, String)> {
+pub(crate) fn composite_tg(m: &Material, opts: &StrengthOptions) -> Option<(f64, String)> {
     if m.category != "composite" {
         return None;
     }
@@ -174,7 +178,7 @@ fn bending_properties(m: &Material) -> &'static [&'static str] {
     }
 }
 
-fn property(
+pub(crate) fn property(
     m: &Material,
     names: &[&str],
     t: f64,
@@ -316,6 +320,7 @@ pub fn analyse(
         let mut stress_profile: Vec<[f64; 2]> = Vec::new();
         let mut fe_map: Vec<[f64; 3]> = Vec::new();
         let mut fe_allowable: Option<f64> = None;
+        let mut allowable: Option<(f64, String)> = None;
         let mut utilisation_profile: Vec<[f64; 2]> = Vec::new();
         let mut utilisation: Option<f64> = None;
         let mut note_util = |u: f64| {
@@ -370,6 +375,7 @@ pub fn analyse(
                             Ok((allow, label)) => {
                                 note_util(worst.0 * fs / allow);
                                 allow_min = Some(allow_min.map_or(allow, |a| a.min(allow)));
+                                allowable = Some((allow, label.clone()));
                                 checks.push(verdict_check(
                                     "airframe stress",
                                     allow,
@@ -459,6 +465,9 @@ pub fn analyse(
                                 let cr = tube.buckling_stress(e_mod, nu);
                                 note_util(worst.0 * fs / cr);
                                 allow_min = Some(allow_min.map_or(cr, |a| a.min(cr)));
+                                if allowable.as_ref().is_none_or(|a| cr < a.0) {
+                                    allowable = Some((cr, "shell buckling stress".into()));
+                                }
                                 checks.push(verdict_check(
                                     "shell buckling",
                                     cr,
@@ -597,6 +606,7 @@ pub fn analyse(
                 }) {
                     Some(Ok((allow, label))) => {
                         note_util(sigma * fs / allow);
+                        allowable = Some((allow, label.clone()));
                         checks.push(verdict_check(
                             "fin root bending",
                             allow,
@@ -863,6 +873,7 @@ pub fn analyse(
                 }) {
                     Some(Ok((allow, label))) => {
                         note_util(sigma * fs / allow);
+                        allowable = Some((allow, label.clone()));
                         checks.push(verdict_check(
                             "tube fin wall bending",
                             allow,
@@ -1027,6 +1038,7 @@ pub fn analyse(
                 utilisation_profile,
                 fe_map,
                 fe_allowable,
+                allowable,
             });
         }
     }
@@ -1330,6 +1342,7 @@ fn coupler_checks(
             utilisation_profile: Vec::new(),
             fe_map: Vec::new(),
             fe_allowable: None,
+            allowable: None,
         });
     }
     out

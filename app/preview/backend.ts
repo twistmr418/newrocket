@@ -78,6 +78,9 @@ function pickFiles(filters: Filter[] = [], multiple = false): Promise<string[]> 
   });
 }
 
+/** Pieces of a film on its way to a download. */
+let media: Uint8Array[] = [];
+
 /** Saves a file the app wrote to the browser's Downloads folder. */
 function download(name: string, data: Uint8Array) {
   const a = document.createElement("a");
@@ -105,6 +108,14 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       // be downloaded under this name.
       const name = (o.defaultPath ?? "newrocket file").split(/[\\/]/).pop();
       return `/out/${name}`;
+    }
+    case "save_media": {
+      // Pictures and films never need the engine: join the pieces and download.
+      const m = args as { path: string; data: string; more: boolean; last: boolean };
+      if (!m.more) media = [];
+      media.push(Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)));
+      if (m.last) download(m.path.split("/").pop()!, new Uint8Array(await new Blob(media as BlobPart[]).arrayBuffer()));
+      return null;
     }
     case "plugin:dialog|message":
       note(String(args.message ?? ""), 8000);

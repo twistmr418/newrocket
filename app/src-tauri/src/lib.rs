@@ -207,6 +207,7 @@ fn load(file: &OrkFile) -> Result<Design, String> {
 fn workspace(s: &Session, m: &Materials) -> Workspace {
     let design = &s.design;
     let al = aliases(m);
+    let file = s.file.as_ref().map(OrkFile::without_flights);
     let parts = design
         .components
         .iter()
@@ -230,13 +231,12 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     .resolve_part(&c.name, material.as_deref())
                     .map(str::to_string),
                 material,
-                properties: s
-                    .file
+                properties: file
                     .as_ref()
                     .and_then(|f| f.properties(&c.id).ok())
                     .unwrap_or_default(),
                 mass: c.mass,
-                position: s.file.as_ref().and_then(|f| f.position(&c.id)),
+                position: file.as_ref().and_then(|f| f.position(&c.id)),
                 motor: design
                     .motor_mounts
                     .iter()
@@ -277,13 +277,12 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     nr_core::design::Geometry::Tube { outer_radius, .. } => Some(outer_radius),
                     _ => None,
                 }),
-                step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
+                step: file.as_ref().and_then(|f| f.step_source(&c.id)),
                 mass_covers_inside: c.overrides_children,
                 cd_covers_inside: c.cd_override_children,
                 line_material: (c.kind == "parachute")
                     .then(|| {
-                        s.file
-                            .as_ref()
+                        file.as_ref()
                             .and_then(|f| f.child_text(&c.id, "linematerial"))
                     })
                     .flatten(),
@@ -1527,8 +1526,11 @@ fn check_reply(
     plugins: Vec<nr_core::plugin::PluginRun>,
     fs: f64,
 ) -> CheckReply {
+    let mut scene =
+        nr_core::viewer::data(design, &out.report, &out.heating, out.strength.as_ref(), fs);
+    scene["fields"] = out.fields;
     CheckReply {
-        scene: nr_core::viewer::data(design, &out.report, &out.heating, out.strength.as_ref(), fs),
+        scene,
         flight: nr_core::viewer::flight(design, out.sim, 800),
         report: out.report,
         notes: out.sim_notes,
@@ -1625,6 +1627,64 @@ async fn save_svg(path: String, svg: String) -> Result<(), String> {
     std::fs::write(&path, svg).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Saves a picture or film the window made of the 3D view, sent as base64.
+/// Only files that really are one, so the window cannot write anything else
+/// through this.
+/// (The browser preview downloads them itself.)
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn save_media(path: String, data: String, more: bool) -> Result<(), String> {
+    let bytes = decode_base64(&data).ok_or("The picture did not arrive whole.")?;
+    let name = path.to_ascii_lowercase();
+    if more {
+        // The next piece of a film that was begun just before.
+        use std::io::{Read, Write};
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("{path}: {e}"))?;
+        let mut head = [0; 8];
+        let begun =
+            name.ends_with(".mp4") && f.read_exact(&mut head).is_ok() && &head[4..] == b"ftyp";
+        if !begun {
+            return Err("Only a film being saved can be added to.".into());
+        }
+        return f.write_all(&bytes).map_err(|e| format!("{path}: {e}"));
+    }
+    let png = name.ends_with(".png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let mp4 = name.ends_with(".mp4") && bytes.get(4..8) == Some(b"ftyp");
+    if !png && !mp4 {
+        return Err("Only a PNG picture or an MP4 film can be saved here.".into());
+    }
+    std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Standard base64, padded.
+#[cfg(feature = "desktop")]
+fn decode_base64(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim_end_matches('=').as_bytes();
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0);
+    for &c in s {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6 | u32::from(v)) & 0xff_ffff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
 /// Where the materials library is: `NR_MATERIALS`, then the copy bundled
 /// with the app, then the repository's (when run from a checkout).
 #[cfg(feature = "desktop")]
@@ -1685,6 +1745,7 @@ pub fn run() {
             set_launch_site,
             export_datasheet,
             save_svg,
+            save_media,
             export_step,
             export_templates,
             fit_nose,
@@ -1743,6 +1804,30 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn pictures_arrive_whole_and_nothing_else_is_written() {
+        assert_eq!(decode_base64("iVBORw0KGgo=").unwrap(), b"\x89PNG\r\n\x1a\n");
+        assert_eq!(decode_base64("AAEC/w==").unwrap(), [0, 1, 2, 255]);
+        assert!(decode_base64("a b").is_none());
+        let dir = std::env::temp_dir().join("nr-save-media");
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = |name: &str, data: &str, more: bool| {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            tauri::async_runtime::block_on(save_media(path, data.into(), more))
+        };
+        assert!(save("a.png", "iVBORw0KGgo=", false).is_ok());
+        assert!(save("a.sh", "iVBORw0KGgo=", false).is_err());
+        assert!(save("b.png", "AAEC/w==", false).is_err());
+        assert!(save("a.png", "AAEC/w==", true).is_err());
+        assert!(save("c.mp4", "AAAAGGZ0eXA=", false).is_ok());
+        assert!(save("c.mp4", "AAEC", true).is_ok());
+        assert_eq!(
+            std::fs::read(dir.join("c.mp4")).unwrap(),
+            b"\0\0\0\x18ftyp\0\x01\x02"
+        );
+    }
 
     pub(super) fn materials() -> Materials {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -143,6 +143,14 @@ impl FinConduction {
         }
     }
 
+    /// Temperature halfway between the face and the mid-plane.
+    pub fn quarter_temperature(&self, i: usize, j: usize) -> f64 {
+        let cells: Vec<f64> = (self.nz / 2..self.nz)
+            .map(|k| self.temperature[self.index(i, j, k)])
+            .collect();
+        crate::thermal::halfway(&cells)
+    }
+
     /// Advance by `dt`. `face(i, j, t_wall)` gives the film on both faces of
     /// column `(i, j)`; `edge(j, t_wall)` the film on the leading edge of
     /// row `j`; radiation goes to `t_ambient`.
@@ -496,6 +504,11 @@ impl NoseConduction {
     /// Inner-face (innermost cell) temperature of cell `i`.
     pub fn inner_temperature(&self, i: usize) -> f64 {
         self.temperature[i * self.nz + self.nz - 1]
+    }
+
+    /// Temperature halfway through the wall at cell `i`.
+    pub fn mid_temperature(&self, i: usize) -> f64 {
+        crate::thermal::halfway(&self.temperature[i * self.nz..(i + 1) * self.nz])
     }
 
     /// Heat stored above `reference`, J.

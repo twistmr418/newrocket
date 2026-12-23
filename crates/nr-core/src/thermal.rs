@@ -21,6 +21,16 @@ pub struct Layer {
     pub specific_heat: f64,
 }
 
+/// Value halfway along evenly spaced cell-centre values.
+pub(crate) fn halfway(cells: &[f64]) -> f64 {
+    let n = cells.len();
+    if n.is_multiple_of(2) {
+        0.5 * (cells[n / 2 - 1] + cells[n / 2])
+    } else {
+        cells[n / 2]
+    }
+}
+
 /// Wall state: node temperatures through the thickness, outer face first.
 #[derive(Debug, Clone)]
 pub struct Wall {
@@ -88,6 +98,11 @@ impl Wall {
     /// Inner-face (back) temperature, K.
     pub fn inner_temperature(&self) -> f64 {
         *self.temperature.last().expect("non-empty")
+    }
+
+    /// Temperature halfway through the wall, K.
+    pub fn mid_temperature(&self) -> f64 {
+        halfway(&self.temperature)
     }
 
     /// Total thickness, m.

@@ -130,6 +130,10 @@ pub struct LaunchSite {
     pub pressure: Option<f64>,
     /// Average wind speed, m/s.
     pub wind_speed: f64,
+    /// Compass direction the average wind blows from, degrees (read only:
+    /// a site is saved with the file's own direction).
+    #[serde(default = "default_wind_direction")]
+    pub wind_direction: f64,
     /// Launch rail length, m.
     pub rod_length: f64,
     /// Rail angle from vertical, degrees.
@@ -143,6 +147,20 @@ pub struct LaunchSite {
     /// (OpenRocket's turbulence intensity; 0.1 is its default).
     #[serde(default = "default_turbulence")]
     pub turbulence: f64,
+}
+
+fn default_wind_direction() -> f64 {
+    90.0
+}
+
+/// A file's `<winddirection>`, rad. OpenRocket stores radians; rockets
+/// started in newrocket before December 2026 were saved with degrees here.
+pub(crate) fn wind_from(stored: f64) -> f64 {
+    if stored.abs() > std::f64::consts::TAU + 1e-6 {
+        stored.to_radians()
+    } else {
+        stored
+    }
 }
 
 fn default_turbulence() -> f64 {
@@ -174,6 +192,9 @@ impl LaunchSite {
             temperature: if extended { c("basetemperature") } else { None },
             pressure: if extended { c("basepressure") } else { None },
             wind_speed: c("windaverage").unwrap_or(2.0),
+            wind_direction: c("winddirection").map_or_else(default_wind_direction, |d| {
+                (wind_from(d).to_degrees().rem_euclid(360.0) * 1e6).round() / 1e6
+            }),
             rod_length: c("launchrodlength").unwrap_or(1.0),
             rod_angle: c("launchrodangle").unwrap_or(0.0),
             turbulence: sim.map_or(0.1, turbulence_of),
@@ -452,6 +473,22 @@ impl OrkFile {
         drop(doc);
         self.xml.replace_range(start..end, &new);
         Ok(())
+    }
+
+    /// A copy without the stored flights, for reading part after part: the
+    /// flight data can be most of a megabyte, and every read parses the file.
+    pub fn without_flights(&self) -> OrkFile {
+        let mut out = self.clone();
+        let range = roxmltree::Document::parse(&self.xml).ok().and_then(|doc| {
+            doc.root_element()
+                .children()
+                .find(|c| c.has_tag_name("simulations"))
+                .map(|n| n.range())
+        });
+        if let Some(r) = range {
+            out.xml.replace_range(r, "");
+        }
+        out
     }
 
     /// The editable properties (see [`EDITABLE`]) a part has, as written in
@@ -748,7 +785,7 @@ impl OrkFile {
                 inner.push_str(&format!("<windmodeltype>{model}</windmodeltype>"));
             }
             let block = format!(
-                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><winddirection>90.0</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
+                "<simulations><simulation status=\"outdated\"><name>Simulation 1</name><simulator>RK4Simulator</simulator><calculator>BarrowmanCalculator</calculator><conditions>{config}{inner}<launchroddirection>90.0</launchroddirection><winddirection>1.5707963267948966</winddirection><launchintowind>true</launchintowind><launchlatitude>28.61</launchlatitude><launchlongitude>-80.6</launchlongitude><geodeticmethod>spherical</geodeticmethod>{atmo}<gravity model=\"wgs\"/><timestep>0.05</timestep><maxtime>1200.0</maxtime></conditions></simulation></simulations>\n"
             );
             let close = root.range().end - format!("</{}>", root.tag_name().name()).len();
             edits.push((close..close, block));
@@ -846,6 +883,24 @@ impl OrkFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_read_the_same_without_the_flights() {
+        let p = example()
+            .parent()
+            .unwrap()
+            .join("Two stage high power rocket.ork");
+        let f = OrkFile::open_path(&p).unwrap();
+        let slim = f.without_flights();
+        assert!(slim.xml.len() * 5 < f.xml.len());
+        for c in &f.design().unwrap().components {
+            assert_eq!(slim.properties(&c.id).ok(), f.properties(&c.id).ok());
+            assert_eq!(
+                format!("{:?}", slim.position(&c.id)),
+                format!("{:?}", f.position(&c.id))
+            );
+        }
+    }
 
     #[test]
     fn stage_separation_is_editable_in_every_configuration() {
@@ -955,6 +1010,7 @@ mod tests {
             temperature: Some(308.15),
             pressure: Some(86_000.0),
             wind_speed: 4.0,
+            wind_direction: 90.0,
             rod_length: 2.4,
             rod_angle: 3.0,
             wind_levels: vec![[0.0, 2.0, 270.0], [300.0, 9.0, 250.0]],
@@ -966,6 +1022,9 @@ mod tests {
         let d = f.design().unwrap();
         assert_eq!(d.simulations.len(), 1);
         assert_eq!(LaunchSite::of(d.simulations.first()), site);
+        let flown = crate::sim::SimOptions::from_simulation(&d.simulations[0]);
+        assert!((flown.wind_direction - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert!((wind_from(90.0) - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         let o = crate::sim::SimOptions::from_simulation(&d.simulations[0]);
         assert_eq!(
             o.atmosphere

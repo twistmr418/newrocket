@@ -8,9 +8,16 @@ import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Stage, BODY_COLOURS, type CamMode } from "./stage";
-import { Rocket, type ColourMode } from "./rocket";
-import { Replay, type Telemetry } from "./flight";
-import { HEAT, STRESS, STATUS, css, heatSpan } from "./ramps";
+import { adoptFields } from "./fields";
+import { Results, type MapKind } from "./results";
+import { ViewBar } from "./viewbar";
+import { PartNames } from "./labels";
+import { partIcon } from "./icons";
+import { canFilm, film, highlights, type FilmPlan } from "./film";
+import { TIERS, type QualityChoice } from "./gfx/quality";
+import { Timeline } from "./timeline";
+import { Replay, windProfile, type Telemetry } from "./flight";
+import { STATUS } from "./ramps";
 import { FlightPlots, type PlotSpan } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
@@ -34,7 +41,6 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Mode = "model" | "xray" | "flight" | "landings";
-type MapKind = "look" | "heat" | "stress" | "verdict";
 
 const state = {
   ws: null as Workspace | null,
@@ -65,11 +71,13 @@ const state = {
 };
 
 const stage = new Stage($("stage"));
-stage.setBloom(0.25);
+const timeline = new Timeline($("track"));
 // For scripts/preview.cjs, which inspects the scene in UI checks.
 (window as unknown as { __stage: Stage }).__stage = stage;
 // For the end-to-end tests.
 (window as unknown as { __state: unknown }).__state = state;
+(window as unknown as { __seek: unknown }).__seek = (t: number) => seek(t);
+(window as unknown as { __shoot: unknown }).__shoot = (plan: FilmPlan, cam: CamMode) => shoot(plan, cam);
 
 // ---------- helpers ----------
 
@@ -169,7 +177,7 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
   // Keep the same part selected through edits that renumber parts.
   const selId = state.selected != null ? state.ws?.parts[state.selected]?.id : undefined;
   state.ws = ws;
-  if (fresh) applySky(ws.path);
+  applySky(ws.path);
   if (!fresh && selId != null) {
     const i = ws.parts.findIndex((q) => q.id === selId);
     state.selected = i >= 0 ? i : null;
@@ -192,9 +200,9 @@ function setWorkspace(ws: Workspace, fresh: boolean) {
     stage.stopFollow();
     state.playing = false;
   }
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), fresh || first);
+  placeRocket(ws, fresh || first);
   $("welcome").hidden = true;
-  for (const id of ["tree", "inspector", "dock", "file"]) $(id).hidden = false;
+  for (const id of ["tree", "inspector", "dock", "file", "edgeLeft", "edgeRight", "viewbar"]) $(id).hidden = false;
   $("fileName").textContent = ws.file_name;
   $("fileName").title = ws.path;
   $("dirty").hidden = !ws.dirty;
@@ -331,7 +339,9 @@ async function runCheck() {
   run.classList.remove("busy");
   run.disabled = false;
   if (!r) return;
+  adoptFields(r.scene);
   state.check = r;
+  results.clearProbes();
   state.stale = false;
   state.flight = r.flight;
   const secs = ((performance.now() - started) / 1000).toFixed(1);
@@ -395,7 +405,10 @@ function renderTree() {
     b.style.paddingLeft = `${8 + p.depth * 14}px`;
     b.setAttribute("aria-selected", String(p.index === state.selected));
     const r = partResult(p.index);
-    b.innerHTML = `<span class="dot" style="--c:${r ? STATUS[r.status] : "transparent"}"></span><span class="nm">${esc(shown(p.name))}</span><span class="kd">${p.step ? "3D print" : esc(KIND[p.kind] ?? p.kind)}</span>`;
+    const kind = p.step ? "3D print" : KIND[p.kind] ?? p.kind;
+    // The kind says nothing new when the part is simply named after it.
+    const plain = shown(p.name).toLowerCase().includes(kind.toLowerCase().replace(/s$/, ""));
+    b.innerHTML = `${partIcon(p.kind, !!p.step)}<span class="nm">${esc(shown(p.name))}</span><span class="kd${plain ? " same" : ""}">${esc(kind)}</span>${r ? `<span class="dot" style="--c:${STATUS[r.status]}" title="${STATUS_LABEL[r.status]}"></span>` : ""}`;
     b.addEventListener("click", () => select(p.index === state.selected ? null : p.index, true));
     // Rest the pointer (or keyboard focus) on a part for a moment to read
     // what it is, what it does and where it goes.
@@ -547,7 +560,7 @@ function renderFlightPanel() {
       <div class="readout"><b>${Number.isFinite(sm.maxaltitude) ? fmt.mH(sm.maxaltitude) : "–"}</b><span>Apogee</span></div>
       <div class="readout"><b>${Number.isFinite(sm.maxvelocity) ? `${speed.num(sm.maxvelocity)}<small>${speed.unit()}</small>` : "–"}</b><span>Top speed</span></div>
       <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
-      <div class="readout"><b>${n("flighttime", 1)}<small>s</small></b><span>Flight time</span></div>
+      <div class="readout"><b>${(Number.isFinite(sm.flighttime) ? sm.flighttime : f.branches[0]?.columns.time?.at(-1) ?? NaN).toFixed(1).replace("NaN", "–")}<small>s</small></b><span>Flight time</span></div>
     </div>
     <div class="modes plot-span" role="radiogroup" aria-label="Part of the flight to plot">
       ${(["ascent", "all", "descent"] as PlotSpan[]).map((k) => `<button role="radio" data-span="${k}" aria-checked="${k === plotSpan()}">${{ ascent: "Ascent", all: "Whole flight", descent: "Descent" }[k]}</button>`).join("")}
@@ -555,6 +568,7 @@ function renderFlightPanel() {
     <div id="plots" class="plots"></div>
     ${compare}
     ${notes.length ? `<p class="land-note">${notes.map(esc).join(" ")}</p>` : ""}
+    <p class="sub small">The path, attitude, speeds, temperatures and stresses come from the simulation. Smoke, flame, cloth and the swinging of loose parts are drawn to look right, not solved.</p>
     <div class="row-actions">
       <button id="flightData" class="ghost">Plot any variable or export CSV</button>
       <button id="loadLog" class="ghost">${log ? "Compare another flight log" : "Compare with a flight log"}</button>
@@ -643,20 +657,6 @@ function designPanel(ws: Workspace): string {
       <div class="readout"><b>${fmt.lenH(s.cp)}</b><span>CP from the tip</span></div>
     </div>
     <p class="sub small">${s.motors.length ? `Motor: ${esc(s.motors.join(", "))}.` : "No motor in the default configuration."} CP at Mach 0.3.</p>`;
-  if (ws.editable && ws.stages.length) {
-    out += `<h3>Build</h3><div class="build-row"><select id="addSection" aria-label="Add an outside part">
-      <option value="">Add to the airframe…</option>
-      <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
-      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>
-      ${stagesSection(ws)}
-      <h3>Aerodynamics</h3><div class="build-row"><button id="anOpen" class="ghost">Component analysis</button></div>
-      <p class="sub small">Each part's lift and where it acts, and drag across Mach.</p>
-      <h3>Drawing</h3><div class="build-row"><button id="dwOpen" class="ghost">2D views with dimensions</button></div>
-      <h3>Optimize</h3><div class="build-row"><button id="opOpen" class="ghost">Optimize the design…</button></div>
-      <p class="sub small">Let newrocket size fins, tubes and ballast for an apogee or stability goal, keeping every part passing the check.</p>
-      <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
-      <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
-  }
   const c = state.check;
   if (c) {
     const counts: Record<string, number> = {};
@@ -677,6 +677,19 @@ function designPanel(ws: Workspace): string {
       <details class="assume"><summary>Assumptions (${c.scene.assumptions.length})</summary><ul>${c.scene.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></details>`;
   } else {
     out += `<p class="note">Run the check to see every part's heating, stress and flutter margin.</p>`;
+  }
+  if (ws.editable && ws.stages.length) {
+    out += `<h3>Build</h3><div class="build-row"><select id="addSection" aria-label="Add an outside part">
+      <option value="">Add to the airframe…</option>
+      <option value="nosecone">Nose cone</option><option value="bodytube">Body tube</option><option value="transition">Transition</option></select></div>
+      <p class="sub small">New sections go at the back. Pick a part to add fins, rings, chutes and hardware inside it.</p>
+      ${stagesSection(ws)}
+      <h3>Design tools</h3>
+      <button id="anOpen" class="tool-row"><b>Component analysis</b><span>Each part's lift and where it acts, and drag across Mach</span></button>
+      <button id="opOpen" class="tool-row"><b>Optimize the design</b><span>Sizes fins, tubes and ballast for an apogee or stability goal, keeping every part passing the check</span></button>
+      <button id="dwOpen" class="tool-row"><b>2D drawing</b><span>Views with dimensions, to print or save</span></button>
+      <h3>Scale</h3><div class="build-row scale-row"><div class="unit-input"><input id="scalePct" type="number" min="5" max="2000" step="1" value="100" aria-label="Scale"><span>%</span></div><button id="scaleGo" class="ghost">Scale the rocket</button></div>
+      <p class="sub small">Every size and position, for an upscale or a mini. Motors keep their size, so check the motor still fits; weighed masses stay as typed.</p>`;
   }
   return out;
 }
@@ -710,6 +723,15 @@ function partPanel(p: PartInfo): string {
     .join("");
   let out = `<input class="title-input" id="pname" value="${esc(shown(p.name))}" aria-label="Part name" ${state.ws?.editable ? "" : "readonly"}>
     <p class="sub">${esc(KIND[p.kind] ?? p.kind)}${p.mass > 0 ? `, ${fmt.kg(p.mass)}` : ""}${r ? `. <span style="color:${STATUS[r.status]}">${STATUS_LABEL[r.status]}</span>` : ""}</p>`;
+  if (r) {
+    const peak = r.peak_temperature != null ? `Peak skin ${fmt.c(r.peak_temperature)}. ` : "";
+    const util = r.utilisation != null ? `Uses ${Math.min(999, r.utilisation * 100).toFixed(0)} % of its strength, with the factor of safety.` : "";
+    out += `<h3>Checks</h3><p class="sub small">${peak}${util}</p>
+      <ul class="checks">${r.checks
+        .map((c) => `<li style="--c:${STATUS[c.status]}"><div class="h"><span>${esc(c.name[0].toUpperCase() + c.name.slice(1))}</span><em>${STATUS_LABEL[c.status]}</em></div><p>${esc(c.detail)}</p></li>`)
+        .join("")}</ul>`;
+    if (state.stale) out += `<p class="note">Changed since the check. Run it again to update.</p>`;
+  }
   if (mats) {
     const lib = state.library.find((m) => m.id === p.library_id);
     out += `<h3>Material</h3><div class="material">${mats}
@@ -766,15 +788,6 @@ function partPanel(p: PartInfo): string {
   if (state.ws?.editable) out += paintSection(p, appearanceOf(p));
   if (state.ws?.editable) out += buildSection(p);
   if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
-  if (r) {
-    const peak = r.peak_temperature != null ? `Peak skin ${fmt.c(r.peak_temperature)}. ` : "";
-    const util = r.utilisation != null ? `Uses ${Math.min(999, r.utilisation * 100).toFixed(0)} % of its strength, with the factor of safety.` : "";
-    out += `<h3>Checks</h3><p class="sub small">${peak}${util}</p>
-      <ul class="checks">${r.checks
-        .map((c) => `<li style="--c:${STATUS[c.status]}"><div class="h"><span>${esc(c.name[0].toUpperCase() + c.name.slice(1))}</span><em>${STATUS_LABEL[c.status]}</em></div><p>${esc(c.detail)}</p></li>`)
-        .join("")}</ul>`;
-    if (state.stale) out += `<p class="note">Changed since the check. Run it again to update.</p>`;
-  }
   return out;
 }
 
@@ -1213,7 +1226,7 @@ async function loadCad(ws: Workspace) {
     }
   }
   if (state.ws !== ws || state.replay) return;
-  stage.setRocket(new Rocket(ws.geometry, cadFor(ws), loadDecal), false);
+  placeRocket(ws, false);
   stage.rocket?.select(state.selected);
   applyMode(state.mode);
 }
@@ -1506,6 +1519,9 @@ function renderMotors(p: PartInfo, found: MotorChoice[], dia: number | null, not
 function select(index: number | null, frame = false) {
   state.selected = index;
   stage.rocket?.select(index);
+  results.selected = index;
+  tools.select(index);
+  if (results.readable) paint();
   renderTree();
   renderInspector();
   if (frame && state.mode !== "flight") stage.frame(index);
@@ -1568,22 +1584,34 @@ canvas.addEventListener("pointerup", async () => {
   stage.rocket?.endShift();
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || state.mode === "flight") return;
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   const hit = stage.pick(e.clientX, e.clientY);
+  if (tools.probing) {
+    if (hit) results.probe(hit.hit);
+    return;
+  }
   select(hit ? hit.index : null);
 });
+canvas.addEventListener("dblclick", (e) => {
+  const hit = !tools.probing && state.mode !== "flight" ? stage.pick(e.clientX, e.clientY) : null;
+  if (hit) stage.frame(hit.index);
+});
 canvas.addEventListener("pointermove", (e) => {
-  const hit = state.ws && state.mode !== "flight" ? stage.pick(e.clientX, e.clientY) : null;
+  const live = state.mode === "flight";
+  const hit = state.ws && !(live && !results.readable) && e.buttons === 0 ? stage.pick(e.clientX, e.clientY) : null;
   stage.rocket?.hover(hit?.index ?? null);
   if (!hit || !state.ws) {
     tip.hidden = true;
     canvas.style.cursor = "";
     return;
   }
-  canvas.style.cursor = "pointer";
+  canvas.style.cursor = tools.probing ? "crosshair" : "pointer";
   const p = state.ws.parts[hit.index];
   const r = partResult(hit.index);
   const facts: string[] = [];
+  const here = results.readable ? stage.rocket?.valueAt(hit.hit) : null;
+  if (here != null) facts.push(`${results.text(here)} here`);
+  else if (results.readable) facts.push("no result here");
   if (r?.peak_temperature != null) facts.push(`peak ${fmt.c(r.peak_temperature)}`);
   if (r?.utilisation != null) facts.push(`${Math.min(999, r.utilisation * 100).toFixed(0)} % of strength`);
   if (r) facts.push(STATUS_LABEL[r.status].toLowerCase());
@@ -1597,29 +1625,53 @@ canvas.addEventListener("pointerleave", () => (tip.hidden = true));
 
 // ---------- view modes, legend, timeline ----------
 
-function legend(mode: Mode) {
-  const l = $("legend");
-  const sc: SceneData | null = state.check?.scene ?? null;
-  if (mode === "landings") return;
-  if (!sc || state.map === "look") {
-    l.hidden = true;
-    return;
-  }
-  l.hidden = false;
-  if (state.map === "heat") {
-    const live = mode === "flight";
-    const [lo, hi] = heatSpan(live ? sc.temperature_range : sc.peak_range);
-    l.innerHTML = `${live ? "Skin temperature" : "Peak skin temperature"}<div class="ramp" style="background:${css(HEAT)}"></div><div class="ends"><span>${fmt.c(lo)}</span><span>${fmt.c(hi)}</span></div>`;
-  } else if (state.map === "stress") {
-    l.innerHTML = `${mode === "flight" ? "Peak stress over the flight" : "Peak stress"} × factor of safety ÷ strength, log scale<div class="ramp" style="background:${css(STRESS)}"></div><div class="ends"><span>1 %</span><span>10 %</span><span>100 %, at the limit</span></div>`;
-  } else {
-    l.innerHTML = `<div class="row">${(["pass", "marginal", "fail", "no_data"] as const).map((k) => `<span><i style="background:${STATUS[k]}"></i>${STATUS_LABEL[k]}</span>`).join("")}</div>`;
-  }
+const results = new Results(stage, $("view"), $("legend"), (i) => esc(shown(state.ws?.parts[i]?.name ?? "")));
+results.onPart = (i) => select(i, true);
+results.onChange = () => paint();
+const names = new PartNames(stage, $("view"), (i) => (i == null ? "Motor" : esc(shown(state.ws?.parts[i]?.name ?? ""))));
+names.onPick = (i) => select(i);
+stage.onDrawn = () => {
+  results.layout();
+  names.layout(state.selected);
+};
+const tools = new ViewBar($("viewbar"), stage, results, {
+  section: (on) => applyMode(on ? "xray" : "model"),
+  readings: () => {
+    if (!state.check) {
+      toast("Run the check first: probes read its temperatures and stresses.");
+      return false;
+    }
+    if (!results.readable) setMap("heat");
+    return true;
+  },
+  image: () => void savePicture(),
+  film: () => void filmDialog(),
+  hide: () => bare(true),
+  say: (t) => toast(t),
+});
+
+/** Build the design's 3D model and stand it on the pad. */
+function placeRocket(ws: Workspace, sweep: boolean) {
+  const r = stage.makeRocket(ws.geometry, cadFor(ws), loadDecal);
+  const from = ((ws.launch?.wind_direction ?? 90) * Math.PI) / 180;
+  r.setWindward(Math.atan2(-Math.cos(from), Math.sin(from)));
+  results.clearProbes();
+  names.clear();
+  stage.setRocket(r, sweep);
+  tools.carry(!sweep);
 }
 
-function colourFor(_mode: Mode): ColourMode {
-  if (!state.check) return "model";
-  return state.map === "look" ? "model" : state.map;
+/** Paint the chosen map on the rocket at the present moment, with its scale. */
+function paint() {
+  if (state.mode === "landings") {
+    // The landing map has a summary of its own in the same place.
+    if (!landingsData) results.show("look", null, null);
+    else results.pause();
+    return;
+  }
+  const sc = state.check?.scene ?? null;
+  results.show(sc ? state.map : "look", sc, state.mode === "flight" ? state.clock : null);
+  stage.invalidate();
 }
 
 /** Colour the rocket by heat, stress or verdict (after a check), in any view. */
@@ -1627,21 +1679,16 @@ function setMap(map: MapKind) {
   state.map = map;
   for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.setAttribute("aria-checked", String(b.dataset.map === map));
   $("maps").hidden = !state.check || state.mode === "landings";
-  const r = stage.rocket;
-  if (r) {
-    const cm = colourFor(state.mode);
-    r.colour(cm, state.check?.scene ?? null, state.mode === "flight" ? state.clock : null);
-    stage.setBloom(cm === "heat" ? 0.6 : 0.25);
-  }
   state.pauseAt = state.mode === "flight" ? peakMoment() : null;
-  legend(state.mode);
-  stage.invalidate();
+  paint();
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.addEventListener("click", () => setMap(b.dataset.map as MapKind));
 
 function applyMode(mode: Mode) {
   stage.invalidate(1200);
   const prev = state.mode;
+  // Between the pad and the flight the camera jumps: fade across.
+  if (prev !== mode && (prev === "flight" || mode === "flight")) stage.dissolve();
   state.mode = mode;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
   if (prev === "flight" && mode !== "flight") stopFlight();
@@ -1658,17 +1705,16 @@ function applyMode(mode: Mode) {
   const r = stage.rocket;
   if (!r) return;
   const sc = state.check?.scene ?? null;
-  const cm = colourFor(mode);
   r.setXray(mode === "xray");
-  r.colour(cm, sc, mode === "flight" ? state.clock : null);
-  stage.setBloom(cm === "heat" ? 0.6 : 0.25);
+  tools.mode(mode);
   $("timeline").hidden = mode !== "flight";
   $("telemetry").hidden = mode !== "flight";
   $("maps").hidden = !sc || mode === "landings";
   $("dock").classList.toggle("compact", $("timeline").hidden);
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
   $<HTMLInputElement>("scrub").value = "0";
-  legend(mode);
+  timeline.cursor(0);
+  paint();
   updatePlayIcon();
   renderTelemetry(null);
   if (mode === "flight" && prev !== "flight") startFlight();
@@ -1791,7 +1837,8 @@ async function startFlight() {
   }
   if (state.mode !== "flight" || !stage.rocket) return;
   const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
-  state.replay = new Replay(state.flight, stage, recovery);
+  state.replay = new Replay(state.flight, stage, recovery, state.ws.launch);
+  timeline.set(state.flight, state.replay.duration);
   state.clock = 0;
   restartDirector();
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
@@ -1812,10 +1859,6 @@ function stopFlight() {
   queueMicrotask(renderInspector);
   stage.stopFollow();
   state.playing = false;
-  if (state.ws) {
-    stage.setRocket(new Rocket(state.ws.geometry, cadFor(state.ws), loadDecal), false);
-    stage.rocket?.select(state.selected);
-  }
   stage.toHero();
 }
 
@@ -1830,7 +1873,9 @@ function duration(): number {
   return state.check?.scene.flight_end ?? 0;
 }
 
+let lastTelemetry: Telemetry | null = null;
 function renderTelemetry(t: Telemetry | null) {
+  lastTelemetry = t;
   const el = $("telemetry");
   if (state.mode === "flight" && t) {
     el.innerHTML = `
@@ -1904,7 +1949,7 @@ function peakMoment(): Moment | null {
       }
     }
     if (bi < 0) return null;
-    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows each part's peak stress over the flight.` };
+    return { time: t[bi], title: "Max q", detail: `Peak aerodynamic load: ${pressure.num(bq)} ${pressure.unit()} dynamic pressure at Mach ${(m[bi] ?? 0).toFixed(2)}. The map shows the stress at this moment.` };
   }
   // Peak heating: the moment the air heats the skin hardest. Stagnation
   // heat flux goes as √ρ · V³ (Sutton–Graves), with ρ ∝ p / T. The skin's
@@ -1966,17 +2011,18 @@ function resume() {
 function seek(t: number) {
   state.clock = t;
   const d = duration();
-  $<HTMLInputElement>("scrub").value = String(d > 0 ? Math.round((t / d) * 1000) : 0);
+  $<HTMLInputElement>("scrub").value = String(d > 0 ? (t / d) * 1000 : 0);
+  timeline.cursor(t);
   renderClock(t);
-  const r = stage.rocket;
-  const sc = state.check?.scene ?? null;
   if (state.mode === "flight" && state.replay) {
     const tel = state.replay.seek(t);
-    if (sc && r && state.map === "heat") r.colour("heat", sc, t);
+    results.seek(t);
     renderTelemetry(tel);
     state.plots?.cursor(t);
   }
 }
+
+stage.onView = () => state.replay?.face();
 
 stage.onFrame = (now) => {
   const dt = state.lastFrame ? Math.min(0.1, (now - state.lastFrame) / 1000) : 0;
@@ -2073,6 +2119,163 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data
     applyMode(b.dataset.mode as Mode);
   });
 }
+const CAMS: CamMode[] = ["director", "cinematic", "range", "chase", "onboard", "side", "free"];
+
+/** Keys for the tools beside the view. */
+const TOOL_KEYS: Record<string, Parameters<ViewBar["use"]>[0]> = { f: "frame", e: "explode", i: "isolate", g: "through", x: "section", s: "studio", p: "probe", l: "path", k: "image", r: "film" };
+
+/** Save the view as a picture, twice as sharp as the screen. */
+async function savePicture() {
+  const base = (state.ws?.name ?? "rocket").replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const png = await stage.picture(2);
+  const path = await save({ defaultPath: `${base}.png`, filters: [{ name: "Picture", extensions: ["png"] }] });
+  if (!path || !png) return;
+  if (await saveMedia(/\.png$/i.test(path) ? path : `${path}.png`, png)) toast("Picture saved.");
+}
+
+const base64 = (b: Blob) =>
+  new Promise<string>((done, fail) => {
+    const r = new FileReader();
+    r.onload = () => done(String(r.result).split(",", 2)[1]);
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(b);
+  });
+
+/** Write a picture or film to disk, large ones in pieces. */
+async function saveMedia(path: string, blob: Blob): Promise<boolean> {
+  const piece = 24 * 1024 * 1024; // a multiple of 3, so the pieces join up
+  for (let at = 0; at < blob.size; at += piece) {
+    if ((await call("save_media", { path, data: await base64(blob.slice(at, at + piece)), more: at > 0, last: at + piece >= blob.size })) === null) return false;
+  }
+  return true;
+}
+
+const FILM_SIZES: [string, number, number][] = [["Full HD, 1920 × 1080", 1920, 1080], ["1440p, 2560 × 1440", 2560, 1440], ["4K, 3840 × 2160", 3840, 2160], ["Upright for phones, 1080 × 1920", 1080, 1920]];
+
+/** Choose what to film, then draw it frame by frame. */
+async function filmDialog() {
+  const f = state.flight;
+  if (state.mode !== "flight" || !state.replay || !f) return;
+  if (!(await canFilm())) {
+    toast("This window can't write video files. The browser preview in Chrome can.", "error");
+    return;
+  }
+  state.playing = false;
+  updatePlayIcon();
+  const events = f.branches.flatMap((b) => b.events.map((e) => e.time)).filter((t) => t > 0 && t < duration());
+  const cuts: Record<string, { at: (t: number) => number; length: number }> = {
+    highlights: highlights(duration(), events),
+    climb: { at: (t) => Math.min(t, (apogeeTime() ?? duration()) + 4), length: Math.min(duration(), (apogeeTime() ?? duration()) + 4) },
+    all: { at: (t) => t, length: duration() },
+  };
+  // A breath on the pad before, and on the ground after.
+  for (const c of Object.values(cuts)) {
+    const at = c.at;
+    c.at = (t) => at(Math.max(0, t - 1.5));
+    c.length += 3;
+  }
+  const secs = (v: number) => (v >= 90 ? `${Math.floor(v / 60)} min ${Math.round(v % 60)} s` : `${Math.round(v)} s`);
+  const d = $<HTMLDialogElement>("filmDialog");
+  const cam = ["director", "free"].includes(stage.camMode) ? "cinematic" : stage.camMode;
+  const cams: [CamMode, string][] = [["cinematic", "Cinematic, cut together"], ["range", "Ground"], ["chase", "Chase"], ["onboard", "Onboard"], ["side", "Side"]];
+  d.innerHTML = `<form method="dialog">
+      <div class="mp-head"><h2>Make a film</h2></div>
+      <div class="fields">
+        <label for="fmWhat">Show</label><select id="fmWhat"><option value="highlights">Highlights, ${secs(cuts.highlights.length)}</option><option value="climb">Lift-off to apogee, ${secs(cuts.climb.length)}</option><option value="all">Whole flight in real time, ${secs(cuts.all.length)}</option></select>
+        <label for="fmCam">Camera</label><select id="fmCam">${cams.map(([k, n]) => `<option value="${k}" ${k === cam ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <label for="fmSize">Size</label><select id="fmSize">${FILM_SIZES.map(([n], i) => `<option value="${i}">${n}</option>`).join("")}</select>
+        <label for="fmFps">Frames</label><select id="fmFps"><option value="60">60 a second</option><option value="30">30 a second</option></select>
+      </div>
+      <label class="switch"><input type="checkbox" id="fmRead" checked><span>Speed, altitude and time on the picture</span></label>
+      <p class="sub small">Each frame is drawn at cinematic quality, so this takes longer than the film lasts. You can stop at any time. ${state.map === "look" ? "" : "The colours now on the rocket stay on."}</p>
+      <div class="row-actions"><button value="go" class="primary">Start</button><button value="close" class="ghost">Cancel</button></div>
+    </form>`;
+  d.returnValue = "";
+  d.showModal();
+  await new Promise((done) => d.addEventListener("close", done, { once: true }));
+  if (d.returnValue !== "go") return;
+  const cut = cuts[$<HTMLSelectElement>("fmWhat").value];
+  const [, width, height] = FILM_SIZES[Number($<HTMLSelectElement>("fmSize").value)];
+  const fps = Number($<HTMLSelectElement>("fmFps").value);
+  await shoot({ width, height, fps, at: cut.at, length: cut.length, readings: $<HTMLInputElement>("fmRead").checked }, $<HTMLSelectElement>("fmCam").value as CamMode);
+}
+
+async function shoot(plan: FilmPlan, cam: CamMode) {
+  const back = { cam: stage.camMode, clock: state.clock, quality: stage.quality };
+  const bar = $("filmBar");
+  let stop = false;
+  bar.innerHTML = `<div class="film-meter"><i></i></div><span id="filmSay">Getting ready</span><button id="filmStop">Stop</button>`;
+  bar.hidden = false;
+  $("filmStop").addEventListener("click", () => (stop = true));
+  document.body.classList.add("bare", "filming");
+  let blob: Blob | null = null;
+  try {
+    stage.setQuality("cinematic", false);
+    remake();
+    setCam(cam);
+    blob = await film(stage, plan, {
+      seek,
+      overlay: (ctx, w, h) => filmReadings(ctx, w, h),
+      cancelled: () => stop,
+      progress: (done, total, each) => {
+        const left = ((total - done) * each) / 1000;
+        bar.querySelector<HTMLElement>("i")!.style.width = `${(100 * done) / total}%`;
+        $("filmSay").textContent = `Drawing frame ${done} of ${total}${done > 20 ? `, about ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.max(1, Math.round(left))} s`} left` : ""}`;
+      },
+    });
+  } catch (e) {
+    toast(`The film could not be made: ${e instanceof Error ? e.message : String(e)}`, "error", 9000);
+  } finally {
+    document.body.classList.remove("bare", "filming");
+    bar.hidden = true;
+    stage.setQuality(back.quality, false);
+    remake();
+    setCam(back.cam);
+    seek(back.clock);
+  }
+  if (!blob) return;
+  const base = (state.ws?.name ?? "rocket").replace(/[\\/:*?"<>|]+/g, " ").trim() || "rocket";
+  const path = await save({ defaultPath: `${base} flight.mp4`, filters: [{ name: "Film", extensions: ["mp4"] }] });
+  if (path && (await saveMedia(/\.mp4$/i.test(path) ? path : `${path}.mp4`, blob))) toast(`Film saved, ${(blob.size / 1e6).toFixed(0)} MB.`);
+}
+
+/** The flight's numbers along the foot of a film. */
+function filmReadings(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const t = lastTelemetry;
+  if (!t) return;
+  const u = Math.min(w, h * 1.1) / 1080;
+  const foot = 150 * u;
+  const shade = ctx.createLinearGradient(0, h - foot * 1.7, 0, h);
+  shade.addColorStop(0, "rgba(10,12,16,0)");
+  shade.addColorStop(1, "rgba(10,12,16,.62)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, h - foot * 1.7, w, foot * 1.7);
+  const y = h - 58 * u;
+  const cell = (x: number, value: string, unit: string, name: string, align: CanvasTextAlign = "left") => {
+    ctx.textAlign = "left";
+    ctx.font = `600 ${46 * u}px "Archivo Narrow"`;
+    const a = ctx.measureText(value).width;
+    ctx.font = `500 ${24 * u}px "Archivo Narrow"`;
+    const b = unit ? ctx.measureText(unit).width + 7 * u : 0;
+    const left = align === "right" ? x - a - b : align === "center" ? x - (a + b) / 2 : x;
+    ctx.fillStyle = "#fff";
+    ctx.font = `600 ${46 * u}px "Archivo Narrow"`;
+    ctx.fillText(value, left, y);
+    ctx.fillStyle = "rgba(255,255,255,.78)";
+    ctx.font = `500 ${24 * u}px "Archivo Narrow"`;
+    if (unit) ctx.fillText(unit, left + a + 7 * u, y);
+    ctx.font = `500 ${19 * u}px Archivo`;
+    ctx.fillText(name, left, y + 29 * u);
+    return a + b;
+  };
+  const m = 56 * u;
+  cell(m, speed.num(t.speed), speed.unit(), "Speed");
+  cell(m + 190 * u, dist.num(t.altitude), dist.unit(), "Altitude");
+  if (w > h) cell(m + 400 * u, t.mach.toFixed(2), "", "Mach");
+  cell(w - m, `T+${t.time.toFixed(1)}`, "s", t.phase, "right");
+  results.filmScale(ctx, w / 2, y, u);
+}
+
 function setCam(cam: CamMode) {
   stage.setCamMode(cam);
   for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) b.setAttribute("aria-checked", String(b.dataset.cam === cam));
@@ -2085,6 +2288,7 @@ function applySky(path: string) {
   const c = loadClock(path);
   const { elevation, azimuth } = sunAngles(c.latitude, c.minutes, dayOfYear());
   stage.setSun(elevation, azimuth);
+  if (state.ws) stage.setAir(state.ws.launch.altitude, windProfile(state.ws.launch)(3));
 }
 
 function launchTitle(ws: Workspace): string {
@@ -2135,6 +2339,32 @@ $("sim").addEventListener("change", async () => {
   }
 });
 
+// ---------- room for the 3D view ----------
+
+/** Fold a side panel away, or bring it back; remembered between sessions. */
+function fold(side: "left" | "right", away = !document.body.classList.contains(`no-${side}`)) {
+  document.body.classList.toggle(`no-${side}`, away);
+  localStorage.setItem(`nr.fold.${side}`, away ? "1" : "");
+}
+for (const side of ["left", "right"] as const) if (localStorage.getItem(`nr.fold.${side}`)) fold(side, true);
+$("foldLeft").addEventListener("click", () => fold("left", true));
+$("edgeLeft").addEventListener("click", () => fold("left", false));
+$("edgeRight").addEventListener("click", () => fold("right", false));
+
+let awake = 0;
+/** Nothing but the picture: every panel out of the way until Tab or Escape. */
+function bare(on: boolean) {
+  document.body.classList.toggle("bare", on);
+  $("showUi").hidden = !on;
+  if (on) toast("Panels hidden. Press Tab to bring them back.", "info", 2200);
+}
+$("showUi").addEventListener("click", () => bare(false));
+$("view").addEventListener("pointermove", () => {
+  $("showUi").classList.add("awake");
+  clearTimeout(awake);
+  awake = window.setTimeout(() => $("showUi").classList.remove("awake"), 1600);
+});
+
 // ---------- commands and keys ----------
 
 $("open").addEventListener("click", openDialog);
@@ -2166,7 +2396,7 @@ $("saveAs").addEventListener("click", () => saveDesign(true));
   sel.addEventListener("change", () => {
     setUnitSystem(sel.value as UnitSystem);
     renderInspector();
-    legend(state.mode);
+    paint();
     if (state.mode === "landings" && landingsData) landingLegend(landingsData);
   });
 }
@@ -2230,6 +2460,42 @@ $("sheetBtn").addEventListener("click", async () => {
 $("undo").addEventListener("click", () => applyEdit("undo", {}));
 $("redo").addEventListener("click", () => applyEdit("redo", {}));
 $("run").addEventListener("click", runCheck);
+{
+  const sel = $<HTMLSelectElement>("graphics");
+  const say = () => {
+    const now = stage.tier[0].toUpperCase() + stage.tier.slice(1);
+    $("graphicsNow").textContent = stage.quality === "auto"
+      ? `Now ${now}. Picked for your graphics card and turned down if frames run slow.`
+      : { low: "For older or built-in graphics. No clouds or fine shading.", medium: "Soft clouds, shading in corners.", high: "Sharper picture, fuller smoke and ground detail.", ultra: "Everything on, for strong graphics cards.", cinematic: "Drawn larger than the screen, for pictures and films. Expect it to run slowly." }[stage.quality];
+  };
+  sel.innerHTML = ["auto", ...TIERS].map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join("");
+  sel.value = stage.quality;
+  say();
+  sel.addEventListener("change", () => {
+    stage.dissolve();
+    stage.setQuality(sel.value as QualityChoice);
+    remake();
+    say();
+  });
+  $("options").addEventListener("toggle", say);
+}
+
+/** Make the rocket and any flight again at the new quality, at the same moment and from the same place. */
+function remake() {
+  const ws = state.ws;
+  if (!ws) return;
+  const flying = state.mode === "flight" ? state.replay : null;
+  flying?.reset();
+  placeRocket(ws, false);
+  stage.rocket?.select(state.selected);
+  stage.rocket?.setXray(state.mode === "xray");
+  if (flying && state.flight) {
+    state.replay = new Replay(state.flight, stage, ws.geometry.parts.filter((p) => p.shape === "recovery"), ws.launch);
+    seek(state.clock);
+  }
+  paint();
+}
+
 $<HTMLDetailsElement>("options").addEventListener("toggle", async (e) => {
   if (!(e.target as HTMLDetailsElement).open) return;
   const p = await call<{ dir: string | null; files: string[]; python: string }>("plugins");
@@ -2245,6 +2511,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const typing = (e.target as HTMLElement).matches("input, select, textarea");
+  if (document.body.classList.contains("filming")) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (mod && k === "n") {
@@ -2267,11 +2534,23 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "m" && !mod) {
     materials.open(state.library);
   } else if (e.key === "Escape") {
-    select(null);
-  } else if (k === "f") {
-    stage.frame(state.selected);
+    if (document.body.classList.contains("bare")) bare(false);
+    else if (tools.back()) return;
+    else select(null);
+  } else if (e.key === "Tab" && document.activeElement === document.body) {
+    e.preventDefault();
+    bare(!document.body.classList.contains("bare"));
+  } else if (e.key === "[") {
+    fold("left");
+  } else if (e.key === "]") {
+    fold("right");
+  } else if (["1", "2", "3", "4"].includes(e.key) && !$("maps").hidden) {
+    setMap((["look", "heat", "stress", "verdict"] as const)[Number(e.key) - 1]);
+  } else if (!mod && !e.altKey && state.ws && k in TOOL_KEYS) {
+    tools.use(TOOL_KEYS[k]);
   } else if (k === "c" && state.mode === "flight") {
-    setCam(stage.camMode === "director" ? "chase" : "director");
+    const i = CAMS.indexOf(stage.camMode);
+    setCam(CAMS[(i + (e.shiftKey ? CAMS.length - 1 : 1)) % CAMS.length]);
   } else if (e.key === " " && state.mode === "flight") {
     e.preventDefault();
     $("play").click();

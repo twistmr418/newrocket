@@ -259,6 +259,7 @@ pub(super) fn mount_checks(
                 utilisation_profile: Vec::new(),
                 fe_map: Vec::new(),
                 fe_allowable: None,
+                allowable: None,
             });
         }
         // Engine blocks inside the tube take the whole thrust through their
@@ -292,6 +293,7 @@ pub(super) fn mount_checks(
                     utilisation_profile: Vec::new(),
                     fe_map: Vec::new(),
                     fe_allowable: None,
+                    allowable: None,
                 });
             }
         }

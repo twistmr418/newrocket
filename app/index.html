@@ -6,8 +6,6 @@
   <title>newrocket</title>
 </head>
 <body>
-  <div id="stage" aria-label="3D view of the rocket"></div>
-
   <header class="bar">
     <div class="brand" aria-label="newrocket">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2c3 2.6 4.4 6.2 4.4 10.4V17h-8.8v-4.6C7.6 8.2 9 4.6 12 2z" fill="currentColor"/><path d="M7.6 13.5 4.5 17.5v2.2l3.1-1.6zM16.4 13.5l3.1 4v2.2l-3.1-1.6z" fill="#e3a83c"/><path d="M10 18.2h4l-.9 3.4h-2.2z" fill="#ed6925"/></svg>
@@ -16,14 +14,16 @@
     <div class="file" id="file" hidden>
       <span id="fileName"></span><span id="dirty" class="dirty" title="Unsaved changes" hidden></span>
     </div>
-    <div class="tools">
-      <button id="new" class="ghost lbl" title="Start a new rocket (Ctrl+N)" aria-label="New"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M12 11v6 M9 14h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>New</span></button>
-      <button id="open" class="ghost lbl" title="Open an OpenRocket design (Ctrl+O)" aria-label="Open"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5L5 19H3z M5 19l2.5-9H22l-2.5 9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Open</span></button>
-      <button id="save" class="ghost lbl" title="Save (Ctrl+S)" disabled aria-label="Save"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Save</span></button>
-      <button id="saveAs" class="ghost lbl" title="Save as a new file" disabled aria-label="Save as"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h9l3 3v4 M5 4v16h7 M8 4v5h6V4 M15 21l1-3.5 4.5-4.5 2.5 2.5-4.5 4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Save as</span></button>
-      <button id="undo" class="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 7 4 12l5 5M4.5 12H14a6 6 0 0 1 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="m15 7 5 5-5 5M19.5 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="tools" role="toolbar" aria-label="File">
+      <button id="new" class="ghost icon" title="Start a new rocket (Ctrl+N)" aria-label="New"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M11.5 2.8H5.6c-.6 0-1 .4-1 1v12.4c0 .6.4 1 1 1h8.8c.6 0 1-.4 1-1V6.7zM11.5 2.8v3.9h3.9M10 9.4v4.8M7.6 11.8h4.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="open" class="ghost icon" title="Open an OpenRocket design (Ctrl+O)" aria-label="Open"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2.8 15.6V5.2c0-.6.4-1 1-1h3.7l1.7 1.9h5.9c.6 0 1 .4 1 1v1.3M2.8 15.6l2.1-6.5c.1-.4.5-.7 1-.7h11.3l-2.2 6.8c-.1.4-.5.7-.9.7H3.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="save" class="ghost icon" title="Save (Ctrl+S)" aria-label="Save" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 3.4h9.6l3 3v9.2c0 .6-.4 1-1 1H4.4c-.6 0-1-.4-1-1V4c0-.3.3-.6.6-.6zM6.4 3.6v3.9h6V3.6M6 16.4v-5h8v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="saveAs" class="ghost icon" title="Save as a new file (Ctrl+Shift+S)" aria-label="Save as" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M8 16.6H4.4c-.6 0-1-.4-1-1V4c0-.3.3-.6.6-.6h9.6l3 3v1.8M6.4 3.6v3.9h6V3.6M10.6 17l.7-2.9 4.4-4.4 2.2 2.2-4.4 4.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="rule"></span>
+      <button id="undo" class="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M7 4.2 3.4 7.8 7 11.4M3.6 7.8h8.3a4.2 4.2 0 0 1 0 8.4H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="redo" class="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M13 4.2l3.6 3.6-3.6 3.6M16.4 7.8H8.1a4.2 4.2 0 0 0 0 8.4H12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
+    <span class="rule"></span>
     <button id="materialsBtn" class="ghost" title="Browse, add and share materials (M)">Materials</button>
     <details class="options" id="exportMenu">
       <summary title="Export the design">Export</summary>
@@ -47,7 +47,9 @@
         <label class="switch"><input type="checkbox" id="fea"><span>Finite-element models</span><small>Tubes, noses and fins in CalculiX: stress maps, buckling, fin modes. Up to a minute.</small></label>
         <label class="switch"><input type="checkbox" id="conduction"><span>3D heat conduction</span><small>Heat spreading through fins and nose tips, and thermal stress with FE models.</small></label>
         <label class="switch"><input type="checkbox" id="usePlugins" checked><span>Plugins</span><small id="pluginInfo">Your own Python checks, run after these.</small></label>
-        <button id="addMotors" class="ghost" title="RASP .eng, RockSim .rse or OpenRocket's motors.db">Add motor thrust curves…</button>
+        <button id="addMotors" class="ghost lead" title="RASP .eng, RockSim .rse or OpenRocket's motors.db">Add motor thrust curves…</button>
+        <label class="num"><span>Graphics</span><select id="graphics"></select></label>
+        <small class="pop-note" id="graphicsNow"></small>
         <label class="num"><span>Units</span><select id="units"><option value="metric">Metric: mm, m, g, °C</option><option value="imperial">Imperial: in, ft, oz, °F</option></select></label>
         <label class="num"><span>Factor of safety</span><input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
       </div>
@@ -56,41 +58,60 @@
     <span id="verdict" class="verdict" hidden></span>
   </header>
 
+  <main id="view" class="view">
+    <div id="stage" aria-label="3D view of the rocket"></div>
+    <div class="telemetry" id="telemetry" hidden></div>
+    <div class="moment" id="moment" role="status" hidden></div>
+    <div class="colouring">
+      <div id="legend" class="legend" hidden></div>
+      <div class="modes maps" id="maps" role="radiogroup" aria-label="Colour the rocket by" hidden>
+        <button role="radio" data-map="look" aria-checked="true" title="The parts' own colours and finishes (1)">Look</button>
+        <button role="radio" data-map="heat" aria-checked="false" title="Temperature and heat flux from the check (2)">Heat</button>
+        <button role="radio" data-map="stress" aria-checked="false" title="Stress, strength used and deflection from the check (3)">Stress</button>
+        <button role="radio" data-map="verdict" aria-checked="false" title="Pass, marginal, fail or no data for each part (4)">Verdict</button>
+      </div>
+    </div>
+    <div id="viewbar" class="viewbar" role="toolbar" aria-label="View" aria-orientation="vertical" hidden></div>
+    <button id="edgeLeft" class="edge l" title="Show the parts list ([)" aria-label="Show the parts list" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M8.2 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="edgeRight" class="edge r" title="Show the inspector (])" aria-label="Show the inspector" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M11.8 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="showUi" class="show-ui" title="Show the panels again (Tab)" hidden>Show panels</button>
+  </main>
+
   <nav id="tree" class="panel left" aria-label="Parts" hidden>
-    <div class="panel-head"><h2>Parts</h2><span id="partCount" class="muted"></span></div>
+    <div class="panel-head"><h2>Parts</h2><span id="partCount" class="muted"></span><button class="fold" id="foldLeft" title="Hide the parts list ([)" aria-label="Hide the parts list"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M11.8 5 6.8 10l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <ul id="partList" role="tree"></ul>
   </nav>
 
   <aside id="inspector" class="panel right" aria-live="polite" hidden></aside>
 
   <div id="dock" class="dock" hidden>
-    <div class="modes" role="radiogroup" aria-label="View">
-      <button role="radio" data-mode="model" aria-checked="true">Model</button>
-      <button role="radio" data-mode="xray" aria-checked="false">Cut-away</button>
-      <button role="radio" data-mode="flight" aria-checked="false">Flight</button>
-      <button role="radio" data-mode="landings" aria-checked="false" title="Will it land in your field? Flies the design 100 times with gusts, rail aim and build spreads and maps where each lands">Recovery area</button>
-    </div>
-    <div class="modes maps" id="maps" role="radiogroup" aria-label="Colour the rocket by" hidden>
-      <button role="radio" data-map="look" aria-checked="true" title="The parts' own colours and finishes">Look</button>
-      <button role="radio" data-map="heat" aria-checked="false" title="Skin temperature (live during the flight, peak otherwise)">Heat</button>
-      <button role="radio" data-map="stress" aria-checked="false" title="Share of each part's strength used, with the factor of safety">Stress</button>
-      <button role="radio" data-map="verdict" aria-checked="false" title="Pass, marginal, fail or no data for each part">Verdict</button>
-    </div>
     <div class="timeline" id="timeline" hidden>
-      <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 24 24" width="16" height="16"><path id="playIcon" d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></button>
-      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Flight time">
-      <span class="clock" id="clock" aria-live="off" title="Time since lift-off">T+0.0 s</span>
-      <div class="modes cams" role="radiogroup" aria-label="Camera">
-        <button role="radio" data-cam="director" aria-checked="true" title="Watches the launch from the ground, flies up beside the rocket, stops at peak heating so you can look around, then fast-forwards the descent (C)">Director</button>
-        <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C)">Chase</button>
+      <button id="play" class="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" width="16" height="16"><path id="playIcon" d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></button>
+      <div class="track" id="track">
+        <input type="range" id="scrub" min="0" max="1000" step="any" value="0" aria-label="Flight time">
       </div>
-      <select id="rate" aria-label="Playback speed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
+      <span class="clock" id="clock" aria-live="off" title="Time since lift-off">T+0.0 s</span>
+      <select id="rate" aria-label="Playback speed" title="Playback speed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option></select>
+    </div>
+    <div class="dock-row">
+      <div class="modes" role="radiogroup" aria-label="View">
+        <button role="radio" data-mode="model" aria-checked="true">Model</button>
+        <button role="radio" data-mode="xray" aria-checked="false">Cut-away</button>
+        <button role="radio" data-mode="flight" aria-checked="false">Flight</button>
+        <button role="radio" data-mode="landings" aria-checked="false" title="Will it land in your field? Flies the design 100 times with gusts, rail aim and build spreads and maps where each lands">Recovery area</button>
+      </div>
+      <div class="modes cams" role="radiogroup" aria-label="Camera" hidden>
+        <button role="radio" data-cam="director" aria-checked="true" title="Watches the launch from the ground, flies up beside the rocket, stops at the hardest moment so you can look around, then fast-forwards the descent (C for the next camera)">Director</button>
+        <button role="radio" data-cam="cinematic" aria-checked="false" title="The flight cut together like launch coverage, a new camera for each stage (C for the next camera)">Cinematic</button>
+        <button role="radio" data-cam="range" aria-checked="false" title="A tracking camera with a long lens beside the pad (C for the next camera)">Ground</button>
+        <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C for the next camera)">Chase</button>
+        <button role="radio" data-cam="onboard" aria-checked="false" title="A camera on the airframe, looking back past the fins (C for the next camera)">Onboard</button>
+        <button role="radio" data-cam="side" aria-checked="false" title="Level with the rocket, square on to its path (C for the next camera)">Side</button>
+        <button role="radio" data-cam="free" aria-checked="false" title="Orbit the rocket yourself (C for the next camera)">Free</button>
+      </div>
     </div>
   </div>
-  <div class="telemetry" id="telemetry" hidden></div>
-  <div class="moment" id="moment" role="status" hidden></div>
 
-  <div id="legend" class="legend" hidden></div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
   <div id="partGuide" class="part-guide" role="tooltip" hidden></div>
 
@@ -105,6 +126,8 @@
   </section>
 
   <dialog id="motorPicker" class="motor-picker" aria-label="Choose a motor"></dialog>
+  <dialog id="filmDialog" class="motor-picker step-dialog film-dialog" aria-label="Make a film"></dialog>
+  <div id="filmBar" class="film-bar" role="status" hidden></div>
   <dialog id="catDialog" class="motor-picker" aria-label="Parts catalogue"></dialog>
   <dialog id="finDialog" class="motor-picker step-dialog fin-dialog" aria-label="Fin shape"></dialog>
   <dialog id="dataDialog" class="motor-picker step-dialog data-dialog" aria-label="Flight data"></dialog>

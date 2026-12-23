@@ -5,6 +5,7 @@ from selenium.webdriver.common.by import By
 
 APP = "/home/user/newrocket/target/debug/nr-app"
 SHOTS = "/tmp/e2e/shots"; os.makedirs(SHOTS, exist_ok=True)
+_driver = None
 
 def start(args=None):
     # A run cut short leaves WebKitWebDriver holding its one session.
@@ -19,6 +20,8 @@ def start(args=None):
     o.set_capability("tauri:options", {"application": APP, "args": args or []})
     d = webdriver.Remote("http://127.0.0.1:4444", options=o)
     d.set_window_size(1440, 900)
+    global _driver
+    _driver = d
     return d, [td, xv]
 
 def stop(d, procs):
@@ -54,6 +57,16 @@ def _dialog_open(env):
     r = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^(Open|Save|Choose|Select).*"], env=env, capture_output=True, text=True)
     return bool(r.stdout.strip())
 
+def _opened(path, secs=60):
+    """Wait until the design just picked is the one on screen: without a GPU, drawing it takes a while."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    if ext.lower() not in (".ork", ".rkt", ".toml"): return
+    t = time.time()
+    while time.time() - t < secs:
+        if js(_driver, "const f=document.getElementById('fileName');return !!f&&f.textContent.startsWith(arguments[0])&&!!document.querySelector('#partList button')", stem): return
+        time.sleep(0.3)
+    print(f"   ({stem} did not open within {secs} s)")
+
 def dialog(path, wait=2.5, save=False):
     """Answer a GTK file dialog: paste the path (typing races its autocompletion), retrying until it closes."""
     env = dict(os.environ, DISPLAY=":99")
@@ -68,7 +81,9 @@ def dialog(path, wait=2.5, save=False):
         subprocess.run(["xdotool", "key", "ctrl+a"], env=env); time.sleep(0.3)
         subprocess.run(["xdotool", "key", "ctrl+v"], env=env); time.sleep(0.8)
         subprocess.run(["xdotool", "key", "Return"], env=env); time.sleep(1.5)
-        if not _dialog_open(env): return
+        if not _dialog_open(env):
+            if not save: _opened(path)
+            return
     print("   (dialog did not close)")
 
 def xshot(name):

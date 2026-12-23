@@ -146,6 +146,8 @@ export interface LaunchSite {
   temperature: number | null;
   pressure: number | null;
   wind_speed: number;
+  /** Degrees the mean wind blows from, clockwise from north. */
+  wind_direction?: number;
   rod_length: number;
   rod_angle: number;
   /** Wind by height: [m above the site, m/s, degrees it blows from]. */
@@ -192,8 +194,13 @@ export interface Station {
   span: number | null;
   peak: number;
   history: [number, number][];
+  /** Temperature half way through and inside the wall, K, and heat flowing
+   * into the surface, W/m², at the times of `history`. */
+  mid?: number[];
+  inner?: number[];
+  flux?: number[];
   /** The station round the body, windward (azimuth 0) to leeward (π). */
-  around?: { azimuth: number; peak: number; surface: number[] }[];
+  around?: { azimuth: number; peak: number; surface: number[]; mid?: number[]; inner?: number[]; flux?: number[] }[];
 }
 
 export interface ScenePart {
@@ -207,6 +214,24 @@ export interface ScenePart {
   checks: { name: string; status: Status; detail: string }[];
   stations: Station[];
   util_profile: [number, number][];
+  /** Peak stress along the part: [x, Pa]. */
+  stress_profile?: [number, number][];
+  /** Lowest allowable stress the profile is judged against, Pa. */
+  allowable?: number | null;
+  /** What sets it: a strength of the material, or buckling. */
+  allowable_label?: string | null;
+  /** Stress through the flight at each section, Pa, compression positive:
+   * from the axial load, and the extra from bending on the sheltered side. */
+  stress?: { time: number[]; x: number[]; radius: number[]; axial: number[][]; bending: number[][] };
+  /** Fin bending stress at the root through the flight, Pa, and its share of that out along the span. */
+  fin?: {
+    time: number[]; stress: number[]; along: [number, number][];
+    /** Tip deflection through the flight, m, and the bent shape as a share of it. */
+    bent?: { tip: number[]; along: [number, number][] };
+  };
+  /** Finite-element stress per element: [x or chord share, angle or span share, Pa]. */
+  fe_map?: [number, number, number][];
+  fe_allowable?: number | null;
 }
 
 export interface SceneData {
@@ -219,8 +244,47 @@ export interface SceneData {
   factor_of_safety: number;
   temperature_range: [number, number];
   peak_range: [number, number];
+  /** Largest and smallest heat flux into the skin over the flight, W/m². */
+  flux_peak?: number;
+  flux_min?: number;
+  /** Sideways bending of the airframe through the flight: w[time][x], m. */
+  deflection?: { time: number[]; x: number[]; w: number[][]; note?: string } | null;
   flight_end: number;
   parts: ScenePart[];
+  /** Results at each moment, as the solver writes them (see fields.ts). */
+  fields?: Fields;
+}
+
+/** crates/nr-core/src/fields.rs: histories share each block's `time`. */
+export interface Fields {
+  thermal: {
+    component: number;
+    time: number[];
+    stations: (Layers & { x: number; chord: number; span: number; edge: boolean; label: string; wall: number; around: (Layers & { azimuth: number })[] })[];
+  }[];
+  structural: {
+    time: number[];
+    q: number[];
+    aoa: number[];
+    tubes: { component: number; x: number[]; radius: number[]; wall: number[]; axial: number[][]; bending: number[][]; allowable: number | null; allowable_label: string | null }[];
+    fins: {
+      component: number; root: (number | null)[]; force: (number | null)[]; span: number[]; share: number[];
+      deflection: (number[] | null)[]; deflection_note: string | null; allowable: number | null; allowable_label: string | null;
+    }[];
+    x: number[];
+    axial_force: number[][];
+    moment: number[][];
+    deflection: (number[] | null)[];
+    deflection_note: string | null;
+  } | null;
+}
+
+/** Temperature at the outer face, half way through and at the inner face, K, and heat into the surface, W/m². */
+export interface Layers {
+  outer: number[];
+  mid: number[];
+  inner: number[];
+  flux: number[];
 }
 
 export interface FlightBranch {

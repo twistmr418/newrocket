@@ -18,6 +18,7 @@
     "@fontsource/archivo-narrow": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "mp4-muxer": "^5.2.2",
     "occt-import-js": "^0.0.23",
     "three": "^0.187.0"
   },

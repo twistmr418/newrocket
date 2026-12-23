@@ -221,7 +221,7 @@ impl SimOptions {
                 .get("launchintowind")
                 .is_none_or(|v| v == "true"),
             wind_speed: c("windaverage").unwrap_or(d.wind_speed),
-            wind_direction: c("winddirection").unwrap_or(d.wind_direction),
+            wind_direction: c("winddirection").map_or(d.wind_direction, crate::orkedit::wind_from),
             turbulence: crate::orkedit::turbulence_of(sim),
             wind_levels: if sim
                 .condition_text

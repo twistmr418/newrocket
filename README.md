@@ -149,8 +149,9 @@ Open a `.ork`, change parts, dimensions and materials (saved back into the
 `.ork`, everything else in the file untouched), run the check, and look at
 the rocket in 3D: the model on its pad, a cut-away of what is inside, and
 heat, stress and verdict maps. **Flight** replays the simulation in 3D with
-a tracking camera on the range (or a chase camera), the plume, the smoke
-trail, the canopies opening, and the skin heating up as it flies.
+seven cameras, the plume, the smoke trail, the canopies opening, and the skin
+heating up as it flies. Pictures and films can be saved. What is solved and
+what is only drawn, the tools and their keys: [docs/3d-view.md](docs/3d-view.md).
 
 ![Flight replay under the main parachute](docs/images/app-flight.png)
 
