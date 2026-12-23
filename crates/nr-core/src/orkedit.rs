@@ -475,6 +475,22 @@ impl OrkFile {
         Ok(())
     }
 
+    /// A copy without the stored flights, for reading part after part: the
+    /// flight data can be most of a megabyte, and every read parses the file.
+    pub fn without_flights(&self) -> OrkFile {
+        let mut out = self.clone();
+        let range = roxmltree::Document::parse(&self.xml).ok().and_then(|doc| {
+            doc.root_element()
+                .children()
+                .find(|c| c.has_tag_name("simulations"))
+                .map(|n| n.range())
+        });
+        if let Some(r) = range {
+            out.xml.replace_range(r, "");
+        }
+        out
+    }
+
     /// The editable properties (see [`EDITABLE`]) a part has, as written in
     /// the file (lengths in metres; radii may read `auto` or `auto 0.025`).
     pub fn properties(&self, part_id: &str) -> Result<Vec<(String, String)>, String> {
@@ -867,6 +883,24 @@ impl OrkFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_read_the_same_without_the_flights() {
+        let p = example()
+            .parent()
+            .unwrap()
+            .join("Two stage high power rocket.ork");
+        let f = OrkFile::open_path(&p).unwrap();
+        let slim = f.without_flights();
+        assert!(slim.xml.len() * 5 < f.xml.len());
+        for c in &f.design().unwrap().components {
+            assert_eq!(slim.properties(&c.id).ok(), f.properties(&c.id).ok());
+            assert_eq!(
+                format!("{:?}", slim.position(&c.id)),
+                format!("{:?}", f.position(&c.id))
+            );
+        }
+    }
 
     #[test]
     fn stage_separation_is_editable_in_every_configuration() {

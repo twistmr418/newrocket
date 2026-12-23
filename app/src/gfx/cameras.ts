@@ -234,8 +234,11 @@ export class FlightCameras {
     const lift = s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : new THREE.Vector3();
     const dir = off.clone().negate().add(lift).normalize();
     const aim = this.aim.to(dir, 0.2, dt).clone().normalize();
-    const cap = rad(this.fov.live ? Math.exp(this.fov.v) : fov) / 6;
-    // However fast the move, the rocket stays in the frame; it nears that limit gently.
+    const seen = rad(this.fov.live ? Math.exp(this.fov.v) : fov);
+    // However fast the move, the whole rocket stays in the frame, clear of the
+    // readings along the top; it nears that limit gently.
+    const half = s.length / 2 / d / seen;
+    const cap = seen * THREE.MathUtils.clamp(0.36 - half, 0.03, 1 / 6);
     const lag = aim.angleTo(dir);
     if (lag > 1e-6) aim.copy(dir.clone().lerp(aim, (cap * Math.tanh(lag / cap)) / lag).normalize());
     p.fov = Math.exp(this.fov.to(Math.log(fov), 0.35, dt));

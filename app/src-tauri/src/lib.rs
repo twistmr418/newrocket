@@ -207,6 +207,7 @@ fn load(file: &OrkFile) -> Result<Design, String> {
 fn workspace(s: &Session, m: &Materials) -> Workspace {
     let design = &s.design;
     let al = aliases(m);
+    let file = s.file.as_ref().map(OrkFile::without_flights);
     let parts = design
         .components
         .iter()
@@ -230,13 +231,12 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     .resolve_part(&c.name, material.as_deref())
                     .map(str::to_string),
                 material,
-                properties: s
-                    .file
+                properties: file
                     .as_ref()
                     .and_then(|f| f.properties(&c.id).ok())
                     .unwrap_or_default(),
                 mass: c.mass,
-                position: s.file.as_ref().and_then(|f| f.position(&c.id)),
+                position: file.as_ref().and_then(|f| f.position(&c.id)),
                 motor: design
                     .motor_mounts
                     .iter()
@@ -277,13 +277,12 @@ fn workspace(s: &Session, m: &Materials) -> Workspace {
                     nr_core::design::Geometry::Tube { outer_radius, .. } => Some(outer_radius),
                     _ => None,
                 }),
-                step: s.file.as_ref().and_then(|f| f.step_source(&c.id)),
+                step: file.as_ref().and_then(|f| f.step_source(&c.id)),
                 mass_covers_inside: c.overrides_children,
                 cd_covers_inside: c.cd_override_children,
                 line_material: (c.kind == "parachute")
                     .then(|| {
-                        s.file
-                            .as_ref()
+                        file.as_ref()
                             .and_then(|f| f.child_text(&c.id, "linematerial"))
                     })
                     .flatten(),

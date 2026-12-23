@@ -113,6 +113,8 @@ export class Stage {
   frameMs = 16;
   private slowFor = 0;
   private wasActive = false;
+  /** The resolution changed after a frame was drawn: set it just before the next. */
+  private resizeNext = false;
   private fastFor = 0;
   private step = 0;
   private ratios: number[] = [1];
@@ -196,7 +198,13 @@ export class Stage {
     this.choice = loadQuality();
     this.build(this.startTier(), true);
     this.setSun(52, 160);
-    new ResizeObserver(() => this.resize()).observe(host);
+    // Setting a canvas's size empties it, so draw again at once.
+    new ResizeObserver(() => {
+      if (this.filming) return;
+      this.resize();
+      this.frameDt = 0;
+      if (this.rocket) this.draw(performance.now(), false);
+    }).observe(host);
     this.resize();
     this.renderer.setAnimationLoop((t) => this.tick(t));
   }
@@ -456,6 +464,7 @@ export class Stage {
   }
 
   private resize() {
+    this.resizeNext = false;
     const w = this.filming?.w ?? (this.host.clientWidth || 1);
     const h = this.filming?.h ?? (this.host.clientHeight || 1);
     const ratio = this.filming ? 1 : this.ratios[this.step];
@@ -624,6 +633,7 @@ export class Stage {
     this.ratios = was;
     this.step = step;
     this.resize();
+    this.draw(performance.now(), false);
     return new Promise((done) => flat.toBlob(done, "image/png"));
   }
 
@@ -989,6 +999,7 @@ export class Stage {
 
   /** Draw one frame. */
   draw(now: number, active = true) {
+    if (this.resizeNext) this.resize();
     const dt = this.frameDt;
     this.worldTime += Math.min(dt, 0.1);
     this.sky.uniforms.uTime.value = this.worldTime;
@@ -1054,7 +1065,7 @@ export class Stage {
       this.slowFor = this.fastFor = 0;
       if (t > 0) {
         this.build(TIERS[t - 1], false);
-        this.resize();
+        this.resizeNext = true;
         this.frameMs = 16;
       }
       return;
@@ -1063,7 +1074,7 @@ export class Stage {
       this.step = q;
       this.slowFor = this.fastFor = 0;
       this.frameMs = 16;
-      this.resize();
+      this.resizeNext = true;
     }
   }
 }
