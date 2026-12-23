@@ -1013,7 +1013,10 @@ export class Stage {
     const w = this.world;
     // Near plane follows the viewing distance, so depth keeps its precision.
     const dist = this.camera.position.distanceTo(this.controls.target);
-    const near = THREE.MathUtils.clamp(dist * 0.01, 0.004, this.follow ? 2 : 5);
+    // Through a long lens from far off nothing close by is in the picture, and a
+    // near plane further out keeps a thin tube's faces apart.
+    const lens = this.follow ? 1 - THREE.MathUtils.smoothstep(this.camera.fov, 5, 16) : 0;
+    const near = Math.max(THREE.MathUtils.clamp(dist * 0.01, 0.004, this.follow ? 2 : 5), dist * 0.15 * lens);
     if (Math.abs(near - this.camera.near) / this.camera.near > 0.15) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();

@@ -33,18 +33,20 @@ export class Flame {
         },
         side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-        vertexShader: `varying vec3 vW; varying float vZ; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vec4 v = viewMatrix*w; vZ = -v.z; gl_Position = projectionMatrix*v; }`,
+        vertexShader: `varying vec3 vE; varying float vZ; uniform mat4 uInv; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vE = (uInv*w).xyz; vec4 v = viewMatrix*w; vZ = -v.z; gl_Position = projectionMatrix*v; }`,
         fragmentShader: `
-          varying vec3 vW; varying float vZ; uniform float uT; uniform float uF; uniform float uL; uniform float uRe; uniform float uR; uniform mat4 uInv; uniform vec3 uCore; uniform vec3 uMid; uniform vec3 uTail;
+          varying vec3 vE; varying float vZ; uniform float uT; uniform float uF; uniform float uL; uniform float uRe; uniform float uR; uniform mat4 uInv; uniform vec3 uCore; uniform vec3 uMid; uniform vec3 uTail;
           uniform sampler2D uDepth; uniform vec2 uFxSize; uniform float uNear; uniform float uFar; ${NOISE}
           void main(){
             if (uF < 0.004) discard;
             // Into the flame's own space: exit at the origin, y down the jet.
-            vec3 o = (uInv*vec4(cameraPosition,1.0)).xyz, e = (uInv*vec4(vW,1.0)).xyz; vec3 d = e-o; float far = length(d); d /= far;
+            // Distances run from the far side of the flame's box, not from the camera:
+            // through a long lens that is hundreds of metres off, too far for exact sums.
+            vec3 o = vE, d = vE-(uInv*vec4(cameraPosition,1.0)).xyz; float far = length(d); d /= far;
             float H = uL*1.15; o.y = -o.y; d.y = -d.y;
             float a = dot(d.xz,d.xz), b = dot(o.xz,d.xz), c = dot(o.xz,o.xz)-uR*uR; float q = b*b-a*c; if (q < 0.0) discard; q = sqrt(q);
-            float t0 = a > 1e-8 ? (-b-q)/a : -1e9, t1 = a > 1e-8 ? (-b+q)/a : 1e9; float y0 = (0.0-o.y)/d.y, y1 = (H-o.y)/d.y; t0 = max(max(t0,min(y0,y1)),0.0); t1 = min(t1,max(y0,y1));
-            float dp = texture2D(uDepth,gl_FragCoord.xy/uFxSize).r; if (dp < 1.0) t1 = min(t1,far*(uNear*uFar/(uFar-dp*(uFar-uNear)))/vZ);
+            float t0 = a > 1e-8 ? (-b-q)/a : -1e9, t1 = a > 1e-8 ? (-b+q)/a : 1e9; float y0 = (0.0-o.y)/d.y, y1 = (H-o.y)/d.y; t0 = max(max(t0,min(y0,y1)),-far); t1 = min(t1,max(y0,y1));
+            float dp = texture2D(uDepth,gl_FragCoord.xy/uFxSize).r; if (dp < 1.0) t1 = min(t1,far*((uNear*uFar/(uFar-dp*(uFar-uNear)))/vZ-1.0));
             if (t1 <= t0) discard;
             float L = uL*mix(0.35,1.0,sqrt(uF)); float dt = (t1-t0)/float(STEPS); float j = h21(gl_FragCoord.xy+fract(uT*7.0)*91.0);
             vec3 C = vec3(0.0); float A = 0.0;
