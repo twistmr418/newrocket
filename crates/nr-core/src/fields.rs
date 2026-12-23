@@ -539,7 +539,9 @@ fn chord_at(shape: &FinShape, y: f64) -> f64 {
                 }
             }
             cuts.sort_by(f64::total_cmp);
-            cuts.chunks_exact(2).map(|c| c[1] - c[0]).sum()
+            (0..cuts.len() / 2)
+                .map(|i| cuts[2 * i + 1] - cuts[2 * i])
+                .sum()
         }
     }
 }
