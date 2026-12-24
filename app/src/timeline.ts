@@ -89,7 +89,6 @@ export class Timeline {
         return [{ t: e.time, name: two && e.time === main ? "Main" : two && e.time === drogue ? "Drogue" : n[1] }];
       })
       .sort((p, q) => p.t - q.t);
-    this.marks = [...new Map(evs.map((e) => [e.name, e.t])).entries()].map(([name, t]) => [t, name]);
     const ticks = evs
       .map((e) => {
         const px = this.x(e.t);
@@ -111,9 +110,6 @@ export class Timeline {
       <path class="head" d="M0 12V${y0}"/><circle class="head-dot" cy="${y0}" r="5"/>`;
     this.cursor(this.now);
   }
-
-  /** The flight's moments, for a saved film: time and name. */
-  marks: [number, string][] = [];
 
   cursor(t: number) {
     this.now = t;

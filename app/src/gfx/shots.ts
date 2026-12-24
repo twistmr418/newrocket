@@ -8,7 +8,7 @@ import type { Pose, Subject } from "./cameras";
  * sun, so the light falls the same way on every design.
  */
 
-export type ShotName = "stand" | "wide" | "liftoff" | "onboard" | "chase" | "apogee" | "main" | "landing";
+export type ShotName = "stand" | "wide" | "liftoff" | "above" | "chase" | "apogee" | "main" | "landing";
 
 export interface Shot {
   name: ShotName;
@@ -66,12 +66,12 @@ export class Reel {
       { name: "stand", camera: "Pad", from: t0 - 6.4, to: t0 - 2.2, seconds: 4.2 },
       { name: "wide", camera: "Pad", from: t0 - 2.2, to: t0 - 0.1, seconds: 2.8 },
       { name: "liftoff", camera: "Pad", from: t0 - 0.035, to: clear, seconds: 4.4 },
-      { name: "onboard", camera: "Onboard", from: clear + 0.015 * burn, to: clear + 0.46 * (f.burnout - clear), seconds: 3.8 },
+      { name: "above", camera: "Chase", from: clear + 0.015 * burn, to: clear + 0.46 * (f.burnout - clear), seconds: 3.8 },
       { name: "chase", camera: "Chase", from: t0 + 0.663 * burn, to: t0 + 1.028 * burn, seconds: 8.4 },
       { name: "apogee", camera: "Chase", from: top - 0.9, to: top + 1.3, seconds: 4.4 },
     ];
     if (last != null && last > top + 4) plan.push({ name: "main", camera: "Chase", from: last - 0.02, to: last + 1.65, seconds: 5 });
-    plan.push({ name: "landing", camera: "Landing", from: f.landing - 2.29, to: f.landing - 0.02, seconds: 5.2 });
+    plan.push({ name: "landing", camera: "Landing", from: f.landing - 1.35, to: f.landing + (f.deploys.length ? 1.1 : -0.02), seconds: 6 });
     let at = 0;
     let end = -Infinity;
     for (const s of plan) {
@@ -140,6 +140,9 @@ export const filmSide = (sun: THREE.Vector3): 1 | -1 => {
 /** The bearing the film is shot around, rad from +x; the paint's lettering faces it. */
 export const filmBearing = (sun: THREE.Vector3) => Math.atan2(sun.z, sun.x) + (filmSide(sun) * Math.PI) / 10;
 
+/** How far round from the film's bearing its cameras stand, rad: the sun falls on one side of the body, a little from the front, and the far side goes into shade. */
+export const LIT = 0.87;
+
 /** Where the camera stands for a frame of the film. `still` leaves out the shake. */
 export function shotPose(f: Frame, s: Subject, sun: THREE.Vector3, still: boolean): Pose {
   const { u, time: t } = f;
@@ -156,78 +159,95 @@ export function shotPose(f: Frame, s: Subject, sun: THREE.Vector3, still: boolea
     return { off: eye.clone().sub(s.at), aim: target.clone().sub(s.at), up: rolled(target.clone().sub(eye).normalize(), roll), fov };
   };
   const nozzle = s.at.clone().addScaledVector(axis, -L / 2);
+  const wideView = (s.aspect ?? 1.78) > 1.2;
+  /** Turn the picture so what it looks at stands `k` of the way from the middle to the right edge, clear of the words on the left. */
+  const aside = (p: Pose, k: number): Pose => {
+    if (!wideView) return p;
+    const look = p.aim.clone().sub(p.off);
+    const [far, ahead] = [look.length(), look.normalize()];
+    const right = ahead.clone().cross(p.up).normalize();
+    // The same tilt of the horizon after the turn as before it.
+    const flat = ahead.clone().cross(Y).normalize();
+    const roll = Math.atan2(-p.up.dot(flat), p.up.dot(flat.clone().cross(ahead)));
+    p.aim.addScaledVector(right, -k * far * Math.tan(THREE.MathUtils.degToRad(p.fov / 2)) * (s.aspect ?? 1.78));
+    p.up = rolled(p.aim.clone().sub(p.off).normalize(), roll);
+    return p;
+  };
+  /** How far off a lens sees `tall` metres from top to bottom. */
+  const back = (tall: number, fov: number) => tall / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
   switch (f.shot.name) {
     case "stand": {
-      // Close by the airframe, rising from the fins to the nose.
-      const e = 0.35 * u + 0.65 * e3(u);
-      const eye = dir(lerp(1.45, 0.55, e)).multiplyScalar(Math.max(lerp(0.72, 0.52, e) * K, s.radius * 9));
-      eye.y = nozzle.y + lerp(0.01, 1.5, e) * K;
-      return world(eye, V(0, nozzle.y + lerp(0.5, 1.28, e) * K, 0), lerp(56, 50, e));
+      // Close by the airframe with a long lens, rising from the fins to the nose against the sky.
+      const e = 0.3 * u + 0.7 * e3(u);
+      const fov = 26;
+      const y = nozzle.y + lerp(0.2, 1.2, e) * K;
+      const eye = dir(lerp(LIT + 0.25, LIT - 0.05, e)).multiplyScalar(back(0.74 * K, fov));
+      eye.y = Math.max(0.14 * K, y - lerp(0.1, 0.42, e) * K);
+      return aside(world(eye, V(0, y, 0), fov), 0.28);
     }
     case "wide": {
-      const eye = dir(lerp(2.42, 2.16, e3(u))).multiplyScalar(lerp(5, 3.9, u) * K);
-      eye.y = lerp(0.16, 0.3, u) * K;
-      return world(eye, V(0, nozzle.y + lerp(1.03, 1.23, u) * K, 0), 50);
+      const fov = 30;
+      const eye = dir(lerp(LIT + 0.1, LIT - 0.05, u)).multiplyScalar(back(lerp(2.5, 2.35, u) * K, fov));
+      eye.y = 0.2 * K;
+      return aside(world(eye, V(0, nozzle.y + 0.62 * K, 0), fov), 0.3);
     }
     case "liftoff": {
-      const eye = dir(lerp(1.45, 1.08, e3(u))).multiplyScalar(lerp(1.75, 3.1, e3(u)) * K);
-      eye.y = lerp(0.34, 0.62, u) * K;
+      const fov = lerp(30, 34, e3(u));
+      const eye = dir(lerp(LIT + 0.1, LIT, u)).multiplyScalar(back(2.6 * K, 30));
+      eye.y = 0.24 * K;
       const j = shake(30, 1, 0.004 * K * ss(0.05, 0.2, u) * (1 - 0.5 * u));
-      const y = Math.min(nozzle.y + 0.55 * K, (1 + 5.2 * ss(0.18, 1, u) ** 1.2) * K);
-      return world(eye.add(j), V(0, y, 0).addScaledVector(j, 1.5), lerp(56, 66, e3(u)));
+      const y = Math.min(nozzle.y + 0.42 * K, (1.1 + 5.2 * ss(0.12, 1, u) ** 1.1) * K);
+      return aside(world(eye.add(j), V(0, y, 0).addScaledVector(j, 1.5), fov), 0.24);
     }
-    case "onboard": {
-      // On the airframe above the fins, looking back at the ground falling away.
-      const b = dir(0);
-      b.addScaledVector(axis, -b.dot(axis)).normalize();
-      const out = b.clone().multiplyScalar(Math.cos(1)).addScaledVector(axis.clone().cross(b), side * Math.sin(1));
-      const j = shake(22, 6, 0.0011 * K);
-      const eye = nozzle.clone().addScaledVector(axis, L * lerp(0.609, 0.657, u)).addScaledVector(out, s.radius * 2.4 + 0.066 * K).add(j);
-      const look = axis.clone().multiplyScalar(-Math.cos(0.66)).addScaledVector(out, Math.sin(0.66));
-      const over = out.clone().addScaledVector(look, -out.dot(look)).normalize();
-      const lean = lerp(0.16, 0.34, e3(u));
-      const up = over.clone().multiplyScalar(Math.sin(lean)).addScaledVector(over.clone().cross(look), Math.cos(lean));
-      return { off: eye.clone().sub(s.at), aim: eye.clone().addScaledVector(look, 2).addScaledVector(j, 7).sub(s.at), up, fov: 86 };
+    case "above": {
+      // Climbing just ahead of the nose and looking back down: the smoke leads to the pad, the mountains stand along the top.
+      const e = e3(u);
+      const fov = 60;
+      const j = shake(14, 6, 0.0025 * K);
+      const an = lerp(LIT + 0.1, LIT - 0.1, e);
+      const tip = lerp(0.42, 0.36, e);
+      const off = dir(an).multiplyScalar(lerp(1.3, 1.42, e) * K).add(V(0, L / 2 + lerp(0.3, 0.12, e) * K, 0)).add(j);
+      const look = dir(an, 0).negate().multiplyScalar(Math.cos(tip)).setY(-Math.sin(tip));
+      return aside({ off, aim: off.clone().addScaledVector(look, 2 * K).addScaledVector(j, 2), up: rolled(look, lerp(0.02, 0.12, e)), fov }, 0.3);
     }
     case "chase": {
-      // From under the flame, round and up until it looks down past the nose at the trail and the ground.
-      const e = 0.25 * u + 0.75 * e3(Math.min(1, u * 1.08));
-      const e1 = e3(Math.min(1, u / 0.4));
-      const e2 = e3(Math.max(0, (u - 0.15) / 0.85));
-      const j = shake(6, 3, 0.003 * K);
-      const off = dir(lerp(2.35, 1.05, e1) - 0.65 * e2, lerp(-0.48, 0.8, e1) + 0.44 * e2).multiplyScalar((lerp(1.92, 1.3, e1) - 0.17 * e2) * K).add(j);
-      const aim = V(0, lerp(-0.17, 0.075, e3(Math.min(1, u / 0.5))) * K, 0).addScaledVector(j, 0.6);
-      return { off, aim, up: rolled(aim.clone().sub(off).normalize(), lerp(0.06, 0.34, e3(Math.min(1, u / 0.6)))), fov: lerp(57, 60, e) };
+      // From over the shoulder, with the desert behind, round and down until the rocket stands against the sky.
+      const e = e3(Math.min(1, u / 0.5));
+      const fov = 34;
+      const j = shake(6, 3, 0.002 * K);
+      const aim = V(0, lerp(-0.2, -0.16, e) * K, 0).addScaledVector(j, 0.6);
+      const off = dir(lerp(LIT - 0.7, LIT + 0.12 * u, e), lerp(0.13, -0.16, e)).multiplyScalar(back(lerp(1.95, 1.72, e) * K, fov)).add(j).add(aim);
+      return aside({ off, aim, up: rolled(aim.clone().sub(off).normalize(), lerp(0.12, 0.34, e)), fov }, 0.2);
     }
     case "apogee": {
+      // Level with the top of the arc, the whole sky behind.
       const e = e3(u);
-      const aim = s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.3 * ss(0.4, 0.75, u)) : V();
-      aim.y += 0.12 * u * K;
-      const off = dir(lerp(0.25, 1.15, e), lerp(0.1, 0.42, e)).multiplyScalar(lerp(2, 2.65, ss(0.3, 0.7, u)) * K + s.rig * 0.22).add(aim);
-      return { off, aim, up: Y.clone(), fov: 60 };
+      const fov = 36;
+      const aim = s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.42 * ss(0.4, 0.75, u)) : V();
+      const off = dir(lerp(LIT - 0.15, LIT + 0.15, e), -0.05).multiplyScalar(back((lerp(1.75, 2.1, ss(0.3, 0.7, u)) * K + s.rig * 0.85), fov)).add(aim);
+      return aside({ off, aim, up: Y.clone(), fov }, 0.2);
     }
     case "main": {
       // Under the rocket's shoulder, looking up as the canopy fills against the sky.
       const e = e3(u);
+      const fov = 42;
       const knot = (s.mainKnot ?? s.at).clone().sub(s.at);
       const S = Math.max(K, s.mainSpread / MODEL_CANOPY);
-      const off = dir(lerp(2.95, 2.05, e)).multiplyScalar(1.12 * S).add(knot);
-      off.y += lerp(-1.55, -1.02, e) * S;
-      const aim = knot.clone().addScaledVector(Y, lerp(0.05, 0.62, ss(0.03, 0.4, u)) * S);
-      return { off, aim, up: rolled(aim.clone().sub(off).normalize(), lerp(0.1, -0.1, e)), fov: 76 };
+      const aim = knot.clone().addScaledVector(Y, lerp(0.05, 0.6, ss(0.03, 0.4, u)) * S);
+      const off = dir(lerp(LIT + 0.35, LIT, e), lerp(-0.42, -0.28, e)).multiplyScalar(back(2.9 * S, fov)).add(aim);
+      return aside({ off, aim, up: Y.clone(), fov }, 0.2);
     }
     case "landing": {
-      // Far enough back to hold the ground, the whole train and the canopy.
+      // From low on the lake bed, closing in as it comes down: the ground, the whole train and the canopy.
       const S = Math.max(K, s.mainSpread / MODEL_CANOPY);
-      const top = s.mainKnot ?? s.at;
-      const train = Math.max(3 * S, top.y - (s.pod.at.y - (L / 2) * Math.abs(axis.y)));
-      const eye = s.touchdown.clone().setY(0).add(dir(lerp(2.75, 2.5, u)).multiplyScalar(Math.max(7.4 * S, 1.45 * (train + 2.3 * S))));
-      eye.y = lerp(0.3, 0.75, u) * S;
-      // To the right of the middle, clear of the flight's results at the foot.
-      const aim = top.clone().addScaledVector(Y, -lerp(0.4, 0.3, u) * train);
-      const right = aim.clone().sub(eye).cross(Y).normalize();
-      const aside = (s.aspect ?? 1.78) > 1.2 ? 0.27 * eye.distanceTo(aim) * e3(Math.min(1, u * 1.6)) : 0;
-      return world(eye, aim.addScaledVector(right, -aside).add(shake(1, 4, 0.015 * S)), lerp(46, 43, e3(u)));
+      const fov = 28;
+      const down = Math.min(1, Math.max(0, s.landing - t) / 1.35);
+      const tall = (s.stack + 1.5 * S + 6.4 * down * S) * 1.22;
+      const eye = s.touchdown.clone().setY(0).add(dir(lerp(LIT + 0.15, LIT, u)).multiplyScalar(back((s.stack + 1.5 * S) * 1.22, fov)));
+      eye.y = 0.3 * S;
+      const far = back((s.stack + 1.5 * S) * 1.22, fov);
+      const aim = s.touchdown.clone().setY(0.4 * tall);
+      return aside(world(eye, aim.add(shake(1, 4, 0.01 * S)), THREE.MathUtils.radToDeg(2 * Math.atan(tall / (2 * far)))), 0.42);
     }
   }
 }

@@ -397,7 +397,7 @@ export class Rocket {
       const p = pm.part;
       if (pm.internal || p.offsets || p.appearance || !(p.shape === "body" || p.shape === "fins")) continue;
       if (on && !pm.coat) {
-        const mat = partMaterial({ ...LOOKS.gelcoat, color: "#ffffff", tint: 0.5, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.08 }, this.details, this.style, this.livery);
+        const mat = partMaterial({ ...LOOKS.gelcoat, color: "#ffffff", bump: 0.05, tint: 0.12, vary: 0.2, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.05 }, this.details, this.style, this.livery);
         mat.side = pm.mat.side;
         // Everything but the surface itself is shared, so results, fades and bends carry over.
         const own = mat.userData.u as PartUniforms;
@@ -1014,10 +1014,11 @@ export class Rocket {
 
   // ---------- each frame ----------
 
-  /** How bright the scene's light makes a white surface, and how strongly it shapes the result colours. */
-  setLight(full: number, relief: number) {
+  /** How bright the scene's light makes a white surface, how strongly it shapes the result colours, and how much of it fills the shade. */
+  setLight(full: number, relief: number, fill = 1) {
     this.style.uniforms.uLight.value = 1 / Math.max(1e-3, full);
     this.style.uniforms.uRelief.value = relief;
+    this.style.uniforms.uFill.value = fill;
   }
 
   /** Ease whatever is changing. True while something still moves. */

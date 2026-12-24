@@ -99,6 +99,8 @@ export class Replay {
   readonly duration: number;
   /** The flight cut together as a film. */
   readonly reel: Reel;
+  /** Height of the last parachute's lines above the ground as the rocket lands, m. */
+  private stack = 0;
   private t: number[];
   /** The simulator's path and its slope at each sample, for smooth curves between samples. */
   private path: [number[], number[], number[]];
@@ -176,7 +178,7 @@ export class Replay {
         time: d.time,
         radius: chute.canopy_radius ?? 0.3,
         joint: joint > L * 0.98 ? L - (parts.find((p) => p.kind === "nosecone")?.length ?? L * 0.2) : joint,
-        colours: i === deploys.length - 1 ? ["#e4501b", "#f2efe8"] : ["#22252b", "#e9a21c"],
+        colours: i === deploys.length - 1 ? ["#d5381f", "#f1f1ee"] : ["#d5381f", "#d5381f"],
         streamer: chute.kind === "streamer",
       });
       this.stowed.add(chute.index);
@@ -225,6 +227,11 @@ export class Replay {
       }
     }
     stage.scene.add(this.world);
+    if (this.rig) {
+      const [top, knot] = [new THREE.Vector3(), new THREE.Vector3()];
+      this.rig.top(this.chutes.reduce((a, c, i) => (c.time > this.chutes[a].time ? i : a), 0), this.landing, top, knot);
+      this.stack = Math.max(L, knot.y);
+    }
 
     const burn = burnFor(r.geo.motors[0]?.name ?? "");
     const gfx = stage.gfx;
@@ -414,7 +421,7 @@ export class Replay {
       const v = this.velocity(c.time);
       for (let i = 0; i < 60; i++) {
         const d = round().normalize().multiplyScalar(0.7 * rnd());
-        puffs.push({ p: p.clone(), t: c.time + 0.05 * rnd(), push: d.multiplyScalar(Math.cbrt(r.radius / 0.03)).addScaledVector(a, (rnd() - 0.5) * 1.4).addScaledVector(v, 0.12), tau: 0.12, r0: r.radius * 1.2, grow: 0.40 + 0.2 * rnd(), mass: 0.0015 * (r.radius / 0.03), life: 1.6 + 1.4 * rnd(), colour: [0.70, 0.70, 0.71], rise: 0.1, streak: 0 });
+        puffs.push({ p: p.clone(), t: c.time + 0.05 * rnd(), push: d.multiplyScalar(Math.cbrt(r.radius / 0.03)).addScaledVector(a, (rnd() - 0.5) * 1.4).addScaledVector(v, 0.12), tau: 0.12, r0: r.radius * 1.2, grow: 0.40 + 0.2 * rnd(), mass: 0.0006 * (r.radius / 0.03), life: 0.7 + 0.6 * rnd(), colour: [0.70, 0.70, 0.71], rise: 0.1, streak: 0 });
       }
     }
     // Dust where it comes down.
@@ -423,7 +430,7 @@ export class Replay {
       for (let i = 0; i < 40; i++) {
         const s = rnd() * Math.PI * 2;
         const reach = 0.3 + rnd() * 0.8;
-        puffs.push({ p: p.clone(), t: this.landing + 0.08 * rnd(), push: new THREE.Vector3(Math.cos(s) * reach, 0.1 + 0.25 * rnd(), Math.sin(s) * reach), tau: 0.3, r0: 0.05, grow: 0.4, mass: 0.035, life: 5, colour: [0.60, 0.51, 0.39], rise: 0.05, streak: 0 });
+        puffs.push({ p: p.clone(), t: this.landing + 0.08 * rnd(), push: new THREE.Vector3(Math.cos(s) * reach, 0.1 + 0.25 * rnd(), Math.sin(s) * reach), tau: 0.3, r0: 0.05, grow: 0.4, mass: 0.012, life: 5, colour: [0.58, 0.53, 0.45], rise: 0.05, streak: 0 });
       }
     }
     return [puffs.slice(0, 8192), sparks];
@@ -499,7 +506,7 @@ export class Replay {
         cord.mesh.visible = shown >= this.rig!.parted(j);
         if (!cord.mesh.visible) return;
         this.rig!.cord(j, shown, cord.points);
-        cord.update(cg, s.camera);
+        this.cordsAt.copy(cg);
       });
       const [top, knot] = [new THREE.Vector3(), new THREE.Vector3()];
       let best = 0;
@@ -541,7 +548,7 @@ export class Replay {
     this.smoke.uniforms.uFresh.value = Math.min(0.03, (0.7 * (this.flame?.full ?? 0.3)) / Math.max(1, v.length()));
     s.subject = {
       at: cg, q, velocity: v, time: shown, length: L, radius: r.radius, liftoff: this.liftoff, burnout: this.burnout, apogee: this.apogeeAt, landing: this.landing,
-      deploys: this.chutes.map((c) => c.time), rig: rise, canopy, knot: tied, spread, mainKnot, mainSpread: this.chutes[mainAt]?.radius ?? 0, touchdown: this.position(this.landing, new THREE.Vector3()), thrust: share, pod,
+      deploys: this.chutes.map((c) => c.time), rig: rise, canopy, knot: tied, spread, mainKnot, mainSpread: this.chutes[mainAt]?.radius ?? 0, stack: this.stack, touchdown: this.position(this.landing, new THREE.Vector3()), thrust: share, pod,
     };
     const counts = this.branchTimes.map((ts) => {
       const i = ts.findIndex((x) => x > t);
@@ -580,6 +587,8 @@ export class Replay {
     this.stage.rocket!.stow(n ? new Set(this.stowed) : null);
   }
 
+  /** The middle of the falling train, which the cords are drawn about. */
+  private cordsAt = new THREE.Vector3();
   /** Everything that turns to the camera; called once the camera is placed. */
   face() {
     const s = this.stage;
@@ -592,6 +601,8 @@ export class Replay {
       this.trail.update(this.now, exit, s.camera, h * s.gfx.fxScale, s.gfx.trailSteps, s.gfx.trailLights);
     }
     this.sparks?.update(this.now, s.camera, h * s.gfx.fxScale);
+    // Their width on the picture depends on where the camera stands, so after a cut they are drawn for the new place.
+    for (const c of this.cords) if (c.mesh.visible) c.update(this.cordsAt, s.camera);
   }
 
   /** Back on the pad, trails hidden. */

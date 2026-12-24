@@ -184,8 +184,8 @@ export function editLaunchSite(d: HTMLDialogElement, site: LaunchSite, clock: La
 /** The land shown round the pad is the Black Rock Desert, Nevada. */
 const PICTURED_LATITUDE = 40.9;
 
-/** Launches start early, before the wind gets up: the time today when the sun has climbed to 11°. */
+/** Launches start early, before the wind gets up: the time today when the sun has climbed to 7°. */
 function soonAfterSunrise(latitude: number): number {
-  for (let m = 4 * 60; m < 11 * 60; m += 5) if (sunAngles(latitude, m, dayOfYear()).elevation >= 11) return m;
+  for (let m = 4 * 60; m < 11 * 60; m += 5) if (sunAngles(latitude, m, dayOfYear()).elevation >= 7) return m;
   return 9 * 60;
 }
