@@ -4,21 +4,23 @@ import { pass, type DetailMaps } from "./bake";
 import { drawHillShade, drawMap, INNER, landPictures, REACH } from "./land";
 import { noise3 } from "./noise3";
 import type { Gfx } from "./quality";
-import { CANOPIES, CARS } from "./site";
+import { CANOPIES, CARS, LINE } from "./site";
 import type { AirUniforms } from "./sky";
 import { TRAIL, TRAIL_SHADE, trailUniforms } from "./trail";
 
 /** Fair-weather cumulus: flat base and highest top, m above the pad. */
-export const CLOUD_BASE = 1500;
-export const CLOUD_TOP = 2700;
+export const CLOUD_BASE = 1150;
+export const CLOUD_TOP = 1950;
 
 /** Cloud cover (0..1) over a place, shared by the clouds and their shadows on the ground. Metres. */
 export const COVER = /* glsl */ `
+uniform highp sampler3D uNoise;
 uniform float uCover;
 float cloudCover(vec2 p, vec2 drift){
-  vec2 q = (p+drift)*0.00021; float a = fbm(q,4); float b = fbm(q*0.31+7.7,3);
+  vec2 q = p+drift; float a = textureLod(uNoise,vec3(q*0.000085+vec2(0.025,0.475),0.31),0.0).r, b = textureLod(uNoise,vec3(q*0.00031+vec2(0.30,0.60),0.77),0.0).a;
+  float c = smoothstep(0.905-uCover,1.15-uCover,a*0.70+b*0.34);
   // Launches wait for clear sky overhead.
-  return smoothstep(1.0-uCover, 1.32-uCover, a*0.86+b*0.52)*smoothstep(1500.0,3600.0,length(p)); }
+  return c*smoothstep(0.06,0.42,c)*smoothstep(500.0,1500.0,length(p)); }
 `;
 
 /** The country round the pad: a dry lake bed ringed by worn desert ranges, from real elevation and satellite pictures. */
@@ -28,7 +30,7 @@ export class Terrain {
   private far: THREE.Mesh;
   private near: THREE.Mesh;
   private farProj = { value: new THREE.Matrix4() };
-  readonly cover = { value: 0.42 };
+  readonly cover = { value: 0.37 };
   /** Marks the launch crew left round the pad. */
   private site: THREE.WebGLRenderTarget;
   /** The hills' own shadows, for the sun where it stands now. */
@@ -102,6 +104,7 @@ export class Terrain {
       uRings: { value: 0 },
       /** What stands on the flight line, for its shadows: x, z, turn, and 1 for a canopy. */
       uParked: { value: this.parked.map(([x, z, a], i) => new THREE.Vector4(x, z, a, i < CARS.length ? 0 : 1)) },
+      uLine: { value: LINE.clone() },
       uSite: { value: this.site.texture },
       uDetail: { value: details.get("playa") },
       uWorn: { value: this.worn.texture },
@@ -166,6 +169,18 @@ export class Terrain {
     };
   }
 
+  /** The flight line has been turned about the pad: move its shadows with it. */
+  turnLine(by: number) {
+    const [c, s] = [Math.cos(by), Math.sin(by)];
+    const turn = (x: number, z: number) => [c * x + s * z, c * z - s * x] as const;
+    this.parked.forEach(([x, z, a], i) => {
+      const v = (this.uniforms.uParked.value as THREE.Vector4[])[i];
+      [v.x, v.y] = turn(x, z);
+      v.z = a + by;
+    });
+    (this.uniforms.uLine.value as THREE.Vector2).set(...turn(LINE.x, LINE.y));
+  }
+
   /** The sun has moved: let the hills throw their shadows its way. */
   sunAt(dir: THREE.Vector3) {
     this.sunDir.copy(dir);
@@ -199,14 +214,14 @@ export class Terrain {
            varying vec3 vW; uniform sampler2D uMap; uniform sampler2D uShade; uniform sampler2D uWide; uniform sampler2D uInner; uniform float uRings; uniform sampler2D uSite; uniform sampler2D uDetail; uniform sampler2D uWorn; uniform float uSoft; uniform vec2 uDrift; uniform float uRocketDust; uniform float uTime; uniform vec2 uWind;
            ${NOISE} ${SKY_LOOKUP} ${AERIAL} ${COVER} ${TRAIL} ${TRAIL_SHADE}
            vec3 gBump; float gRough;
-           uniform vec4 uParked[PARKED];
+           uniform vec4 uParked[PARKED]; uniform vec2 uLine;
            float boxShade(vec3 o, vec3 d, vec3 h, float soft){ vec3 m = 1.0/d, k = abs(m)*h, a = -m*o-k, b = -m*o+k; return smoothstep(0.0,soft,min(min(b.x,b.y),b.z)-max(max(a.x,a.y),a.z)); }
            // Shadows of the cars and canopies, too far off for the rocket's shadow map.
-           float lineShade(vec2 p, float px){ float s = 0.0; if (length(p-vec2(-88.0,-130.0)) > 75.0 || uSunDir.y < 0.03) return 1.0;
+           float lineShade(vec2 p, float px){ float s = 0.0; if (length(p-uLine) > 75.0 || uSunDir.y < 0.03) return 1.0;
              for (int i = 0; i < PARKED; i++) { vec4 q = uParked[i]; float c = cos(q.z), n = sin(q.z); vec2 r = p-q.xy; vec3 o = vec3(c*r.x-n*r.y,0.0,n*r.x+c*r.y), d = normalize(vec3(c*uSunDir.x-n*uSunDir.z,uSunDir.y,n*uSunDir.x+c*uSunDir.z)); float soft = 0.15+px*1.5;
                if (q.w > 0.5) s = max(s,boxShade(o-vec3(0.0,2.35,0.0),d,vec3(1.5,0.25,1.5),soft)); else { s = max(s,boxShade(o-vec3(0.0,0.62,0.0),d,vec3(0.92,0.5,2.3),soft)); s = max(s,boxShade(o-vec3(0.0,1.45,-0.3),d,vec3(0.78,0.36,0.95),soft)); } }
              return 1.0-s; }
-           uniform highp sampler3D uNoise; float billow(vec2 p, float z){ return textureLod(uNoise,vec3(p,z),0.0).r; }
+           float billow(vec2 p, float z){ return textureLod(uNoise,vec3(p,z),0.0).r; }
            // Wheel tracks across the bed, from years of trucks going out to look for rockets.
            float tracks(vec2 p, float px){ float s = 0.0; for (int i = 0; i < 9; i++) { float k = float(i), a = k*2.399+0.35, c = cos(a), n = sin(a); vec2 q = vec2(p.x*c+p.y*n,p.y*c-p.x*n);
              float y = q.y-(h11(k*7.3+0.2)-0.5)*260.0-34.0*sin(q.x*0.006+k*1.7)-7.0*sin(q.x*0.021+k); float w = 0.16+px*0.7, A = min(1.0,0.16/w); float r = exp(-pow((abs(y)-0.82)/w,2.0)); s += r*A*(0.45+0.55*h11(k+3.0))*smoothstep(1500.0,500.0,abs(q.x)); } return min(1.0,s); }`,
@@ -217,10 +232,10 @@ export class Terrain {
           vec2 P = vW.xz; float R = length(P); vec4 land = texture2D(uMap,P/${(REACH * 2).toFixed(1)}+0.5);
           vec3 slopeN = normalize(vec3(-land.g,1.0,-land.b)); float steep = 1.0-slopeN.y; float high = land.r;
           // Lake bed close up: two turned copies of the surface, mixed so no repeat shows.
-          vec2 u1 = P/5.6; vec4 d1 = texture2D(uDetail,u1);
+          vec2 u1 = P/3.4; vec4 d1 = texture2D(uDetail,u1);
           vec4 det = d1;
           #if LAYERS > 1
-            vec2 u2 = mat2(0.788,0.616,-0.616,0.788)*P/8.9+0.37; vec4 d2 = texture2D(uDetail,u2);
+            vec2 u2 = mat2(0.788,0.616,-0.616,0.788)*P/5.3+0.37; vec4 d2 = texture2D(uDetail,u2);
             float mixer = smoothstep(0.38,0.62,vnoise(P*0.11)+0.25*(vnoise(P*0.9)-0.5)); det = mix(d1,d2,mixer);
           #endif
           vec2 nb = det.xy*2.0-1.0;
@@ -232,9 +247,10 @@ export class Terrain {
           float px = length(fwidth(P));
           // What lies between the picture's dots and the surface underfoot: silt sheets, damp streaks, crust.
           float tone = billow(P*0.00052+0.31,0.13), patches = billow(P*0.0022+tone*0.7,0.41), streak = billow(vec2(P.x*0.00028,P.y*0.00105)+tone*0.35,0.67), crust = mix(0.5,billow(P*0.0125,0.89),smoothstep(12.0,3.0,px));
-          vec3 playa = orbit*vec3(0.98,0.90,0.79)*(0.76+0.30*tone+0.20*patches); playa *= mix(vec3(1.0),vec3(0.80,0.83,0.88),smoothstep(0.50,0.68,streak)*0.7); playa *= 0.88+0.25*crust;
+          orbit = mix(orbit,vec3(dot(orbit,vec3(0.3,0.6,0.1))),0.20);
+          vec3 playa = orbit*vec3(0.60,0.595,0.67)*(0.76+0.30*tone+0.20*patches); playa *= mix(vec3(1.0),vec3(0.80,0.83,0.88),smoothstep(0.50,0.68,streak)*0.7); playa *= 0.94+0.12*crust;
           playa *= mix(1.0,det.b*2.0,0.35+0.65*fadeD);
-          if (R < 1700.0) playa *= 1.0-0.30*tracks(P,px);
+          if (R < 1700.0) playa *= 1.0-0.40*tracks(P,px);
           vec4 marks = texture2D(uSite,P/128.0+0.5)*step(max(abs(P.x),abs(P.y)),64.0);
           playa *= 1.0-marks.r*0.17-marks.g*0.16; playa = mix(playa,vec3(0.62,0.54,0.42),marks.b*0.22);
           // Range markings: a faint ring every 100 m.
@@ -244,7 +260,7 @@ export class Terrain {
           gBump = vec3(nb.x,0.0,nb.y)*(0.55*fadeD)*(1.0-marks.r*0.45);
           gBump.xz += (vec2(vnoise(P*3.0+1.7),vnoise(P*3.0+9.1))-0.5)*0.55*(marks.g+marks.b*0.35);
           float aloft = smoothstep(60.0,500.0,distance(cameraPosition,vW));
-          col *= mix(1.0,texture2D(uDetail,mat2(0.8,0.6,-0.6,0.8)*P/420.0).b*2.0,0.75*aloft)*mix(1.0,texture2D(uDetail,P/97.0+0.21).b*2.0,0.60*aloft);
+          col *= mix(1.0,0.84+0.24*billow(vec2(P.x*0.0009,P.y*0.0034)+tone*0.5,0.29)+0.08*billow(P*0.017+tone*0.6,0.53),aloft);
           #ifdef FAR_LAND
             // The hills: colour from orbit, with gullies and scree finer than it shows.
             float fine = billow(P*0.0027,0.23);
@@ -266,11 +282,13 @@ export class Terrain {
         .replace(
           "#include <opaque_fragment>",
           `// Shadows of the clouds and the hills take the sun away but leave the sky's light.
-           float low = max(uSunDir.y,0.09); float cs = cloudCover(vW.xz+uSunDir.xz/low*(${(CLOUD_BASE + 260).toFixed(1)}-vW.y),uDrift);
-           float sunny = (1.0-0.86*smoothstep(0.05,0.45,cs)*step(0.02,uSunDir.y)*smoothstep(260.0,900.0,R))*texture2D(uShade,P/${(REACH * 2).toFixed(1)}+0.5).r;
+           float low = max(uSunDir.y,0.09); float cs = cloudCover(vW.xz+uSunDir.xz/low*(${(CLOUD_BASE + 200).toFixed(1)}-vW.y),uDrift);
+           float sunny = (1.0-0.86*smoothstep(0.22,0.62,cs)*step(0.02,uSunDir.y)*smoothstep(260.0,900.0,R))*texture2D(uShade,P/${(REACH * 2).toFixed(1)}+0.5).r;
            if (R < 12000.0) sunny *= trailShade(vW,uSunDir);
            sunny *= lineShade(P,length(fwidth(P)));
            outgoingLight -= reflectedLight.directDiffuse*(1.0-sunny);
+           // Clay looks brighter towards the sun than away from it.
+           outgoingLight *= 1.0+0.45*pow(max(0.0,dot(normalize(vW-cameraPosition),uSunDir)),3.0);
            outgoingLight = aerial(outgoingLight,vW,cameraPosition);
            #ifdef FAR_LAND
              // Past the edge of the map the ground melts into the haze.

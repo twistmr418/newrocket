@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { shotPose, type Frame } from "./shots";
 
 export type CamMode = "director" | "cinematic" | "range" | "chase" | "onboard" | "side" | "free";
 
@@ -23,14 +24,23 @@ export interface Subject {
   rig: number;
   /** Centre of the open canopy. */
   canopy: THREE.Vector3 | null;
+  /** Where its lines meet. */
+  knot: THREE.Vector3 | null;
+  /** The same for the last parachute out, packed or not, and its radius. */
+  mainKnot: THREE.Vector3 | null;
+  mainSpread: number;
+  /** Radius of that parachute when full, m. */
+  spread: number;
   touchdown: THREE.Vector3;
+  /** Width of the picture over its height. */
+  aspect?: number;
   thrust: number;
   /** The section that carries the onboard camera, as if the whole rocket were still on it. */
   pod: { at: THREE.Vector3; q: THREE.Quaternion };
 }
 
 /** A camera placement relative to the subject, so blends keep the rocket in shot at any speed. */
-interface Pose {
+export interface Pose {
   off: THREE.Vector3;
   /** Point looked at, relative to the subject. */
   aim: THREE.Vector3;
@@ -96,7 +106,9 @@ class Damped1 {
 
 /** The camera crew for a flight: each view is a pose, and changing view is one smooth move. */
 export class FlightCameras {
-  mode: CamMode = "director";
+  mode: CamMode = "cinematic";
+  /** The frame of the film to show in the cinematic view; between its shots, null. */
+  frame: Frame | null = null;
   /** Set by the replay: `blend` 0 (ground) to 1 (chase), `close` eases in to a paused moment, `hold` lets the user orbit. */
   director = { blend: 0, close: 0, hold: false, free: false };
   /** The operator's place on the ground, m. */
@@ -189,6 +201,7 @@ export class FlightCameras {
       return;
     }
     this.controls.enabled = false;
+    s.aspect = aspect;
     let want = this.poseFor(dt, s, aspect);
     if (this.from && this.k < 1) {
       this.k = Math.min(1, this.k + dt / this.span);
@@ -215,7 +228,7 @@ export class FlightCameras {
       case "chase": return this.chase(dt, s);
       case "onboard": return this.onboard(s, 0.35);
       case "side": return this.sideOn(dt, s, aspect);
-      case "cinematic": return this.cinematic(dt, s, aspect);
+      case "cinematic": return this.filmed(dt, s);
       default: return this.chase(dt, s);
     }
   }
@@ -336,70 +349,18 @@ export class FlightCameras {
     return p;
   }
 
-  /** The flight cut together like launch coverage: each stage of flight has its own camera. */
-  private cinematic(dt: number, s: Subject, aspect: number): Pose {
-    const t = s.time;
-    const L = s.length;
-    const burn = Math.max(0.3, s.burnout - s.liftoff);
-    const first = s.deploys[0] ?? s.apogee + 1;
-    const last = s.deploys[s.deploys.length - 1] ?? first;
-    const cuts: [string, number][] = [
-      ["pad", -1e9],
-      ["track", s.liftoff + Math.min(0.35, burn * 0.2)],
-      ["onboard", s.liftoff + burn * 0.55],
-      ["side", s.burnout + Math.max(1.2, (s.apogee - s.burnout) * 0.16)],
-      ["track2", s.burnout + (s.apogee - s.burnout) * 0.5],
-      ["over", s.apogee - Math.min(2.6, (s.apogee - s.burnout) * 0.25)],
-      ["deploy", first - 0.6],
-      ["drift", first + 7],
-    ];
-    if (last > first + 12) cuts.push(["deploy2", last - 0.8], ["drift2", last + 8]);
-    cuts.push(["land", Math.max(s.landing - 9, last + 4)]);
-    let shot = "pad";
-    for (const [n, at] of cuts) if (t >= at) shot = n;
-    if (shot !== this.shot) {
-      this.shot = shot;
+  /** The film's own camera, with hard cuts from shot to shot; between shots, the flying one. */
+  private filmed(dt: number, s: Subject): Pose {
+    const f = this.frame;
+    const name = f?.shot.name ?? "";
+    if (name !== this.shot) {
+      this.shot = name;
       this.release();
       this.from = null;
-      this.t0 = 0;
     }
-    const g = this.ground.clone().setY(0).normalize();
-    const p = pose();
-    switch (shot) {
-      case "pad": {
-        // Low on the ground beside the stand, looking up the airframe.
-        const at = g.clone().applyAxisAngle(Y, 0.5).multiplyScalar(L * 1.35 + 0.6).setY(0.16 + L * 0.04);
-        const off = at.sub(s.at);
-        p.off.copy(off);
-        p.aim.copy(this.aim.to(new THREE.Vector3(0, -L * 0.12, 0), 0.5, dt));
-        p.fov = 46;
-        return p;
-      }
-      case "track": return this.tracking(dt, s, this.ground, 5);
-      case "track2": return this.tracking(dt, s, this.ground.clone().applyAxisAngle(Y, 1.1), 7);
-      case "onboard": return this.onboard(s, 0.3);
-      case "side": return this.sideOn(dt, s, aspect);
-      case "land": {
-        const near = s.touchdown.clone().addScaledVector(g, 9 + L * 4).setY(1.5);
-        return this.tracking(dt, s, near, 4);
-      }
-      case "over": {
-        // High above the arc, the ground spread out below.
-        const r = L * 3.4;
-        p.off.copy(g).applyAxisAngle(Y, 0.9 + this.t0 * 0.05).multiplyScalar(r).addScaledVector(Y, r * 0.55);
-        p.fov = 48;
-        return p;
-      }
-      default: {
-        const wide = shot.startsWith("drift");
-        const r = Math.exp(this.wide.to(Math.log(L * (wide ? 2.2 : 2.6) + s.rig * (wide ? 1.35 : 1.1)), 0.9, dt));
-        p.off.copy(g).applyAxisAngle(Y, (shot.endsWith("2") ? -0.8 : 0.3) + this.t0 * 0.05).multiplyScalar(r).addScaledVector(Y, r * (wide ? -0.18 : 0.12));
-        p.aim.copy(this.aim.to(s.canopy ? s.canopy.clone().sub(s.at).multiplyScalar(0.5) : new THREE.Vector3(0, L * 0.3, 0), 0.7, dt));
-        p.off.add(p.aim);
-        p.fov = 44;
-        return p;
-      }
-    }
+    if (f) return shotPose(f, s, this.sun, REDUCED);
+    this.climb = 1;
+    return this.flying(dt, s, s.time <= s.liftoff ? 0 : 1, 1);
   }
 }
 

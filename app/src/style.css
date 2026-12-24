@@ -229,35 +229,56 @@ details.assume ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; 
 #scrub:focus-visible ~ svg { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 
 /* Flight instruments over the scene. */
-.telemetry { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 120px);
-  display: flex; justify-content: center; background: var(--over); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 1px 3px rgba(20,22,30,.12); pointer-events: none; }
+/* One unit is a 900th of the picture's height, so the words keep their size against it. */
+.view { container-type: size; }
+.telemetry, .cine-head, .cine-title, .shade { --u: clamp(.62px, min(100cqh / 900, 100cqw / 1350), 1.7px); }
+.telemetry, .cine-head, .cine-title { color: #fff; text-shadow: 0 0 calc(var(--u) * 7) rgb(0 0 0 / .42), 0 1px 2px rgb(0 0 0 / .3); font-family: var(--ui); font-variant-numeric: tabular-nums; }
+.shade { position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / .62), rgb(0 0 0 / .24) 12%, rgb(0 0 0 / .06) 22%, transparent 30%), linear-gradient(to bottom, rgb(0 0 0 / .30), rgb(0 0 0 / .08) 9%, transparent 16%); }
+.telemetry { position: absolute; z-index: 3; inset: 0; pointer-events: none; }
+.t-clock { position: absolute; left: calc(var(--u) * 44); top: calc(var(--u) * 36); display: grid; gap: calc(var(--u) * 7); }
+.t-clock b { font-size: calc(var(--u) * 34); line-height: 1; font-weight: 600; }
+.t-clock span { font-size: calc(var(--u) * 20); line-height: 1.1; font-weight: 500; opacity: .88; }
+.t-main { position: absolute; left: calc(var(--u) * 44); bottom: calc(var(--u) * 34); display: flex; align-items: flex-end; gap: calc(var(--u) * 34); }
+.t-main div { display: grid; gap: calc(var(--u) * 6); min-width: calc(var(--u) * 88); }
+.t-main .big { min-width: calc(var(--u) * 186); gap: calc(var(--u) * 5); }
+.t-main span { font-size: calc(var(--u) * 19); line-height: 1; font-weight: 500; opacity: .8; }
+.t-main b { font-size: calc(var(--u) * 28); line-height: 1; font-weight: 600; white-space: nowrap; }
+.t-main .big b { font-size: calc(var(--u) * 62); letter-spacing: -.01em; }
+.t-main small { font-size: calc(var(--u) * 21); font-weight: 500; margin-left: calc(var(--u) * 8); opacity: .8; letter-spacing: 0; }
+.t-main div:not(.big) small { margin-left: calc(var(--u) * 5); }
+.cine-head { position: absolute; z-index: 5; right: calc(var(--u) * 44); top: calc(var(--u) * 38); display: flex; flex-direction: column-reverse; gap: calc(var(--u) * 12); align-items: flex-end; font-size: calc(var(--u) * 20); font-weight: 500; white-space: pre; pointer-events: none; }
+.cine-head span { opacity: .9; }
+.cine-head button { font-size: calc(var(--u) * 18); padding: 0; color: rgb(255 255 255 / .72); text-shadow: inherit; pointer-events: auto; }
+.cine-head button:hover { color: #fff; }
+body:not(.cine) .cine-head button { display: none; }
+body:not(.cine) .cine-head { right: 60px; }
+.cine-title { position: absolute; z-index: 3; left: calc(var(--u) * 56); right: calc(var(--u) * 56); bottom: calc(var(--u) * 100); display: grid; gap: calc(var(--u) * 16); pointer-events: none; }
+.cine-title > b { font-size: calc(var(--u) * 54); line-height: 1.05; font-weight: 600; letter-spacing: -.01em; }
+.cine-title > span { font-size: calc(var(--u) * 24); font-weight: 500; opacity: .86; white-space: pre-wrap; }
+.cine-sum { display: flex; gap: calc(var(--u) * 62); align-items: flex-end; }
+.cine-sum div { display: grid; gap: calc(var(--u) * 10); }
+.cine-sum span { font-size: calc(var(--u) * 21); font-weight: 500; opacity: .86; }
+.cine-sum b { font-size: calc(var(--u) * 74); line-height: 1; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; }
+.cine-sum small { font-size: calc(var(--u) * 24); font-weight: 500; margin-left: calc(var(--u) * 10); opacity: .86; letter-spacing: 0; }
+/* With the panels open the readings keep clear of the scale. */
+body:not(.cine) .t-main { left: 268px; display: grid; grid-template-columns: repeat(4, auto); gap: 10px calc(var(--u) * 34); }
+body:not(.cine) .t-main .big { grid-column: span 2; }
+@container (max-width: 560px) { body:not(.cine) .t-main { grid-template-columns: repeat(2, auto); } }
+body:not(.cine) .telemetry:not([hidden]) ~ .colouring { top: 62px; }
+@container (max-aspect-ratio: 8/5) { body.cine .cine-title:has(.cine-sum), body.cine .cine-sum { margin-bottom: calc(var(--u) * 52); } }
+body:not(.cine) .cine-title { left: 268px; }
+body:not(.cine) .cine-sum { flex-wrap: wrap; gap: 10px calc(var(--u) * 40); }
+body:not(.cine) .telemetry:not([hidden]) ~ .tags line { stroke: rgb(255 255 255 / .85); }
 /* Frame rate, on the picture itself. */
 .fps { position: absolute; z-index: 3; right: 14px; bottom: 12px; color: #fff; font-size: 12.5px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55); pointer-events: none; }
 .fps b { font-size: 16px; font-weight: 650; }
 .fps span { margin-left: 10px; opacity: 0.85; }
 body.filming .fps { visibility: hidden; }
-.telemetry .readout { padding: 7px 15px 6px; min-width: 84px; }
-.telemetry .readout + .readout { border-left: 1px solid var(--line); }
-.telemetry .readout b { font-size: 23px; }
-.telemetry .readout b small { font-size: 13px; }
-.telemetry .readout span { font-size: 11.5px; }
-.telemetry .phase { min-width: 122px; }
-.telemetry .phase b { white-space: nowrap; }
-.telemetry .readout span { white-space: nowrap; }
-/* A narrow picture keeps the readings on one line. */
-@container view (max-width: 760px) {
-  .telemetry .readout { padding: 6px 9px 5px; min-width: 0; }
-  .telemetry .readout b { font-size: 18px; }
-  .telemetry .readout b small { font-size: 11px; }
-  .telemetry .readout span { font-size: 10.5px; }
-  .telemetry .phase { min-width: 96px; }
-}
-@container view (max-width: 540px) { .telemetry { flex-wrap: wrap; } .fps { display: none; } }
-
 .colouring { position: absolute; z-index: 3; left: 12px; bottom: 12px; top: 12px; width: 236px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; pointer-events: none; }
 .colouring > * { pointer-events: auto; }
 .colouring .maps { background: var(--over); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(20,22,30,.12); }
-.colouring .maps button { flex: 1 1 auto; padding: 4px 6px; }
+.colouring .maps button { flex: 1 1 auto; padding: 4px 3px; }
 body.bare .colouring .maps { display: none; }
 .legend { padding: 11px 12px 12px; min-height: 0; overflow: auto; scrollbar-width: none;
   background: var(--over); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 1px 3px rgba(20,22,30,.12); font-size: 12px; color: var(--muted); }
@@ -746,3 +767,113 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .fc-error { color: #b3261e; margin: 8px 0 0; }
 .fc-error:empty { display: none; }
 .ghost.lead { justify-self: start; text-align: left; padding-left: 0; }
+
+/* ---------- the flight, full window ----------
+   The picture is the screen. Readings are white words on it; the controls come
+   up when the pointer moves and fade while the flight plays. Orange marks only
+   how far the flight has come and what is selected. */
+body.cine { --u: clamp(.62px, min(100vh / 900, 100vw / 1350), 1.7px); --edge: calc(var(--u) * 44); }
+body.cine .view { grid-area: 1 / 1 / -1 / -1; background: #0c1016; }
+body.cine .bar, body.cine .panel, body.cine .edge { display: none; }
+body.cine .controls, body.cine .dock, body.cine .viewbar, body.cine .maps, body.cine .legend .seg, body.cine .legend .opts, body.cine .legend .bend, body.cine .legend .res-note { transition: opacity .35s; }
+body.cine:not(.awake) :is(.controls, .viewbar, .maps, .dock-row, .play, #rate, .legend .seg, .legend .opts, .legend .bend, .legend .res-note) { opacity: 0; pointer-events: none; }
+body.cine:not(.awake) #stage { cursor: none; }
+body.cine :is(.dock, .colouring, .viewbar, .moment, .fps, .tag) { color: #fff; font-family: var(--ui); text-shadow: 0 0 calc(var(--u) * 7) rgb(0 0 0 / .42), 0 1px 2px rgb(0 0 0 / .3); }
+
+/* Along the foot: play, the height the rocket reached drawn as the track, speed. */
+body.cine .dock { grid-area: 1 / 1 / -1 / -1; align-self: end; container-type: normal; background: none; border: 0; padding: 0 var(--edge) calc(var(--u) * 40); display: block; pointer-events: none; }
+body.cine .dock > * { pointer-events: auto; }
+body.cine .timeline { gap: calc(var(--u) * 24); }
+body.cine .play { width: calc(var(--u) * 42); height: calc(var(--u) * 42); background: #fff; color: #141416; text-shadow: none; }
+body.cine .play svg { width: calc(var(--u) * 20); height: calc(var(--u) * 20); }
+body.cine .play:hover { background: #fff; transform: scale(1.05); }
+body.cine #clock { display: none; }
+body.cine #rate { background: none; border: 0; color: #fff; font-size: calc(var(--u) * 20); padding: 0; width: auto; text-align: right; }
+body.cine #rate option { color: #16181d; }
+body.cine.on-film #rate { display: none; }
+body.cine .track .area { fill: rgb(255 255 255 / .13); }
+body.cine .track .area.done { fill: rgb(255 106 44 / .47); }
+body.cine .track .edge-line { stroke: rgb(255 255 255 / .55); stroke-width: 2; }
+body.cine .track .edge-line.done { stroke: #ff6a2c; stroke-width: 3; }
+body.cine .track .base { stroke: rgb(255 255 255 / .35); }
+body.cine .track .ev { stroke: rgb(255 255 255 / .8); stroke-width: 2; clip-path: inset(24px 0 -4px 0); }
+body.cine .track .ev-name { fill: rgb(255 255 255 / .85); font-size: calc(var(--u) * 16); transform: translateY(calc(38px + var(--u) * 20)); }
+body.cine .track .head { stroke: rgb(255 255 255 / .9); stroke-width: 2; }
+body.cine .track .head-dot { fill: #fff; stroke: none; }
+body.cine .track .ghost-head { stroke: rgb(255 255 255 / .6); }
+body.cine .track .ghost-time { fill: #fff; font-family: var(--ui); font-size: 13px; }
+body.cine .t-main { bottom: calc(var(--u) * 40 + 44px + var(--u) * 34); }
+body.cine .cine-title { bottom: calc(var(--u) * 40 + 44px + var(--u) * 40); left: var(--edge); }
+
+/* Words instead of buttons: where you are, who films, what the skin shows. */
+body.cine .modes, body.cine .colouring .maps { background: none; box-shadow: none; padding: 0; gap: calc(var(--u) * 26); }
+body.cine .modes button { background: none; box-shadow: none; padding: 0 0 calc(var(--u) * 7); border: 0; border-radius: 0; color: rgb(255 255 255 / .68); font-size: calc(var(--u) * 19); line-height: 1.1; font-weight: 500; text-shadow: inherit; }
+body.cine .modes button:hover:not(:disabled):not([aria-checked="true"]) { background: none; color: #fff; }
+body.cine .modes button[aria-checked="true"] { background: none; color: #fff; font-weight: 600; box-shadow: inset 0 calc(var(--u) * -3) 0 #ff6a2c; }
+body.cine .dock-row { display: block; }
+body.cine .dock-row > .modes { position: fixed; }
+body.cine .dock-row > .modes:not(.cams) { top: calc(var(--u) * 38); left: 50%; transform: translateX(-50%); }
+body.cine .dock-row > .cams { right: var(--edge); bottom: calc(var(--u) * 40 + 44px + var(--u) * 34); gap: calc(var(--u) * 22); }
+body.cine .colouring { display: contents; }
+body.cine .colouring .maps { position: absolute; z-index: 4; left: var(--edge); top: calc(var(--u) * 122); gap: calc(var(--u) * 28); }
+body.cine .colouring .maps button { flex: none; font-size: calc(var(--u) * 20); font-weight: 600; padding: 0 0 calc(var(--u) * 7); }
+
+/* The scale: a slim ramp at the right edge. */
+body.cine .legend { position: absolute; z-index: 3; right: var(--edge); top: calc(50% - var(--u) * 240); width: calc(var(--u) * 290); padding: 0; overflow: visible; background: none; border: 0; box-shadow: none; color: rgb(255 255 255 / .85); font-size: calc(var(--u) * 15); text-align: right; pointer-events: none; }
+body.cine .legend > * { pointer-events: auto; }
+body.cine .res-head { display: block; margin: 0 0 calc(var(--u) * 16); font-size: calc(var(--u) * 17); font-weight: 500; }
+body.cine .res-head b { color: inherit; font: inherit; }
+body.cine .res-head b::after { content: ", "; }
+body.cine .scale { height: calc(var(--u) * 300); margin: 0; }
+body.cine .ramp-v { left: auto; right: calc(var(--u) * 14); width: calc(var(--u) * 10); border-radius: 1px; box-shadow: none; }
+body.cine .marks span { left: auto; right: calc(var(--u) * 36); color: rgb(255 255 255 / .88); font: 500 calc(var(--u) * 16)/1 var(--ui); }
+body.cine .marks span::before { display: none; }
+body.cine .live i { left: auto; right: 0; border: calc(var(--u) * 6) solid transparent; border-right: calc(var(--u) * 10) solid #fff; border-left: 0; filter: drop-shadow(0 0 2px rgb(0 0 0 / .5)); }
+body.cine .live i.min { border-left-color: transparent; border-right-color: rgb(255 255 255 / .6); }
+body.cine .ends-list { display: none; }
+body.cine .legend .seg, body.cine .legend .opts { background: none; padding: 0; margin: calc(var(--u) * 16) 0 0; justify-content: flex-end; gap: calc(var(--u) * 18); }
+body.cine .legend { display: flex; flex-direction: column; }
+body.cine .legend[hidden] { display: none; }
+body.cine .legend > .seg { order: 2; }
+body.cine .legend .opts { order: 3; margin-top: calc(var(--u) * 10); }
+body.cine .legend .bend { order: 4; justify-content: flex-end; color: inherit; }
+body.cine .legend .bend .seg { margin: 0; }
+body.cine .legend .res-note { order: 5; color: rgb(255 255 255 / .75); font-size: calc(var(--u) * 14); }
+body.cine .legend :is(.seg, .opts) button { flex: none; background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 calc(var(--u) * 5); color: rgb(255 255 255 / .68); font-size: calc(var(--u) * 15); text-shadow: inherit; }
+body.cine .legend :is(.seg, .opts) button:hover { background: none; color: #fff; }
+body.cine .legend :is(.seg button[aria-checked="true"], .opts button[aria-pressed="true"]) { color: #fff; font-weight: 600; background: none; box-shadow: inset 0 calc(var(--u) * -2.5) 0 #ff6a2c; }
+body.cine .legend .row { justify-content: flex-end; color: #fff; font-size: calc(var(--u) * 16); }
+
+/* Names and values pinned to the rocket. */
+body.cine .tags line { stroke: rgb(255 255 255 / .88); stroke-width: 1.5; }
+body.cine .tags circle { fill: #fff; stroke: none; }
+body.cine .tag { background: none; box-shadow: none; padding: 0; }
+body.cine .tag.named { display: grid; gap: calc(var(--u) * 5); }
+body.cine .tag.named[hidden] { display: none; }
+body.cine .tag.named.left { text-align: right; }
+.tag.named span { font: 500 calc(var(--u, 1px) * 18)/1 var(--ui); opacity: .9; }
+.tag.named b { font: 600 calc(var(--u, 1px) * 30)/1 var(--ui); }
+body:not(.cine) .tag.named { display: none; }
+body.cine .tag.probe { font: 600 calc(var(--u) * 20)/1.2 var(--ui); }
+body.cine .tag .spark path { stroke: rgb(255 255 255 / .85); }
+body.cine .tag button { color: rgb(255 255 255 / .8); }
+
+/* Tools down the left edge, out of the rocket's way. */
+body.cine .viewbar { left: calc(var(--edge) - 8px); right: auto; top: calc(var(--u) * 176); background: none; border: 0; box-shadow: none; padding: 0; }
+body.cine .viewbar button { color: rgb(255 255 255 / .8); }
+body.cine .viewbar button svg { filter: drop-shadow(0 0 3px rgb(0 0 0 / .45)); }
+body.cine .viewbar button:hover { background: rgb(255 255 255 / .14); color: #fff; }
+body.cine .viewbar button[aria-pressed="true"] { background: rgb(255 255 255 / .2); color: #fff; }
+body.cine .viewbar hr { border-color: rgb(255 255 255 / .3); }
+body.cine .bar-tip { right: auto; left: calc(var(--edge) + 36px); }
+body.cine .fps { right: var(--edge); bottom: auto; top: calc(var(--u) * 104); font-size: 12.5px; }
+
+/* Where the director stops. */
+body.cine .moment { left: var(--edge); right: auto; bottom: calc(var(--u) * 236); width: calc(var(--u) * 262); flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 14); padding: 0; background: none; border: 0; box-shadow: none; }
+body.cine .moment div { gap: calc(var(--u) * 8); }
+body.cine .moment b { font: 600 calc(var(--u) * 26)/1.1 var(--ui); }
+body.cine .moment span { font-size: max(12px, calc(var(--u) * 16)); }
+body.cine .moment button { text-shadow: none; }
+body.cine .moment span { color: rgb(255 255 255 / .88); }
+body.cine .dock, body.cine .dock-row > .modes, body.cine .colouring .maps { z-index: 5; }
+body.filming .shade, body.filming .cine-head, body.filming .cine-title { visibility: hidden; }

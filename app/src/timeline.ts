@@ -6,7 +6,7 @@ import type { Flight } from "./types";
  */
 
 const NAMES: [string, string][] = [
-  ["burnout", "Burn-out"],
+  ["burnout", "Burnout"],
   ["stageseparation", "Staging"],
   ["apogee", "Apogee"],
   ["recoverydevicedeployment", "Parachute"],
@@ -22,7 +22,17 @@ export class Timeline {
   private hover: number | null = null;
   private w = 0;
   private readonly h = 44;
-  private x = (t: number) => (t / this.span) * this.w;
+  /** Square-root time: the busy first seconds get room to be seen and grabbed. */
+  private x = (t: number) => this.place(t) * this.w;
+
+  /** Where a time is along the track, 0 to 1. */
+  place(t: number): number {
+    return Math.sqrt(Math.min(1, Math.max(0, t / this.span)));
+  }
+  /** The time at a place along the track. */
+  time(k: number): number {
+    return Math.min(1, Math.max(0, k)) ** 2 * this.span;
+  }
 
   constructor(private host: HTMLElement) {
     host.append(this.svg);
@@ -30,7 +40,7 @@ export class Timeline {
     new ResizeObserver(() => this.draw()).observe(host);
     host.addEventListener("pointermove", (e) => {
       const r = host.getBoundingClientRect();
-      this.hover = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * this.span;
+      this.hover = this.time((e.clientX - r.left) / r.width);
       this.cursor(this.now);
     });
     host.addEventListener("pointerleave", () => {
@@ -68,12 +78,19 @@ export class Timeline {
     // Names where there is room for them; every event keeps its mark.
     let free = 0;
     const seen = new Set<string>();
+    const out = f.events.filter((e) => norm(e.kind) === "recoverydevicedeployment").map((e) => e.time);
+    const [drogue, main] = [Math.min(...out), Math.max(...out)];
     const evs = f.events
       .flatMap((e) => {
         const n = NAMES.find(([k]) => k === norm(e.kind));
-        return n ? [{ t: e.time, name: n[1] }] : [];
+        if (!n) return [];
+        // Two parachutes have names of their own.
+        const two = main > drogue + 1 && norm(e.kind) === "recoverydevicedeployment";
+        return [{ t: e.time, name: two && e.time === main ? "Main" : two && e.time === drogue ? "Drogue" : n[1] }];
       })
-      .sort((p, q) => p.t - q.t)
+      .sort((p, q) => p.t - q.t);
+    this.marks = [...new Map(evs.map((e) => [e.name, e.t])).entries()].map(([name, t]) => [t, name]);
+    const ticks = evs
       .map((e) => {
         const px = this.x(e.t);
         const key = `${e.name}${Math.round(px / 8)}`;
@@ -89,11 +106,14 @@ export class Timeline {
       .join("");
     this.svg.innerHTML = `<defs><clipPath id="flown"><rect x="0" y="0" width="0" height="${this.h}"/></clipPath></defs>
       <path class="base" d="M0 ${y0}H${this.w}"/><path class="area" d="${area}"/><path class="edge-line" d="${line}"/>
-      <g clip-path="url(#flown)"><path class="area done" d="${area}"/><path class="edge-line done" d="${line}"/></g>${evs}
+      <g clip-path="url(#flown)"><path class="area done" d="${area}"/><path class="edge-line done" d="${line}"/></g>${ticks}
       <path class="ghost-head" d="M0 13V${y0}" visibility="hidden"/><text class="ghost-time" y="24" visibility="hidden"></text>
       <path class="head" d="M0 12V${y0}"/><circle class="head-dot" cy="${y0}" r="5"/>`;
     this.cursor(this.now);
   }
+
+  /** The flight's moments, for a saved film: time and name. */
+  marks: [number, string][] = [];
 
   cursor(t: number) {
     this.now = t;

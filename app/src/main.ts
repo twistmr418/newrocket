@@ -1,6 +1,8 @@
 import "@fontsource/archivo/400.css";
 import "@fontsource/archivo/500.css";
 import "@fontsource/archivo/600.css";
+import "@fontsource/archivo/700.css";
+import "@fontsource/archivo/800.css";
 import "@fontsource/archivo-narrow/500.css";
 import "@fontsource/archivo-narrow/600.css";
 import "./style.css";
@@ -14,6 +16,7 @@ import { ViewBar } from "./viewbar";
 import { PartNames } from "./labels";
 import { partIcon } from "./icons";
 import { canFilm, film, highlights, type FilmPlan } from "./film";
+import { drawWords, filmUnit } from "./filmhud";
 import { TIERS, type QualityChoice } from "./gfx/quality";
 import { Timeline } from "./timeline";
 import { Replay, windProfile, type Telemetry } from "./flight";
@@ -22,6 +25,7 @@ import { FlightPlots, type PlotSpan } from "./plots";
 import { MaterialsSheet } from "./materials";
 import type { FlightLog } from "./types";
 import { guideFor } from "./guide";
+import type { Frame } from "./gfx/shots";
 import { dayOfYear, editLaunchSite, loadClock, saveClock, sunAngles } from "./launch";
 import { manageFlights } from "./flights";
 import { openFlightData, type DataBranch } from "./explore";
@@ -67,6 +71,10 @@ const state = {
   /** Speed the director is fast-forwarding the descent at, or 0. */
   fastForward: 0,
   rate: 3,
+  /** Seconds into the film while the cinematic camera shows one of its shots, else null. */
+  film: null as number | null,
+  /** What the rocket was coloured by before the film took over the colours; null once the user picks for themselves. */
+  filmMap: null as MapKind | null,
   lastFrame: 0,
 };
 
@@ -77,7 +85,12 @@ const timeline = new Timeline($("track"));
 // For the end-to-end tests.
 (window as unknown as { __state: unknown }).__state = state;
 (window as unknown as { __seek: unknown }).__seek = (t: number) => seek(t);
-(window as unknown as { __shoot: unknown }).__shoot = (plan: FilmPlan, cam: CamMode) => shoot(plan, cam);
+(window as unknown as { __film: unknown }).__film = (s: number) => seek(state.replay!.reel.at(s).time, s);
+(window as unknown as { __words: unknown }).__words = (ctx: CanvasRenderingContext2D, w: number, h: number) => { filmPaced = true; filmReadings(ctx, w, h); };
+(window as unknown as { __shoot: unknown }).__shoot = (plan: FilmPlan, cam: CamMode, paced = false) => shoot(plan, cam, paced);
+
+// The paint's lettering is drawn with these, so have them here before the first flight.
+for (const k of [600, 700, 800]) void document.fonts.load(`${k} 100px Archivo`);
 
 // ---------- helpers ----------
 
@@ -366,6 +379,8 @@ async function runCheck() {
   state.clock = 0;
   renderTree();
   renderInspector();
+  const flying = state.mode === "flight";
+  if (flying) await startFlight();
   setMap("heat");
   stage.invalidate(1200);
 }
@@ -557,7 +572,7 @@ function renderFlightPanel() {
   $("inspector").innerHTML = `<h2>${esc(f.name ?? "Flight")}</h2>
     <p class="sub">Click a plot to jump the replay to that moment.</p>
     <div class="readouts">
-      <div class="readout"><b>${Number.isFinite(sm.maxaltitude) ? fmt.mH(sm.maxaltitude) : "–"}</b><span>Apogee</span></div>
+      <div class="readout"><b>${Number.isFinite(sm.maxaltitude) ? grouped(fmt.mH(sm.maxaltitude)) : "–"}</b><span>Apogee</span></div>
       <div class="readout"><b>${Number.isFinite(sm.maxvelocity) ? `${speed.num(sm.maxvelocity)}<small>${speed.unit()}</small>` : "–"}</b><span>Top speed</span></div>
       <div class="readout"><b>${n("maxmach", 2)}</b><span>Top Mach</span></div>
       <div class="readout"><b>${(Number.isFinite(sm.flighttime) ? sm.flighttime : f.branches[0]?.columns.time?.at(-1) ?? NaN).toFixed(1).replace("NaN", "–")}<small>s</small></b><span>Flight time</span></div>
@@ -1678,11 +1693,25 @@ function paint() {
 function setMap(map: MapKind) {
   state.map = map;
   for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.setAttribute("aria-checked", String(b.dataset.map === map));
-  $("maps").hidden = !state.check || state.mode === "landings";
+  $("maps").hidden = (!state.check && state.mode !== "flight") || state.mode === "landings";
   state.pauseAt = state.mode === "flight" ? peakMoment() : null;
   paint();
 }
-for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.addEventListener("click", () => setMap(b.dataset.map as MapKind));
+for (const b of document.querySelectorAll<HTMLButtonElement>("#maps button")) b.addEventListener("click", () => pickMap(b.dataset.map as MapKind));
+
+/** The user chose what colours the rocket: the film leaves it alone from here on. */
+async function pickMap(map: MapKind) {
+  state.filmMap = null;
+  if (state.check || map === "look") return setMap(map);
+  // Not worked out yet: do that now, and carry on from the same moment.
+  const [t, film] = [state.clock, state.film];
+  toast("Working out temperatures and stresses…", "info", 60000);
+  await runCheck();
+  if (!state.check) return;
+  state.filmMap = null;
+  setMap(map);
+  if (state.mode === "flight") seek(t, film);
+}
 
 function applyMode(mode: Mode) {
   stage.invalidate(1200);
@@ -1691,7 +1720,11 @@ function applyMode(mode: Mode) {
   if (prev !== mode && (prev === "flight" || mode === "flight")) stage.dissolve();
   state.mode = mode;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === mode));
-  if (prev === "flight" && mode !== "flight") stopFlight();
+  if (prev === "flight" && mode !== "flight") {
+    stopFlight();
+    if (state.filmMap) setMap(state.filmMap);
+    state.filmMap = null;
+  }
   if (prev === "landings" && mode !== "landings") {
     stage.setLandings(null);
     stage.toHero();
@@ -1708,9 +1741,11 @@ function applyMode(mode: Mode) {
   r.setXray(mode === "xray");
   tools.mode(mode);
   $("timeline").hidden = mode !== "flight";
-  $("telemetry").hidden = mode !== "flight";
+  $("telemetry").hidden = $("shade").hidden = mode !== "flight";
+  stage.dress(mode === "flight");
+  screen();
   if (mode !== "flight") $("fps").hidden = true;
-  $("maps").hidden = !sc || mode === "landings";
+  $("maps").hidden = (!sc && mode !== "flight") || mode === "landings";
   $("dock").classList.toggle("compact", $("timeline").hidden);
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
   $<HTMLInputElement>("scrub").value = "0";
@@ -1840,13 +1875,14 @@ async function startFlight() {
   const recovery = state.ws.geometry.parts.filter((p) => p.shape === "recovery");
   state.replay = new Replay(state.flight, stage, recovery, state.ws.launch);
   timeline.set(state.flight, state.replay.duration);
+  title();
   state.clock = 0;
   restartDirector();
+  state.filmMap = state.map;
   stage.startFollow(Math.max(...(state.flight.branches[0].columns.altitude ?? [100])));
   // Wait on the pad for Play.
   state.playing = false;
-  renderTelemetry(state.replay.seek(0));
-  renderClock(0);
+  rewind();
   renderInspector();
   updatePlayIcon();
 }
@@ -1874,18 +1910,34 @@ function duration(): number {
   return state.check?.scene.flight_end ?? 0;
 }
 
+/** T−00:06.40, T+01:36.71. */
+function missionClock(t: number): string {
+  const s = Math.abs(t);
+  return `T${t < 0 ? "−" : "+"}${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(2).padStart(5, "0")}`;
+}
+
+/** 12345 as 12,345. */
+const grouped = (n: string) => n.replace(/^(-?\d+)/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ","));
+
 let lastTelemetry: Telemetry | null = null;
 function renderTelemetry(t: Telemetry | null) {
   lastTelemetry = t;
   const el = $("telemetry");
   if (state.mode === "flight" && t) {
+    // Over the full picture the scale and the names on the rocket carry the temperatures.
+    const heat = state.map === "heat" && state.check && !document.body.classList.contains("cine");
+    const g = Math.abs(t.acceleration) / 9.80665;
+    const cell = (name: string, value: string) => `<div><span>${name}</span><b>${value}</b></div>`;
     el.innerHTML = `
-      <div class="readout phase"><b>${esc(t.phase)}</b><span>T+${t.time.toFixed(1)} s</span></div>
-      <div class="readout"><b>${fmt.mH(t.altitude)}</b><span>Altitude</span></div>
-      <div class="readout"><b>${speed.num(t.speed)}<small>${speed.unit()}</small></b><span>Speed</span></div>
-      <div class="readout"><b>${t.mach.toFixed(2)}</b><span>Mach</span></div>
-      ${Number.isFinite(t.air) ? `<div class="readout"><b>${fmt.cH(t.air)}</b><span>Outside air</span></div>` : ""}
-      ${state.check ? `<div class="readout"><b>${hottest(t.time)}</b><span>Hottest skin</span></div>` : ""}`;
+      <div class="t-clock"><b id="tClock">${missionClock(state.clock)}</b><span>${esc(state.film != null && state.clock < 0 ? "On the pad" : t.phase)}</span></div>
+      <div class="t-main">
+        <div class="big"><span>Speed</span><b>${speed.num(t.speed)}<small>${speed.unit()}</small></b></div>
+        <div class="big"><span>Altitude</span><b>${grouped(dist.num(Math.max(0, t.altitude)))}<small>${dist.unit()}</small></b></div>
+        ${cell("Mach", t.mach.toFixed(2))}
+        ${Number.isFinite(g) ? cell("Acceleration", `${g.toFixed(1)}<small>g</small>`) : ""}
+        ${heat ? cell("Hottest skin", hottest(t.time)) : ""}
+        ${heat && Number.isFinite(t.air) ? cell("Outside air", fmt.cH(t.air)) : ""}
+      </div>`;
   } else {
     el.innerHTML = "";
   }
@@ -1984,7 +2036,7 @@ function apogeeTime(): number | null {
 
 function renderClock(t: number) {
   const fast = state.fastForward ? ` · ${state.fastForward.toFixed(0)}× to landing` : "";
-  $("clock").textContent = `T+${t < 100 ? t.toFixed(1) : t.toFixed(0)} s${fast}`;
+  $("clock").textContent = t < 0 ? `T−${(-t).toFixed(1)} s` : `T+${t < 100 ? t.toFixed(1) : t.toFixed(0)} s${fast}`;
 }
 
 function showMoment(m: Moment | null) {
@@ -2009,18 +2061,107 @@ function resume() {
   stage.invalidate();
 }
 
-function seek(t: number) {
+function seek(t: number, film?: number | null) {
+  const reel = state.mode === "flight" && stage.camMode === "cinematic" ? state.replay?.reel : undefined;
+  state.film = reel ? film ?? reel.find(t) : null;
+  const f = reel && state.film != null ? reel.at(state.film) : null;
+  stage.setFrame(f);
   state.clock = t;
-  const d = duration();
-  $<HTMLInputElement>("scrub").value = String(d > 0 ? (t / d) * 1000 : 0);
-  timeline.cursor(t);
+  $<HTMLInputElement>("scrub").value = String(timeline.place(t) * 1000);
+  timeline.cursor(Math.max(0, t));
   renderClock(t);
   if (state.mode === "flight" && state.replay) {
+    if (f && state.filmMap && state.check) {
+      // The colours sweep over the rocket as the chase camera comes up beside it.
+      const map = f.shot.name === "chase" && f.u > 0.24 ? (state.filmMap === "look" ? "heat" : state.filmMap) : "look";
+      if (map !== state.map) {
+        setMap(map);
+        // A cut to another shot shows the paint at once.
+        if (f.shot.name !== "chase") stage.rocket?.settle();
+      }
+    }
     const tel = state.replay.seek(t);
-    results.seek(t);
+    results.seek(Math.max(0, t));
     renderTelemetry(tel);
-    state.plots?.cursor(t);
+    results.hushed = f?.shot.name === "chase" && f.u < 0.56;
+    captions(f);
+    state.plots?.cursor(Math.max(0, t));
   }
+}
+
+/** Back to the first frame: of the film, or of the flight. */
+function rewind() {
+  const reel = stage.camMode === "cinematic" ? state.replay?.reel : undefined;
+  if (reel) seek(reel.at(0).time, 0);
+  else seek(0);
+}
+
+const CAMERA_NAMES: Record<CamMode, string> = { cinematic: "Chase", director: "Director", range: "Ground", chase: "Chase", onboard: "Onboard", side: "Side", free: "Free" };
+const smoothly = (a: number, b: number, x: number) => {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+/** How strongly each layer of words shows at a frame of the film: the title over the pad, the readings in flight, the results at the end. */
+function layers(f: Frame | null): { title: number; readings: number; summary: number } {
+  if (!f) return { title: 0, readings: 1, summary: 0 };
+  switch (f.shot.name) {
+    case "stand": return { title: 0, readings: 0, summary: 0 };
+    case "wide": return { title: smoothly(0.05, 0.22, f.u) * (1 - smoothly(0.88, 0.99, f.u)), readings: 0, summary: 0 };
+    case "liftoff": return { title: 0, readings: smoothly(0, 0.07, f.u), summary: 0 };
+    case "landing": return { title: 0, readings: 1 - smoothly(0.36, 0.46, f.u), summary: smoothly(0.48, 0.6, f.u) };
+    default: return { title: 0, readings: 1, summary: 0 };
+  }
+}
+
+/** How fast the picture runs against the flight, in words. */
+function pace(f: Frame | null): string {
+  const r = f ? (f.shot.to - f.shot.from) / f.shot.seconds : state.fastForward || state.rate;
+  return Math.abs(r - 1) < 0.01 ? "" : `${Number(r.toPrecision(2))}× speed`;
+}
+
+/** Everything written over the picture except the numbers themselves. */
+function captions(f: Frame | null) {
+  const k = layers(f);
+  const show = (id: string, v: number) => {
+    const el = $(id);
+    el.hidden = v <= 0.002;
+    el.style.opacity = v.toFixed(3);
+  };
+  show("cineTitle", k.title);
+  show("cineSum", k.summary);
+  $("telemetry").style.opacity = k.readings.toFixed(3);
+  $("shade").style.opacity = Math.max(k.readings, k.summary, k.title * 0.8).toFixed(3);
+  const words = [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], pace(f)].filter(Boolean).join("   ");
+  const cam = $("cineCam");
+  if (cam.textContent !== words) cam.textContent = words;
+  cam.style.opacity = f ? k.readings.toFixed(3) : "1";
+}
+
+/** The rocket's name over the pad, and what the flight came to, for the end. */
+let endings: [string, string, string][] = [];
+let subtitle = "";
+function title() {
+  const [ws, b] = [state.ws, state.flight?.branches[0]];
+  if (!ws || !b) return;
+  const c = b.columns;
+  const top = (v?: number[] | null) => Math.max(0, ...(v ?? []).filter(Number.isFinite));
+  const at = (t: number, v?: number[] | null) => {
+    const i = (c.time ?? []).findIndex((x) => x >= t);
+    return v?.[i < 0 ? v.length - 1 : i] ?? NaN;
+  };
+  const outs = b.events.filter((e) => e.kind.replace(/_/g, "").toLowerCase() === "recoverydevicedeployment").map((e) => e.time);
+  const end = c.time?.at(-1) ?? 0;
+  const main = Math.max(...outs);
+  subtitle = [ws.geometry.motors[0]?.name, `${dist.num(ws.length, 2)} ${dist.unit()}`, "Black Rock Desert"].filter(Boolean).join("   ");
+  endings = [
+    ["Highest point", grouped(dist.num(top(c.altitude))), dist.unit()],
+    ["Top speed", top(c.mach).toFixed(2), "Mach"],
+    ...(outs.length ? [[outs.length > 1 ? "Main opened at" : "Parachute out at", speed.num(at(main, c.speed)), speed.unit()] as [string, string, string]] : []),
+    ["Landed at", speed.num(at(end - 0.05, c.speed), 1), speed.unit()],
+  ];
+  $("cineTitle").innerHTML = `<b>${esc(ws.name || ws.file_name)}</b><span>${esc(subtitle)}</span>`;
+  $("cineSum").innerHTML = endings.map(([n, v, u]) => `<div><span>${n}</span><b>${v}<small>${u}</small></b></div>`).join("");
 }
 
 stage.onView = () => state.replay?.face();
@@ -2031,6 +2172,33 @@ stage.onFrame = (now) => {
   if (!state.playing) return false;
   const d = duration();
   if (d <= 0) return false;
+  const reel = state.mode === "flight" && stage.camMode === "cinematic" ? state.replay?.reel : undefined;
+  if (reel) {
+    // The film keeps its own time; from between two shots the flight runs on into the next.
+    let at = state.film;
+    if (at != null) at += dt;
+    else {
+      const t = state.clock + dt * state.rate;
+      const next = reel.next(state.clock);
+      if (next == null || t < reel.at(next).time) {
+        if (t >= d) {
+          state.playing = false;
+          updatePlayIcon();
+        }
+        seek(Math.min(d, t), null);
+        return true;
+      }
+      at = next;
+    }
+    if (at >= reel.length) {
+      at = reel.length;
+      state.playing = false;
+      updatePlayIcon();
+      wake();
+    }
+    seek(reel.at(at).time, at);
+    return true;
+  }
   let rate = state.rate;
   const pause = state.mode === "flight" && stage.camMode === "director" ? state.pauseAt : null;
   if (pause && state.clock < pause.time) {
@@ -2099,11 +2267,13 @@ function restartDirector() {
 $("play").addEventListener("click", () => {
   if (duration() <= 0) return;
   if (state.held) return resume();
-  if (!state.playing && state.clock >= duration() - 1e-6) {
+  const over = state.film != null ? state.film >= (state.replay?.reel.length ?? 0) - 1e-3 : state.clock >= duration() - 1e-6;
+  if (!state.playing && over) {
     restartDirector();
-    seek(0);
+    rewind();
   }
   state.playing = !state.playing;
+  wake();
   updatePlayIcon();
 });
 $("scrub").addEventListener("input", (e) => {
@@ -2114,7 +2284,9 @@ $("scrub").addEventListener("input", (e) => {
   }
   state.playing = false;
   updatePlayIcon();
-  seek((Number((e.target as HTMLInputElement).value) / 1000) * duration());
+  const k = Number((e.target as HTMLInputElement).value) / 1000;
+  if (k <= 0) rewind();
+  else seek(timeline.time(k));
 });
 $("rate").addEventListener("change", (e) => (state.rate = Number((e.target as HTMLSelectElement).value)));
 for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data-mode]")) {
@@ -2123,7 +2295,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".modes button[data
     applyMode(b.dataset.mode as Mode);
   });
 }
-const CAMS: CamMode[] = ["director", "cinematic", "range", "chase", "onboard", "side", "free"];
+const CAMS: CamMode[] = ["cinematic", "director", "range", "chase", "onboard", "side", "free"];
 
 /** Keys for the tools beside the view. */
 const TOOL_KEYS: Record<string, Parameters<ViewBar["use"]>[0]> = { f: "frame", e: "explode", i: "isolate", g: "through", x: "section", s: "studio", p: "probe", l: "path", k: "image", r: "film" };
@@ -2173,11 +2345,14 @@ async function filmDialog() {
     all: { at: (t) => t, length: duration() },
   };
   // A breath on the pad before, and on the ground after.
+  const reel = state.replay.reel;
   for (const c of Object.values(cuts)) {
     const at = c.at;
     c.at = (t) => at(Math.max(0, t - 1.5));
     c.length += 3;
   }
+  // The film as it plays on screen; it keeps its own time.
+  cuts.reel = { at: (t) => Math.min(t, reel.length), length: reel.length + 1 };
   const secs = (v: number) => (v >= 90 ? `${Math.floor(v / 60)} min ${Math.round(v % 60)} s` : `${Math.round(v)} s`);
   const d = $<HTMLDialogElement>("filmDialog");
   const cam = ["director", "free"].includes(stage.camMode) ? "cinematic" : stage.camMode;
@@ -2185,7 +2360,7 @@ async function filmDialog() {
   d.innerHTML = `<form method="dialog">
       <div class="mp-head"><h2>Make a film</h2></div>
       <div class="fields">
-        <label for="fmWhat">Show</label><select id="fmWhat"><option value="highlights">Highlights, ${secs(cuts.highlights.length)}</option><option value="climb">Lift-off to apogee, ${secs(cuts.climb.length)}</option><option value="all">Whole flight in real time, ${secs(cuts.all.length)}</option></select>
+        <label for="fmWhat">Show</label><select id="fmWhat"><option value="reel">The flight film, ${secs(cuts.reel.length)}</option><option value="highlights">Highlights, ${secs(cuts.highlights.length)}</option><option value="climb">Lift-off to apogee, ${secs(cuts.climb.length)}</option><option value="all">Whole flight in real time, ${secs(cuts.all.length)}</option></select>
         <label for="fmCam">Camera</label><select id="fmCam">${cams.map(([k, n]) => `<option value="${k}" ${k === cam ? "selected" : ""}>${n}</option>`).join("")}</select>
         <label for="fmSize">Size</label><select id="fmSize">${FILM_SIZES.map(([n], i) => `<option value="${i}">${n}</option>`).join("")}</select>
         <label for="fmFps">Frames</label><select id="fmFps"><option value="60">60 a second</option><option value="30">30 a second</option></select>
@@ -2194,17 +2369,27 @@ async function filmDialog() {
       <p class="sub small">Each frame is drawn at cinematic quality, so this takes longer than the film lasts. You can stop at any time. ${state.map === "look" ? "" : "The colours now on the rocket stay on."}</p>
       <div class="row-actions"><button value="go" class="primary">Start</button><button value="close" class="ghost">Cancel</button></div>
     </form>`;
+  // The flight film is already cut from one camera to the next.
+  const camRow = () => ($<HTMLSelectElement>("fmCam").disabled = $<HTMLSelectElement>("fmWhat").value === "reel");
+  $("fmWhat").addEventListener("change", camRow);
+  camRow();
   d.returnValue = "";
   d.showModal();
   await new Promise((done) => d.addEventListener("close", done, { once: true }));
   if (d.returnValue !== "go") return;
-  const cut = cuts[$<HTMLSelectElement>("fmWhat").value];
+  const what = $<HTMLSelectElement>("fmWhat").value;
+  const cut = cuts[what];
   const [, width, height] = FILM_SIZES[Number($<HTMLSelectElement>("fmSize").value)];
   const fps = Number($<HTMLSelectElement>("fmFps").value);
-  await shoot({ width, height, fps, at: cut.at, length: cut.length, readings: $<HTMLInputElement>("fmRead").checked }, $<HTMLSelectElement>("fmCam").value as CamMode);
+  await shoot({ width, height, fps, at: cut.at, length: cut.length, readings: $<HTMLInputElement>("fmRead").checked }, what === "reel" ? "cinematic" : ($<HTMLSelectElement>("fmCam").value as CamMode), what === "reel");
 }
 
-async function shoot(plan: FilmPlan, cam: CamMode) {
+/** Whether the film being saved runs on the film's own time. */
+let filmPaced = false;
+
+async function shoot(plan: FilmPlan, cam: CamMode, paced = false) {
+  const reel = paced ? state.replay?.reel : undefined;
+  filmPaced = paced;
   const back = { cam: stage.camMode, clock: state.clock, quality: stage.quality };
   const bar = $("filmBar");
   let stop = false;
@@ -2218,7 +2403,7 @@ async function shoot(plan: FilmPlan, cam: CamMode) {
     remake();
     setCam(cam);
     blob = await film(stage, plan, {
-      seek,
+      seek: (t) => (reel ? seek(reel.at(t).time, t) : seek(t)),
       overlay: (ctx, w, h) => filmReadings(ctx, w, h),
       cancelled: () => stop,
       progress: (done, total, each) => {
@@ -2243,45 +2428,28 @@ async function shoot(plan: FilmPlan, cam: CamMode) {
   if (path && (await saveMedia(/\.mp4$/i.test(path) ? path : `${path}.mp4`, blob))) toast(`Film saved, ${(blob.size / 1e6).toFixed(0)} MB.`);
 }
 
-/** The flight's numbers along the foot of a film. */
+/** Everything written over a frame of a saved film. */
 function filmReadings(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const t = lastTelemetry;
-  if (!t) return;
-  const u = Math.min(w, h * 1.1) / 1080;
-  const foot = 150 * u;
-  const shade = ctx.createLinearGradient(0, h - foot * 1.7, 0, h);
-  shade.addColorStop(0, "rgba(10,12,16,0)");
-  shade.addColorStop(1, "rgba(10,12,16,.62)");
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, h - foot * 1.7, w, foot * 1.7);
-  const y = h - 58 * u;
-  const cell = (x: number, value: string, unit: string, name: string, align: CanvasTextAlign = "left") => {
-    ctx.textAlign = "left";
-    ctx.font = `600 ${46 * u}px "Archivo Narrow"`;
-    const a = ctx.measureText(value).width;
-    ctx.font = `500 ${24 * u}px "Archivo Narrow"`;
-    const b = unit ? ctx.measureText(unit).width + 7 * u : 0;
-    const left = align === "right" ? x - a - b : align === "center" ? x - (a + b) / 2 : x;
-    ctx.fillStyle = "#fff";
-    ctx.font = `600 ${46 * u}px "Archivo Narrow"`;
-    ctx.fillText(value, left, y);
-    ctx.fillStyle = "rgba(255,255,255,.78)";
-    ctx.font = `500 ${24 * u}px "Archivo Narrow"`;
-    if (unit) ctx.fillText(unit, left + a + 7 * u, y);
-    ctx.font = `500 ${19 * u}px Archivo`;
-    ctx.fillText(name, left, y + 29 * u);
-    return a + b;
-  };
-  const m = 56 * u;
-  cell(m, speed.num(t.speed), speed.unit(), "Speed");
-  cell(m + 190 * u, dist.num(t.altitude), dist.unit(), "Altitude");
-  if (w > h) cell(m + 400 * u, t.mach.toFixed(2), "", "Mach");
-  cell(w - m, `T+${t.time.toFixed(1)}`, "s", t.phase, "right");
-  results.filmScale(ctx, w / 2, y, u);
+  const b = state.flight?.branches[0];
+  if (!t || !b) return;
+  const f = state.film != null && filmPaced ? state.replay?.reel.at(state.film) ?? null : null;
+  const show = layers(f);
+  const g = Math.abs(t.acceleration) / 9.80665;
+  results.filmMarks(ctx, w, h, filmUnit(w, h), show.readings);
+  drawWords(ctx, w, h, {
+    clock: missionClock(state.clock), phase: state.clock < 0 ? "On the pad" : t.phase,
+    camera: [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], f ? pace(f) : ""].filter(Boolean).join("   "),
+    readings: [["Speed", speed.num(t.speed), speed.unit()], ["Altitude", grouped(dist.num(Math.max(0, t.altitude))), dist.unit()], ["Mach", t.mach.toFixed(2), ""], ...(Number.isFinite(g) ? [["Acceleration", g.toFixed(1), "g"] as [string, string, string]] : [])],
+    title: [state.ws?.name || state.ws?.file_name || "", subtitle], summary: endings, show,
+    path: { t: b.columns.time ?? [], y: b.columns.altitude ?? [], now: state.clock, end: state.replay?.landing ?? duration(), marks: timeline.marks },
+  });
 }
 
 function setCam(cam: CamMode) {
   stage.setCamMode(cam);
+  document.body.classList.toggle("on-film", cam === "cinematic");
+  if (state.mode === "flight" && state.replay) seek(cam === "cinematic" ? state.clock : Math.max(0, state.clock));
   for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) b.setAttribute("aria-checked", String(b.dataset.cam === cam));
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>(".cams button")) {
@@ -2355,9 +2523,36 @@ $("foldLeft").addEventListener("click", () => fold("left", true));
 $("edgeLeft").addEventListener("click", () => fold("left", false));
 $("edgeRight").addEventListener("click", () => fold("right", false));
 
+/** The flight fills the window unless the user asked for the panels; remembered between sessions. */
+function screen(full?: boolean) {
+  if (full != null) localStorage.setItem("nr.flightPanels", full ? "" : "1");
+  document.body.classList.toggle("cine", state.mode === "flight" && !localStorage.getItem("nr.flightPanels"));
+  $("cineHead").hidden = state.mode !== "flight";
+  document.body.classList.toggle("on-film", stage.camMode === "cinematic");
+  document.querySelector<HTMLElement>('[data-map="look"]')!.textContent = state.mode === "flight" ? "Paint" : "Look";
+  if (state.mode !== "flight") for (const id of ["cineTitle", "cineSum"]) $(id).hidden = true;
+  results.wide = document.body.classList.contains("cine");
+  wake();
+}
+$("cineOff").addEventListener("click", () => screen(false));
+
+let asleep = 0;
+/** Bring the controls back over the picture; they fade again while it plays. */
+function wake() {
+  document.body.classList.add("awake");
+  clearTimeout(asleep);
+  asleep = window.setTimeout(() => {
+    if (state.playing && !document.querySelector(".dock:hover, .colouring > :hover, .viewbar:hover")) document.body.classList.remove("awake");
+    else wake();
+  }, 2600);
+}
+for (const e of ["pointermove", "pointerdown", "keydown"] as const) window.addEventListener(e, wake, { passive: true });
+
 let awake = 0;
 /** Nothing but the picture: every panel out of the way until Tab or Escape. */
 function bare(on: boolean) {
+  // In a flight the picture already has the window to itself: this shows or hides the panels round it.
+  if (state.mode === "flight") return screen(on);
   document.body.classList.toggle("bare", on);
   $("showUi").hidden = !on;
   if (on) toast("Panels hidden. Press Tab to bring them back.", "info", 2200);
@@ -2559,13 +2754,13 @@ document.addEventListener("keydown", (e) => {
     else select(null);
   } else if (e.key === "Tab" && document.activeElement === document.body) {
     e.preventDefault();
-    bare(!document.body.classList.contains("bare"));
+    bare(!document.body.classList.contains(state.mode === "flight" ? "cine" : "bare"));
   } else if (e.key === "[") {
     fold("left");
   } else if (e.key === "]") {
     fold("right");
   } else if (["1", "2", "3", "4"].includes(e.key) && !$("maps").hidden) {
-    setMap((["look", "heat", "stress", "verdict"] as const)[Number(e.key) - 1]);
+    void pickMap((["look", "heat", "stress", "verdict"] as const)[Number(e.key) - 1]);
   } else if (!mod && !e.altKey && state.ws && k in TOOL_KEYS) {
     tools.use(TOOL_KEYS[k]);
   } else if (k === "c" && state.mode === "flight") {

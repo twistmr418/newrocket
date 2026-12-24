@@ -7,10 +7,12 @@ import { Rocket, type RocketOptions } from "./rocket";
 import type { Geometry, Landings } from "./types";
 import { DetailMaps, timeGpu } from "./gfx/bake";
 import { FlightCameras, type CamMode, type Subject } from "./gfx/cameras";
+import type { Frame } from "./gfx/shots";
 import { Clouds } from "./gfx/clouds";
 import { fxUniforms, Pipeline } from "./gfx/pipeline";
 import { gpuName, loadQuality, PRESETS, saveQuality, tierFor, TIERS, type Gfx, type QualityChoice, type Tier } from "./gfx/quality";
-import { LaunchSite } from "./gfx/site";
+import { filmBearing, filmSide } from "./gfx/shots";
+import { LaunchSite, LINE, standHeight } from "./gfx/site";
 import { Sky } from "./gfx/sky";
 import { Studio } from "./gfx/studio";
 import { GHOST_COLOUR, GHOST_FILL } from "./gfx/materials";
@@ -358,7 +360,7 @@ export class Stage {
   /** Stand the rocket up, or lay it across the bench turned about its own middle. */
   private pose() {
     if (this.follow || !this.rocket) return;
-    const mid = 0.12 + this.rocket.length / 2;
+    const mid = this.standing + this.rocket.length / 2;
     const az = THREE.MathUtils.degToRad(this.heroAzimuth);
     const q = this.carrier.quaternion.identity();
     if (this.studioOn && this.bench) {
@@ -426,7 +428,7 @@ export class Stage {
     const e = this.sky.elevation;
     const low = 1 - THREE.MathUtils.smoothstep(e, 0.02, 0.5);
     p.exposure = DAY_EXPOSURE * (1 + low * 0.9) * (1 + 6 * THREE.MathUtils.smoothstep(-e, -0.03, 0.12));
-    p.vignette = 0.16;
+    p.vignette = this.follow ? 0.38 : 0.16;
     this.rocket?.setLight((c.r * 0.3 + c.g * 0.59 + c.b * 0.11) / Math.PI + 0.02, this.follow ? 1 : 0.62);
   }
 
@@ -450,7 +452,7 @@ export class Stage {
         reach = L * 0.62 + s.rig * 0.75;
       }
     } else {
-      c.set(0, 0.12 + L * 0.5, 0);
+      c.set(0, this.standing + L * 0.5, 0);
       const d = this.camera.position.distanceTo(this.controls.target);
       if (!this.studioOn) reach = Math.max(reach, Math.min(16, d * 0.42));
     }
@@ -510,11 +512,12 @@ export class Stage {
     this.rocket = r;
     const L = r.length;
     // Standing on the rail, base a little above the pad.
-    r.group.position.set(0, 0.12, 0);
+    r.group.position.set(0, this.standing, 0);
     this.carrier.add(r.group);
     this.pose();
     this.standRail();
     this.showStudio();
+    if (this.inPaint) this.dress(true);
 
     const { pos: hero, target } = this.heroView();
     if (sweep && !reduceMotion) {
@@ -529,11 +532,16 @@ export class Stage {
     this.controls.minDistance = Math.max(0.03, L * 0.02);
   }
 
+  /** How high the pad holds the rocket's back end, m. */
+  get standing(): number {
+    return standHeight(this.rocket?.length ?? 1.477);
+  }
+
   private standRail() {
     const r = this.rocket!;
     const L = r.length;
     // Rail buttons, or a lug, hold the airframe about this far off the rail.
-    this.world.site.build(Math.max(0.8, L * 1.05), L, -(r.radius + 0.012));
+    this.world.site.build(this.standing + L * 1.32, L, -(r.radius + 0.012));
     this.world.site.lean(this.leanQ);
   }
 
@@ -559,7 +567,7 @@ export class Stage {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     // Fit the rocket (and the pad) into about 70 % of the view height.
     const dist = (L * 1.12) / 0.74 / (2 * Math.tan(fov / 2));
-    const target = new THREE.Vector3(0, 0.12 + L * 0.47, 0);
+    const target = new THREE.Vector3(0, this.standing + L * 0.47, 0);
     const az = THREE.MathUtils.degToRad(this.heroAzimuth);
     const pos = new THREE.Vector3(Math.sin(az), 0.12, Math.cos(az)).normalize().multiplyScalar(dist).add(target);
     return { pos, target };
@@ -828,6 +836,25 @@ export class Stage {
   }
   get camMode(): CamMode {
     return this.cameras.mode;
+  }
+  /** The frame of the film the cinematic camera shows, or null between its shots. */
+  setFrame(f: Frame | null) {
+    this.cameras.frame = f;
+  }
+  private inPaint = false;
+  /** Paint the rocket for its flight, lettering towards the lit side, or take the paint off. */
+  dress(on: boolean) {
+    const s = this.sky.uniforms.uSunDir.value;
+    const width = Math.min(this.renderer.capabilities.maxTextureSize, { low: 2048, medium: 4096, high: 8192, ultra: 8192, cinematic: 8192 }[this.tier]);
+    this.inPaint = on;
+    if (on) {
+      // Park the crowd where the camera on the airframe looks out over them.
+      const by = Math.atan2(LINE.y, LINE.x) - (filmBearing(s) - filmSide(s));
+      this.world.site.line.rotation.y = by;
+      this.world.terrain.turnLine(by);
+    }
+    this.rocket?.setLivery(on, filmBearing(s) + filmSide(s) * 0.35, width);
+    this.invalidate();
   }
   setCamMode(mode: CamMode) {
     this.cameras.setMode(mode, this.follow);

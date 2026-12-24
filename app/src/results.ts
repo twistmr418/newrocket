@@ -90,6 +90,16 @@ export class Results {
   private lastEye = new THREE.Vector3();
   private layer: HTMLElement;
   private svg: SVGSVGElement;
+  /** The picture has the window to itself: the scale sits at the right edge and the tags are plain words. */
+  set wide(on: boolean) {
+    this.full = on;
+    this.inset();
+  }
+  private full = false;
+  /** Hold the tags back for now: the film is still moving in. */
+  hushed = false;
+  private named: Tag[] = [];
+  private peaks: Extreme[] = [];
   /** Asks the page to show a part. */
   onPart: (index: number) => void = () => {};
   /** Redraw everything the map colours (a control changed). */
@@ -108,6 +118,7 @@ export class Results {
     this.svg = this.layer.querySelector("svg")!;
     host.append(this.layer);
     this.endTags = { max: this.tag("end max"), min: this.tag("end min") };
+    this.named = [0, 1, 2].map(() => this.tag("named"));
     panel.addEventListener("click", (e) => this.click(e));
     this.layer.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-drop]");
@@ -167,7 +178,10 @@ export class Results {
     this.lastEnds = 0;
     this.layer.classList.toggle("on", this.numbers);
     // The rocket sits in the middle of what the scale leaves free.
-    this.stage.setInset(this.numbers ? this.panel.parentElement!.offsetWidth + 12 : 0);
+    this.inset();
+  }
+  private inset() {
+    this.stage.setInset(this.numbers && !this.full ? this.panel.parentElement!.offsetWidth + 12 : 0);
   }
 
   /** Take the readings off the model and leave the panel to someone else. */
@@ -255,7 +269,7 @@ export class Results {
       : [["stress", "Stress", "Load along the rocket plus bending, at the outer face"], ["share", "Strength used", "Stress × factor of safety ÷ the part's strength, log scale"], ...(has("fe") ? [["fe", "FE model", "From the finite-element models: the highest stress over the flight"] as [string, string, string]] : [])];
     const on = (v: boolean) => `aria-pressed="${v}"`;
     el.innerHTML = `
-      <div class="res-head"><b>${s.name}</b><span>${s.unit}</span></div>
+      <div class="res-head"><b>${s.name}</b><span class="res-unit">${s.unit}</span></div>
       ${list.length > 1 ? pick(list, heat ? this.heat : this.stress) : ""}
       <div class="scale"><div class="ramp-v"></div><div class="marks"></div><div class="live"></div></div>
       <dl class="ends-list">
@@ -301,7 +315,8 @@ export class Results {
         list.push({ v, y });
       }
     }
-    marks.innerHTML = list.map(({ v, y }) => `<span style="bottom:${(y * 100).toFixed(2)}%">${short(v, Math.max(Math.abs(lo), Math.abs(hi)) / (this.bands ? 3 : 1))}</span>`).join("");
+    const whole = list.every(({ v }) => Math.abs(v - Math.round(v)) < 1e-4);
+    marks.innerHTML = list.map(({ v, y }) => `<span style="bottom:${(y * 100).toFixed(2)}%">${whole ? short(Math.round(v), 100) : short(v, Math.max(Math.abs(lo), Math.abs(hi)) / (this.bands ? 3 : 1))}</span>`).join("");
   }
 
   /** Where a value falls on the scale, 0 to 1. */
@@ -380,32 +395,70 @@ export class Results {
     this.panel.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
   }
 
-  /** The scale across the foot of a film, centred on `x`. */
-  filmScale(ctx: CanvasRenderingContext2D, x: number, y: number, u: number) {
-    const sh = this.rocket?.shown;
-    if (!this.numbers || !sh) return;
-    const [w, s] = [380 * u, this.scale];
+  /** The scale and the named points for a film: `w` by `h` px, in units of `u`. */
+  filmMarks(ctx: CanvasRenderingContext2D, w: number, h: number, u: number, strength: number) {
+    const [r, sh] = [this.rocket, this.rocket?.shown];
+    if (!r || !this.numbers || !sh || strength <= 0) return;
+    const s = this.scale;
+    const right = w - 56 * u;
+    const [bw, bh] = [10 * u, 300 * u];
+    const [x, y] = [right - bw, h * 0.5 - bh * 0.62];
+    ctx.save();
+    ctx.globalAlpha = strength;
+    ctx.shadowColor = "rgba(0,0,0,.42)";
+    ctx.shadowBlur = 7 * u;
     const ramp = this.map === "heat" ? HEAT : this.stress === "share" ? STRESS : TURBO;
-    const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+    const g = ctx.createLinearGradient(0, y + bh, 0, y);
     for (const [k, c] of ramp) g.addColorStop(k, c);
     ctx.fillStyle = g;
-    ctx.fillRect(x - w / 2, y - 12 * u, w, 12 * u);
+    ctx.fillRect(x, y, bw, bh);
     ctx.fillStyle = "#fff";
-    ctx.font = `500 ${19 * u}px Archivo`;
-    ctx.textAlign = "left";
-    ctx.fillText(short(s.from(sh.lo)), x - w / 2, y + 29 * u);
     ctx.textAlign = "right";
-    ctx.fillText(short(s.from(sh.hi)), x + w / 2, y + 29 * u);
-    ctx.textAlign = "center";
-    ctx.fillText(`${s.name}, ${s.unit}`, x, y - 24 * u);
+    ctx.font = `500 ${17 * u}px Archivo`;
+    ctx.fillText(`${s.name}, ${s.unit}`, right, y - 20 * u);
+    ctx.font = `500 ${16 * u}px Archivo`;
+    const [lo, hi] = [s.from(sh.lo), s.from(sh.hi)];
+    for (const v of sh.log ? [1, 2, 5, 10, 20, 50, 100] : ticks(lo, hi, 6)) ctx.fillText(short(v, Math.max(Math.abs(lo), Math.abs(hi)) < 10 ? undefined : 100), x - 12 * u, y + bh * (1 - this.place(s.back(v))) + 5.5 * u);
     if (sh.max != null) {
-      const k = x - w / 2 + this.place(sh.max) * w;
+      const k = y + bh * (1 - this.place(sh.max));
       ctx.beginPath();
-      ctx.moveTo(k, y);
-      ctx.lineTo(k - 7 * u, y + 11 * u);
-      ctx.lineTo(k + 7 * u, y + 11 * u);
+      ctx.moveTo(right + 3 * u, k);
+      ctx.lineTo(right + 13 * u, k - 6 * u);
+      ctx.lineTo(right + 13 * u, k + 6 * u);
       ctx.fill();
     }
+    if (!this.hushed) {
+      const eye = this.stage.camera.position;
+      const spots = r.peaks(this.telling(), eye).flatMap((e) => {
+        const p = r.worldOf(e.mesh, e.local)?.clone().project(this.stage.camera);
+        return p && Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1 ? [{ e, x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h }] : [];
+      }).sort((a, b) => a.y - b.y);
+      const mid = spots.reduce((a, p) => a + p.x, 0) / (spots.length || 1);
+      let floor = 0;
+      spots.forEach((p, i) => {
+        let side = spots.length > 1 && Math.abs(p.x - mid) > 30 * u ? Math.sign(p.x - mid) : i % 2 ? -1 : 1;
+        if (p.x + 300 * u > x - 60 * u) side = -1;
+        else if (p.x < 300 * u) side = 1;
+        const tx = p.x + side * 120 * u;
+        const ty = Math.max(floor, p.y + (i === 0 ? 34 : -22) * u);
+        floor = ty + 62 * u;
+        ctx.strokeStyle = "rgba(255,255,255,.88)";
+        ctx.lineWidth = 1.6 * u;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4 * u, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.textAlign = side > 0 ? "left" : "right";
+        ctx.font = `500 ${18 * u}px Archivo`;
+        ctx.fillText(r.geo.parts.find((q) => q.index === p.e.part)?.name ?? "", tx + side * 10 * u, ty - u);
+        ctx.font = `600 ${30 * u}px Archivo`;
+        ctx.fillText(this.text(p.e.value), tx + side * 10 * u, ty + 28 * u);
+      });
+    }
+    ctx.restore();
   }
 
   // ---------- probes ----------
@@ -464,6 +517,36 @@ export class Results {
 
   // ---------- tags on the model ----------
 
+  /** The parts worth naming over a full-window picture: the nose, the fins, and the hottest or longest tube. */
+  private telling(): number[] {
+    const parts = this.rocket!.geo.parts;
+    const tubes = parts.filter((p) => p.kind === "bodytube").sort((a, b) => b.length - a.length);
+    const worst = this.ends.max?.part;
+    const list = [parts.find((p) => p.kind === "nosecone")?.index, parts.find((p) => p.shape === "fins")?.index];
+    list.push(worst != null && !list.includes(worst) ? worst : tubes[0]?.index);
+    return list.filter((i): i is number => i != null);
+  }
+
+  /** Names and values beside the rocket, each on its own line of sight. */
+  private callouts(put: { tag: Tag; x: number; y: number; behind: boolean }[], w: number, h: number) {
+    const u = Math.min(h / 900, w / 1350);
+    const boxes: [number, number, number, number][] = [];
+    const mid = put.reduce((a, p) => a + p.x, 0) / (put.length || 1);
+    put.sort((a, b) => a.y - b.y).forEach((p, i) => {
+      const [bw, bh] = [p.tag.box.offsetWidth, p.tag.box.offsetHeight || 40];
+      let side = put.length > 1 && Math.abs(p.x - mid) > 30 * u ? Math.sign(p.x - mid) : i % 2 ? -1 : 1;
+      if (p.x + 130 * u + bw > w - 170 * u) side = -1;
+      else if (p.x - 130 * u - bw < 40 * u) side = 1;
+      const x = side > 0 ? p.x + 130 * u : p.x - 130 * u - bw;
+      let y = p.y - bh / 2 + (i === 0 ? 34 : -22) * u;
+      for (const [a, b, c, d] of boxes) if (x < c && x + bw > a && y < d && y + bh > b) y = d + 6;
+      y = Math.min(h - 215 * u - bh, Math.max(150 * u, y));
+      boxes.push([x, y, x + bw, y + bh]);
+      p.tag.box.classList.toggle("left", side < 0);
+      this.set(p, x, y, side > 0 ? -8 * u : bw + 8 * u, bh * 0.42);
+    });
+  }
+
   /** After each frame: put the tags where their points are drawn. */
   layout() {
     const r = this.rocket;
@@ -471,20 +554,23 @@ export class Results {
       this.layer.classList.remove("on");
       return;
     }
-    this.layer.classList.add("on");
+    this.layer.classList.toggle("on", !this.hushed);
     const eye = this.stage.camera.position;
     const now = performance.now();
     if (now - this.lastEnds > 160 && (this.lastEnds === 0 || this.live || eye.distanceToSquared(this.lastEye) > 1e-6)) {
       this.lastEnds = now;
       this.lastEye.copy(eye);
       this.ends = r.extremes(eye);
+      this.peaks = this.full ? r.peaks(this.telling(), eye) : [];
       this.refresh();
     }
     const w = this.stage.host.clientWidth;
     const h = this.stage.host.clientHeight;
-    // Tags stay below the flight readings.
-    const bar = document.getElementById("telemetry");
-    const ceiling = bar && !bar.hidden ? bar.offsetTop + bar.offsetHeight + 6 : 6;
+    // Tags stay between the clock and the flight readings.
+    const clock = document.querySelector<HTMLElement>("#telemetry:not([hidden]) .t-clock");
+    const words = document.querySelector<HTMLElement>("#telemetry:not([hidden]) .t-main");
+    const ceiling = this.full ? 60 : clock ? clock.offsetTop + clock.offsetHeight + 6 : 6;
+    const foot = words && !this.full ? words.offsetTop : h;
     const put: { tag: Tag; x: number; y: number; behind: boolean }[] = [];
     // Tags sit to the side of the rocket as it is drawn.
     const base = this.stage.toScreen(new THREE.Vector3(0, 0, 0).applyMatrix4(r.group.matrixWorld));
@@ -508,8 +594,13 @@ export class Results {
     };
     const sh = r.shown;
     const flat = sh.max == null || sh.min == null || sh.max - sh.min < (sh.hi - sh.lo) * 1e-4;
-    add(this.endTags.max, flat ? null : this.ends.max, `<em>Max</em> ${this.text(sh.max ?? 0)}`);
-    add(this.endTags.min, flat ? null : this.ends.min, `<em>Min</em> ${this.text(sh.min ?? 0)}`);
+    add(this.endTags.max, flat || this.full ? null : this.ends.max, `<em>Max</em> ${this.text(sh.max ?? 0)}`);
+    add(this.endTags.min, flat || this.full ? null : this.ends.min, `<em>Min</em> ${this.text(sh.min ?? 0)}`);
+    this.named.forEach((tag, i) => {
+      const e = this.full ? this.peaks[i] : undefined;
+      add(tag, e ?? null, e ? `<span>${this.nameOf(e.part)}</span><b>${this.text(e.value)}</b>` : "");
+    });
+    if (this.full) this.callouts(put.splice(0), w, h);
     for (const p of this.pins) {
       const v = r.read(p.pin);
       add(p.tag, p.pin, `<em>${p.number}</em> ${v == null ? "No result" : this.text(v)}<button data-drop="${p.number}" aria-label="Remove probe ${p.number}" title="Remove">×</button>${this.spark(p)}`);
@@ -522,7 +613,7 @@ export class Results {
         let floor = ceiling;
         for (const p of put.filter((q) => q.tag.side === side).sort((a, b) => a.y - b.y)) {
           const [bw, tall] = [p.tag.box.offsetWidth, p.tag.box.offsetHeight || 24];
-          const y = Math.min(h - tall - 6, Math.max(floor, p.y - 26 - tall / 2));
+          const y = Math.min(foot - tall - 6, Math.max(floor, p.y - 26 - tall / 2));
           floor = y + tall + 5;
           this.set(p, side > 0 ? p.x + 46 : p.x - 46 - bw, y, side > 0 ? 0 : bw, Math.min(12, tall / 2));
         }
@@ -534,7 +625,7 @@ export class Results {
       const [bw, tall] = [p.tag.box.offsetWidth, p.tag.box.offsetHeight || 24];
       const x = Math.max(x0, Math.min(x1 - bw, p.x + 14));
       const reach = r.radius * (h / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov) / 2) * eye.distanceTo(this.stage.controls.target)));
-      const free = (y: number) => y > ceiling && y + tall < h - 6 && taken.every(([a, b, c, d]) => x + bw < a || x > c || y + tall < b || y > d);
+      const free = (y: number) => y > ceiling && y + tall < foot - 6 && taken.every(([a, b, c, d]) => x + bw < a || x > c || y + tall < b || y > d);
       const up = p.tag === this.endTags.min ? 1 : -1;
       const tries = [0, 1, 2, 3].flatMap((k) => [up, -up].map((s) => (s < 0 ? p.y - reach - 30 - tall - k * 30 : p.y + reach + 30 + k * 30)));
       const y = tries.find(free) ?? tries[0];

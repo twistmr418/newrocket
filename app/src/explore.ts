@@ -19,7 +19,7 @@ const EVENTS: Record<string, string> = {
   launch: "Launch",
   liftoff: "Lift-off",
   launchrod: "Off the rail",
-  burnout: "Burn-out",
+  burnout: "Burnout",
   apogee: "Apogee",
   recoverydevicedeployment: "Parachute",
   stageseparation: "Staging",

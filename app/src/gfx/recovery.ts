@@ -117,7 +117,7 @@ export class Rig {
       mass[top(i)] = 0.05;
     });
     const opens = J.map((_, j) => Math.min(...C.filter((_, i) => jointOf[i] === j).map((c) => c.time)));
-    const cordLen = THREE.MathUtils.clamp(I.length * 1.5, 1.2, 9);
+    const cordLen = THREE.MathUtils.clamp(I.length * 1.15, 1, 7);
     const lines = C.map((c) => (c.streamer ? c.radius * 0.5 : c.radius * 2.3));
     /** The chute is tied into its cord nearer the upper section, so the two hang clear of each other. */
     const knotAt = Math.round((CORD - 1) * 0.68);
@@ -208,7 +208,8 @@ export class Rig {
         const a = axes[jointOf[i]];
         const side = new THREE.Vector3(0.4, 0.2, 1).cross(a).normalize();
         const k = top(i);
-        const v = side.multiplyScalar(5).addScaledVector(a, 3);
+        // The air takes the bag away from the falling rocket, upwards.
+        const v = side.multiplyScalar(1.2).addScaledVector(a, 1).setY(14);
         o[3 * k] -= v.x * dt; o[3 * k + 1] -= v.y * dt; o[3 * k + 2] -= v.z * dt;
       });
 
@@ -227,8 +228,9 @@ export class Rig {
         const v = Math.hypot((x[a] - o[a]) / dt - wx, (x[a + 1] - o[a + 1]) / dt, (x[a + 2] - o[a + 2]) / dt - wz);
         if (taut[i] === Infinity && d > lines[i] * 0.93) {
           taut[i] = t;
-          // A canopy fills over about eight of its own diameters of travel.
-          full[i] = THREE.MathUtils.clamp((8 * 2 * c.radius) / Math.max(4, v), 0.18, 2.5);
+          // A canopy fills over about eight of its own diameters of travel, but no later than the
+          // simulated path, which slows down as soon as the parachute is out.
+          full[i] = THREE.MathUtils.clamp((8 * 2 * c.radius) / Math.max(4, v), 0.18, 0.6);
         }
         if (landed) fill[i] += (0.16 - fill[i]) * (1 - Math.exp(-dt / 0.9));
         else if (t > taut[i]) {
@@ -290,7 +292,7 @@ export class Rig {
           let low = Infinity;
           for (let i = 0; i < nS; i++) low = Math.min(low, x[3 * i + 1]);
           drop = t;
-          dropNeed = Math.max(0, cg(x, now).y - low - c0.y + I.radius);
+          dropNeed = cg(x, now).y - low - c0.y + I.radius;
         }
         // Keep the common centre on the simulated path, in place and in speed.
         cg(x, now);
@@ -452,9 +454,9 @@ export class Canopy {
     const open = THREE.MathUtils.clamp(f, 0, 1.2);
     const breathe = open > 0.9 ? 0.018 * Math.sin(t * 5.1) + 0.010 * Math.sin(t * 8.7 + 1) : 0;
     const a = R * (0.05 + 0.74 * open + breathe);
-    // The cloth keeps its length from vent to skirt as the mouth opens.
-    const h = Math.sqrt(Math.max(0.05 * R * R, 2 * ((2 * R) / Math.PI) ** 2 - a * a));
     const slack = Math.max(0, 1 - open);
+    // The cloth keeps its length from vent to skirt as the mouth opens.
+    const h = Math.sqrt(Math.max(0.05 * R * R, 2 * ((2 * R) / Math.PI) ** 2 - a * a) * (1 + 0.5 * slack));
     const geo = this.cloth.geometry;
     const p = geo.getAttribute("position") as THREE.BufferAttribute;
     const d = p.array as Float32Array;
@@ -470,12 +472,12 @@ export class Canopy {
         const u = (Math.floor(c / (ACROSS + 1)) + (c % (ACROSS + 1)) / ACROSS) / GORES;
         const th = u * Math.PI * 2;
         const across = Math.abs(Math.sin((GORES * th) / 2));
-        let r = a * sn * (1 + 0.075 * open * across * s) * (1 + slack * 0.42 * Math.cos(GORES * th * 0.5 + 0.4) * s);
+        let r = a * sn * (1 + 0.075 * open * across * s) * (1 + slack * s * (0.30 * across - 0.10 + 0.07 * Math.cos(3 * th + 0.4)));
         // Ripples run up from the skirt, stronger while it is still loose.
-        const rip = (0.010 + 0.06 * slack) * R * s * s * (0.5 + across);
-        r += rip * Math.sin(GORES * th * 0.5 - t * 17 + s * 7) + rip * 0.6 * Math.sin(3 * th + t * 11 - s * 9);
-        let y = h * cs + rip * 0.8 * Math.sin(5 * th + t * 13);
-        const sway = slack * R * 0.12 * (1 - s);
+        const rip = (0.008 + 0.022 * slack) * R * s * s * (0.5 + across);
+        r += rip * Math.sin(4 * th - t * 9 + s * 5) + rip * 0.6 * Math.sin(3 * th + t * 7 - s * 6);
+        let y = h * cs + rip * 0.8 * Math.sin(5 * th + t * 8);
+        const sway = slack * R * 0.05 * (1 - s);
         let px = Math.cos(th) * r + sway * Math.sin(t * 9 + s * 4);
         const pz = Math.sin(th) * r + sway * Math.cos(t * 7.3 + s * 3);
         // On the ground the cloth lies over it, not through it.
@@ -581,7 +583,7 @@ export class Cord {
   /** Redraw through `points`, relative to `origin` (kept near the rocket so nothing loses precision). */
   update(origin: THREE.Vector3, cam: THREE.PerspectiveCamera) {
     // Never thinner than about a pixel, or it breaks into dashes far away.
-    const r = Math.max(this.r, cam.position.distanceTo(origin) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 0.0011);
+    const r = Math.max(this.r, cam.position.distanceTo(origin) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 0.0019);
     const [A, B] = [Cord.ALONG, Cord.ROUND];
     const c = new THREE.CatmullRomCurve3(this.pts.map((p) => p.clone().sub(origin)), false, "centripetal");
     const p = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;

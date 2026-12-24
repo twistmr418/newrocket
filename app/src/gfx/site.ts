@@ -85,12 +85,19 @@ function rail1010(h: number): THREE.BufferGeometry {
   return g;
 }
 
+/** The middle of the flight line, x and z, before it is turned. */
+export const LINE = new THREE.Vector2(-88, -130);
 /** Where the shade canopies stand on the flight line: x, z (m) and turn. */
 export const CANOPIES: [number, number, number][] = Array.from({ length: 6 }, (_, i) => [-96 + i * 5.6, -122 + Math.sin(i * 2.3) * 2.4, 0.65 + Math.sin(i * 5.1) * 0.12]);
 /** The cars and trucks parked behind it, the same way. */
 export const CARS: [number, number, number][] = Array.from({ length: 13 }, (_, i) => [-122 + i * 5.1 + Math.sin(i * 4.7) * 0.9, -141 + i * 0.7 + Math.sin(i * 7.9) * 1.6, 0.42 + Math.sin(i * 3.3) * 0.16]);
 
-/** The pad: a 1010 rail on a hinged steel stand with a blast deflector, sized to the rocket. */
+const padScale = (L: number) => THREE.MathUtils.clamp(L / 1.477, 0.5, 1.4);
+
+/** How high the pad holds the back end of a rocket this long, m. */
+export const standHeight = (L: number) => 0.52 * padScale(L);
+
+/** The pad: a 1010 rail on a tripod with a blast deflector, sized to the rocket. */
 export class LaunchSite {
   readonly group = new THREE.Group();
   /** Leans with the launch angle; the rail and hinge plate are in here. */
@@ -113,7 +120,7 @@ export class LaunchSite {
       c.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     this.tilt.clear();
-    const k = Math.min(1.4, Math.max(0.5, L / 1.5));
+    const k = padScale(L);
     const s = this.shop;
     const painted = s.mat("steelwork", { ...LOOKS.gelcoat, color: "#3f464d", roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.4 });
     const bare = s.mat("bare", { ...LOOKS.steel, color: "#8f9296", roughness: 0.46 });
@@ -122,58 +129,51 @@ export class LaunchSite {
     const rubber = s.mat("rubber", { ...LOOKS.black, roughness: 0.85 });
     const v = (a: number, b: number, c: number) => new THREE.Vector3(a, b, c);
 
-    // Rail and the hinge plate that carries it, leaning together about the hinge.
-    const hinge = 0.115 * k;
-        const rail = s.mesh(rail1010(height), alu, v(x - 0.0127, hinge + 0.045 * k, 0));
-    this.tilt.add(rail);
-    const plate = s.mesh(bevelBox(0.008, 0.30 * k, 0.075 * k, 0.002), painted, v(x - 0.0254 - 0.004, hinge + 0.16 * k, 0));
-    this.tilt.add(plate);
-    for (const y of [0.05, 0.12, 0.2, 0.28]) {
-      const head = s.mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.0052, 6), bolt, v(x - 0.0254 - 0.0105, hinge + y * k, 0));
-      head.rotation.z = Math.PI / 2;
+    // The rail, held low down in a hub, with a stop that carries the rocket's weight.
+    const hx = x - 0.0127;
+    const stand = standHeight(L);
+    const foot = 0.16 * k;
+    this.tilt.add(s.mesh(rail1010(height), alu, v(hx, foot, 0)));
+    this.tilt.add(s.mesh(bevelBox(0.044 * k, 0.012 * k, 0.026 * k, 0.002), bare, v(hx + 0.026 * k, stand - 0.033 * k, 0)));
+    const clamp = s.mesh(bevelBox(0.052, 0.024 * k, 0.052, 0.003), painted, v(hx, 0.335 * k, 0));
+    this.tilt.add(clamp);
+    for (const z of [-1, 1]) {
+      const head = s.mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.0052, 6), bolt, v(hx, 0.335 * k, z * 0.0286));
+      head.rotation.x = Math.PI / 2;
       this.tilt.add(head);
-      const washer = s.mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.0016, 24), bolt, v(x - 0.0254 - 0.0088, hinge + y * k, 0));
-      washer.rotation.z = Math.PI / 2;
-      this.tilt.add(washer);
     }
     this.pad.add(this.tilt);
 
-    // Hinge block, legs of square tube with rubber feet, and a back brace.
-    const hx = x - 0.03;
-    this.pad.add(s.mesh(bevelBox(0.07 * k, 0.055 * k, 0.11 * k, 0.005), painted, v(hx - 0.012 * k, hinge - 0.022 * k, 0)));
-    const pin = s.mesh(new THREE.CylinderGeometry(0.008 * k, 0.008 * k, 0.16 * k, 24), bare, v(hx, hinge, 0));
-    pin.rotation.x = Math.PI / 2;
-    this.pad.add(pin);
-    for (const z of [-1, 1]) {
-      const nut = s.mesh(new THREE.CylinderGeometry(0.014 * k, 0.014 * k, 0.012 * k, 6), bolt, v(hx, hinge, z * 0.084 * k));
-      nut.rotation.x = Math.PI / 2;
-      this.pad.add(nut);
+    // Hub and tripod: three square tubes on round feet that screw up and down.
+    this.pad.add(s.mesh(new THREE.CylinderGeometry(0.034 * k, 0.034 * k, 0.15 * k, 40), painted, v(hx, 0.2 * k, 0)));
+    for (const y of [0.13, 0.27]) this.pad.add(s.mesh(new THREE.CylinderGeometry(0.038 * k, 0.038 * k, 0.012 * k, 40), bare, v(hx, y * k, 0)));
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3 + 0.5;
+      const at = (r: number, y: number) => v(hx + Math.cos(a) * r * k, y * k, Math.sin(a) * r * k);
+      this.pad.add(s.bar(at(0.02, 0.235), at(0.9, 0.032), 0.034 * k, painted, true));
+      this.pad.add(s.mesh(new THREE.CylinderGeometry(0.006 * k, 0.006 * k, 0.075 * k, 16), bare, at(0.875, 0.045)));
+      this.pad.add(s.mesh(new THREE.CylinderGeometry(0.04 * k, 0.046 * k, 0.013 * k, 32), rubber, at(0.875, 0.0065)));
+      const pin = s.mesh(new THREE.CylinderGeometry(0.0075 * k, 0.0075 * k, 0.05 * k, 6), bolt, at(0.062, 0.226));
+      pin.rotation.set(Math.PI / 2, 0, a);
+      this.pad.add(pin);
     }
-    const reach = 0.56 * k;
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + (i * Math.PI) / 2;
-      const end = v(hx + Math.cos(a) * reach, 0.022 * k, Math.sin(a) * reach);
-      const from = v(hx + Math.cos(a) * 0.03 * k, hinge - 0.03 * k, Math.sin(a) * 0.045 * k);
-      this.pad.add(s.bar(from, end, 0.026 * k, painted, true));
-      this.pad.add(s.mesh(new THREE.CylinderGeometry(0.008 * k, 0.008 * k, 0.034 * k, 16), bare, v(end.x, 0.022 * k, end.z)));
-      this.pad.add(s.mesh(new THREE.CylinderGeometry(0.030 * k, 0.036 * k, 0.013 * k, 32), rubber, v(end.x, 0.0065 * k, end.z)));
-    }
-    this.pad.add(s.bar(v(hx - 0.40 * k, 0.02 * k, 0), v(x - 0.036, hinge + 0.27 * k, 0), 0.014 * k, bare));
 
-    // Blast deflector: a bent steel plate, blued and sooted by earlier flights.
+    // Blast deflector: a tilted steel plate, blued and sooted by earlier flights.
     const n = 26;
-    const w = 0.2 * k;
+    const w = 0.3 * k;
     const g = new THREE.PlaneGeometry(w, w, n, n);
     g.rotateX(-Math.PI / 2);
     const p = g.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) p.setY(i, -Math.abs(p.getX(i)) * 0.34);
+    // Heat has bowed it a little.
+    for (let i = 0; i < p.count; i++) p.setY(i, 0.006 * k * Math.cos((p.getX(i) / w) * Math.PI) * Math.cos((p.getZ(i) / w) * Math.PI));
     g.computeVertexNormals();
     const steel = s.mat("deflector", { ...LOOKS.steel, detail: "paint", tile: [0.3, 0.3], bump: 0.7, color: "#8a8480", roughness: 0.5 }) as THREE.MeshPhysicalMaterial;
     steel.side = THREE.DoubleSide;
-    const defl = s.mesh(g, steel, v(0.012 * k, 0.082 * k, 0));
+    const defl = s.mesh(g, steel, v(0.02 * k, 0.33 * k, 0));
+    defl.rotation.z = -0.42;
     this.pad.add(defl);
     // Igniter leads, running away over the ground to the launch relay.
-    const lead = new THREE.CatmullRomCurve3([v(0.004, 0.14 * k, 0.004), v(0.05 * k, 0.085 * k, 0.05 * k), v(0.13 * k, 0.012, 0.14 * k), v(0.5, 0.004, 0.42), v(1.3, 0.003, 0.7), v(2.2, 0.003, 1.9), v(3.1, 0.004, 2.2)]);
+    const lead = new THREE.CatmullRomCurve3([v(0, stand + 0.02 * k, 0), v(0.012 * k, 0.44 * k, 0.03 * k), v(0.05 * k, 0.24 * k, 0.16 * k), v(0.30 * k, 0.008, 0.34 * k), v(0.5, 0.004, 0.42), v(1.3, 0.003, 0.7), v(2.2, 0.003, 1.9), v(3.1, 0.004, 2.2)]);
     this.pad.add(s.mesh(new THREE.TubeGeometry(lead, 160, 0.0018, 8), s.mat("lead", { ...LOOKS.plastic, color: "#a3231a", roughness: 0.5 })));
     const box = new THREE.Group();
     box.position.set(3.2, 0, 2.28);
@@ -243,6 +243,7 @@ export class LaunchSite {
       this.group.add(f);
       this.flags.push({ mesh: f, base: (g.getAttribute("position").array as Float32Array).slice() });
     }
+    this.group.add(this.line);
     this.parked();
     if (this.gfx.tier === "low") return;
     // The flight line: shade canopies and tables 120 m off.
@@ -267,11 +268,14 @@ export class LaunchSite {
       g.add(s.mesh(roof, rm));
       for (const [x, , z] of e) g.add(s.mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.15, 8), grey, v(x, 1.075, z)));
       g.add(s.mesh(bevelBox(1.8, 0.04, 0.7, 0.01), white, v(0, 0.74, 0.3)));
-      this.group.add(g);
+      this.line.add(g);
     });
   }
 
   /** The trucks and cars people came in, behind the flight line. */
+  /** The flight line, turned about the pad by `line.rotation.y`. */
+  readonly line = new THREE.Group();
+
   private parked() {
     const side = (pts: [number, number][], wide: number, bevel: number) => {
       const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: wide - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, steps: 1 });
@@ -291,7 +295,7 @@ export class LaunchSite {
     const make = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => {
       const i = new THREE.InstancedMesh(g, m, count);
       i.frustumCulled = false;
-      this.group.add(i);
+      this.line.add(i);
       return i;
     };
     const [b, r, w, t] = [make(body, paint, n), make(roof, paint, n), make(glass, dark, n), make(wheel, rubber, n * 4)];

@@ -17,6 +17,8 @@ try:
     js(d, "document.querySelector('[data-map=stress]').click()"); time.sleep(2); shot(d, "71-model-stress")
     js(d, "document.querySelector('[data-map=heat]').click()")
     click(d, "[data-mode=flight]"); time.sleep(3)
+    print("camera:", js(d, "return window.__stage.camMode")); shot(d, "71b-film")
+    js(d, "document.querySelector('[data-cam=director]').click()"); time.sleep(1)
     print("waits for play:", js(d, "return !window.__state.playing"), "clock:", js(d, "return document.getElementById('clock').textContent"))
     print("pauseAt:", js(d, "return window.__state.pauseAt"))
     click(d, "#play")
