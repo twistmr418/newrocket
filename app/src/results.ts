@@ -653,6 +653,7 @@ export class Results {
     // Height eases to a new place; it follows the rocket's own movement at once.
     const off = y - p.y;
     t.off = t.off == null ? off : t.off + (off - t.off) * 0.3;
+    if (Math.abs(off - t.off) > 0.5) this.stage.invalidate();
     y = p.y + t.off;
     t.box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     for (const el of [t.box, t.line, t.dot]) el.classList.toggle("behind", p.behind);

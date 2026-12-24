@@ -5,9 +5,9 @@
 The path, attitude, speeds, temperatures, heat flux, stresses and bent shape
 come from the simulation and the check. Smoke, flame, dust, cloth, cords and
 the swinging of loose parts are drawn to look right; nothing reads numbers
-from them. The high cloud, the parked cars, the launch pad and the white and
-red paint are scenery too. A design with its own colours keeps them, and
-Cut-away shows each part's own material.
+from them. The high cloud, the warm band low in the sky, the parked cars, the
+launch pad and the white and red paint are scenery too. A design with its own
+colours keeps them, and Cut-away shows each part's own material.
 Where the solver has no result, the part is grey: the maps never
 fill a gap with a guess.
 

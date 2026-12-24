@@ -24,3 +24,7 @@ GTK's autocompletion. Screenshots go to /tmp/e2e/shots. A debug build is about t
 slower than a release build, so checks of supersonic designs take a minute or more.
 build_from_scratch.py needs a motor file at /tmp/e2e/AeroTech_I211W.eng and
 csv_flight_step.py a STEP file at /tmp/cad/av-sled.step (make one with cadquery).
+
+If every script stops at the start with "session deleted because of page crash",
+the software graphics driver is using processor instructions the machine lacks.
+Run them with `GALLIUM_OVERRIDE_CPU_CAPS=avx`.
