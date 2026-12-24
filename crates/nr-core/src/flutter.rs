@@ -461,83 +461,6 @@ fn quartic_roots(cf: &[f64]) -> [C64; 4] {
     z
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn theodorsen_function_table() {
-        // Theodorsen (NACA Report 496) tabulated values.
-        for (k, f, g) in [
-            (0.1, 0.8319, -0.1723),
-            (0.5, 0.5979, -0.1507),
-            (1.0, 0.5394, -0.1003),
-        ] {
-            let cc = theodorsen(k);
-            assert!((cc.re - f).abs() < 2e-3, "k {k}: F {}", cc.re);
-            assert!((cc.im - g).abs() < 2e-3, "k {k}: G {}", cc.im);
-        }
-    }
-
-    #[test]
-    fn piston_divergence_matches_closed_form() {
-        // Torsional stiffness vanishes when I ω² = 4 ρ U² a b² / √(M²−1).
-        let s = Section {
-            mu: 50.0,
-            a: 0.3,
-            x_alpha: 0.0,
-            r2: 0.25,
-            sigma: 0.3,
-        };
-        let mach: f64 = 2.0;
-        let i_a = s.mu * PI * s.r2;
-        let ud = (i_a * (mach * mach - 1.0).sqrt() / (4.0 * s.a)).sqrt();
-        // At divergence one root sits at s = 0.
-        let r = s.piston_roots(mach, ud);
-        let small = r.iter().map(|z| z.norm()).fold(f64::MAX, f64::min);
-        assert!(small < 1e-6, "{r:?}");
-    }
-
-    #[test]
-    fn hodges_pierce_section() {
-        // Hodges and Pierce's section (a = −1/5, x_θ = 1/10, μ = 20,
-        // r² = 6/25, σ = 2/5): unsteady theory gives a flutter speed of
-        // about 2.2 b ω_θ (Aeroelasticity.jl section-stability example).
-        let s = Section {
-            mu: 20.0,
-            a: -0.2,
-            x_alpha: 0.1,
-            r2: 0.24,
-            sigma: 0.4,
-        };
-        let f = s.flutter_subsonic(0.0).unwrap();
-        assert!((f.speed / 2.2 - 1.0).abs() < 0.03, "{f:?}");
-        assert!(f.frequency > s.sigma && f.frequency < 1.0, "{f:?}");
-        assert!(f.speed < s.divergence());
-        // Heavier sections flutter faster.
-        let heavy = Section { mu: 40.0, ..s }.flutter_subsonic(0.0).unwrap();
-        assert!(heavy.speed > f.speed);
-    }
-
-    #[test]
-    fn piston_theory_flutters_when_light() {
-        let s = Section {
-            mu: 20.0,
-            a: -0.2,
-            x_alpha: 0.1,
-            r2: 0.24,
-            sigma: 0.4,
-        };
-        // Mass ratio grows with altitude; at fixed Mach a lighter section
-        // (lower μ) flutters at a lower reduced speed.
-        let light = Section { mu: 2.0, ..s }.flutter_supersonic(2.0, 50.0);
-        let heavy = Section { mu: 200.0, ..s }.flutter_supersonic(2.0, 50.0);
-        if let (Some(l), Some(h)) = (light, heavy) {
-            assert!(l.speed < h.speed, "{l:?} {h:?}");
-        }
-    }
-}
-
 /// A flat trapezoid fin of one isotropic material, clamped along its root.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fin {
@@ -777,5 +700,82 @@ impl Fin {
             r2: 1.0 / 3.0 + a * a,
             mass_per_span: self.density * self.thickness * chord,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theodorsen_function_table() {
+        // Theodorsen (NACA Report 496) tabulated values.
+        for (k, f, g) in [
+            (0.1, 0.8319, -0.1723),
+            (0.5, 0.5979, -0.1507),
+            (1.0, 0.5394, -0.1003),
+        ] {
+            let cc = theodorsen(k);
+            assert!((cc.re - f).abs() < 2e-3, "k {k}: F {}", cc.re);
+            assert!((cc.im - g).abs() < 2e-3, "k {k}: G {}", cc.im);
+        }
+    }
+
+    #[test]
+    fn piston_divergence_matches_closed_form() {
+        // Torsional stiffness vanishes when I ω² = 4 ρ U² a b² / √(M²−1).
+        let s = Section {
+            mu: 50.0,
+            a: 0.3,
+            x_alpha: 0.0,
+            r2: 0.25,
+            sigma: 0.3,
+        };
+        let mach: f64 = 2.0;
+        let i_a = s.mu * PI * s.r2;
+        let ud = (i_a * (mach * mach - 1.0).sqrt() / (4.0 * s.a)).sqrt();
+        // At divergence one root sits at s = 0.
+        let r = s.piston_roots(mach, ud);
+        let small = r.iter().map(|z| z.norm()).fold(f64::MAX, f64::min);
+        assert!(small < 1e-6, "{r:?}");
+    }
+
+    #[test]
+    fn hodges_pierce_section() {
+        // Hodges and Pierce's section (a = −1/5, x_θ = 1/10, μ = 20,
+        // r² = 6/25, σ = 2/5): unsteady theory gives a flutter speed of
+        // about 2.2 b ω_θ (Aeroelasticity.jl section-stability example).
+        let s = Section {
+            mu: 20.0,
+            a: -0.2,
+            x_alpha: 0.1,
+            r2: 0.24,
+            sigma: 0.4,
+        };
+        let f = s.flutter_subsonic(0.0).unwrap();
+        assert!((f.speed / 2.2 - 1.0).abs() < 0.03, "{f:?}");
+        assert!(f.frequency > s.sigma && f.frequency < 1.0, "{f:?}");
+        assert!(f.speed < s.divergence());
+        // Heavier sections flutter faster.
+        let heavy = Section { mu: 40.0, ..s }.flutter_subsonic(0.0).unwrap();
+        assert!(heavy.speed > f.speed);
+    }
+
+    #[test]
+    fn piston_theory_flutters_when_light() {
+        let s = Section {
+            mu: 20.0,
+            a: -0.2,
+            x_alpha: 0.1,
+            r2: 0.24,
+            sigma: 0.4,
+        };
+        // Mass ratio grows with altitude; at fixed Mach a lighter section
+        // (lower μ) flutters at a lower reduced speed.
+        let light = Section { mu: 2.0, ..s }.flutter_supersonic(2.0, 50.0);
+        let heavy = Section { mu: 200.0, ..s }.flutter_supersonic(2.0, 50.0);
+        if let (Some(l), Some(h)) = (light, heavy) {
+            assert!(l.speed < h.speed, "{l:?} {h:?}");
+        }
     }
 }

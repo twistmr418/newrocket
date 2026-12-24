@@ -430,7 +430,7 @@ export class Replay {
       for (let i = 0; i < 40; i++) {
         const s = rnd() * Math.PI * 2;
         const reach = 0.3 + rnd() * 0.8;
-        puffs.push({ p: p.clone(), t: this.landing + 0.08 * rnd(), push: new THREE.Vector3(Math.cos(s) * reach, 0.1 + 0.25 * rnd(), Math.sin(s) * reach), tau: 0.3, r0: 0.05, grow: 0.4, mass: 0.012, life: 5, colour: [0.58, 0.53, 0.45], rise: 0.05, streak: 0 });
+        puffs.push({ p: p.clone(), t: this.landing + 0.08 * rnd(), push: new THREE.Vector3(Math.cos(s) * reach, 0.1 + 0.25 * rnd(), Math.sin(s) * reach), tau: 0.3, r0: 0.05, grow: 0.4, mass: 0.005, life: 5, colour: [0.58, 0.54, 0.47], rise: 0.05, streak: 0 });
       }
     }
     return [puffs.slice(0, 8192), sparks];

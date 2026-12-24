@@ -2082,7 +2082,7 @@ function seek(t: number, film?: number | null) {
   if (state.mode === "flight" && state.replay) {
     if (f && state.filmMap && state.check) {
       // The colours sweep over the rocket as the chase camera comes up beside it.
-      const map = f.shot.name === "chase" && f.u > 0.24 ? (state.filmMap === "look" ? "heat" : state.filmMap) : "look";
+      const map = f.shot.name === "chase" && f.u > 0.4 ? (state.filmMap === "look" ? "heat" : state.filmMap) : "look";
       if (map !== state.map) {
         setMap(map);
         // A cut to another shot shows the paint at once.
@@ -2092,7 +2092,7 @@ function seek(t: number, film?: number | null) {
     const tel = state.replay.seek(t);
     results.seek(Math.max(0, t));
     renderTelemetry(tel);
-    results.hushed = f?.shot.name === "chase" && f.u < 0.56;
+    results.hushed = f?.shot.name === "chase" && f.u < 0.62;
     captions(f);
     state.plots?.cursor(Math.max(0, t));
   }

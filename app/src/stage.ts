@@ -435,7 +435,9 @@ export class Stage {
     const low = 1 - THREE.MathUtils.smoothstep(e, 0.02, 0.5);
     p.exposure = DAY_EXPOSURE * (1 + low * 0.9) * (1 + 6 * THREE.MathUtils.smoothstep(-e, -0.03, 0.12));
     p.vignette = this.follow ? 0.3 : 0.16;
-    p.foot = this.follow ? 0.72 : 0;
+    // Dark at the foot for the words, but not where the picture is all sky.
+    const up = -this.camera.matrixWorld.elements[9];
+    p.foot = this.follow ? 0.72 - 0.42 * THREE.MathUtils.smoothstep(up, 0.08, 0.4) : 0;
     this.rocket?.setLight((c.r * 0.3 + c.g * 0.59 + c.b * 0.11) / Math.PI + 0.02, this.follow ? 1 : 0.62, this.follow ? 0.5 : 0.75);
   }
 

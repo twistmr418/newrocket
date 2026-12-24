@@ -27,7 +27,7 @@ point. Move the pointer for the rest: the timeline, and three short lists,
 **Show panels** (Tab) puts the parts list and the plots back.
 
 - **Cinematic** is the camera the flight opens with. It cuts from the pad to
-  the lift-off, the view back down over the nose, the climb, apogee, the main parachute
+  the lift-off, the climb, apogee, the main parachute
   and the landing, with the short stages in slow motion and the long waits
   between them left out. The top left corner names the camera and the speed.
   Partway up the climb the colours change from paint to temperature.

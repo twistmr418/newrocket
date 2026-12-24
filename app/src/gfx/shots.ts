@@ -8,7 +8,7 @@ import type { Pose, Subject } from "./cameras";
  * sun, so the light falls the same way on every design.
  */
 
-export type ShotName = "stand" | "wide" | "liftoff" | "above" | "chase" | "apogee" | "main" | "landing";
+export type ShotName = "stand" | "wide" | "liftoff" | "chase" | "apogee" | "main" | "landing";
 
 export interface Shot {
   name: ShotName;
@@ -66,8 +66,7 @@ export class Reel {
       { name: "stand", camera: "Pad", from: t0 - 6.4, to: t0 - 2.2, seconds: 4.2 },
       { name: "wide", camera: "Pad", from: t0 - 2.2, to: t0 - 0.1, seconds: 2.8 },
       { name: "liftoff", camera: "Pad", from: t0 - 0.035, to: clear, seconds: 4.4 },
-      { name: "above", camera: "Chase", from: clear + 0.015 * burn, to: clear + 0.46 * (f.burnout - clear), seconds: 3.8 },
-      { name: "chase", camera: "Chase", from: t0 + 0.663 * burn, to: t0 + 1.028 * burn, seconds: 8.4 },
+      { name: "chase", camera: "Chase", from: clear + 0.015 * burn, to: t0 + 1.028 * burn, seconds: 10.8 },
       { name: "apogee", camera: "Chase", from: top - 0.9, to: top + 1.3, seconds: 4.4 },
     ];
     if (last != null && last > top + 4) plan.push({ name: "main", camera: "Chase", from: last - 0.02, to: last + 1.65, seconds: 5 });
@@ -186,38 +185,28 @@ export function shotPose(f: Frame, s: Subject, sun: THREE.Vector3, still: boolea
       return aside(world(eye, V(0, y, 0), fov), 0.28);
     }
     case "wide": {
-      const fov = 30;
+      // From well back with a long lens, so the mountains stand large behind it.
+      const fov = 17;
       const eye = dir(lerp(LIT + 0.1, LIT - 0.05, u)).multiplyScalar(back(lerp(2.5, 2.35, u) * K, fov));
       eye.y = 0.2 * K;
       return aside(world(eye, V(0, nozzle.y + 0.62 * K, 0), fov), 0.3);
     }
     case "liftoff": {
-      const fov = lerp(30, 34, e3(u));
-      const eye = dir(lerp(LIT + 0.1, LIT, u)).multiplyScalar(back(2.6 * K, 30));
+      const fov = lerp(17, 18.5, e3(u));
+      const eye = dir(lerp(LIT + 0.1, LIT, u)).multiplyScalar(back(2.6 * K, 17));
       eye.y = 0.24 * K;
       const j = shake(30, 1, 0.004 * K * ss(0.05, 0.2, u) * (1 - 0.5 * u));
       const y = Math.min(nozzle.y + 0.42 * K, (1.1 + 5.2 * ss(0.12, 1, u) ** 1.1) * K);
       return aside(world(eye.add(j), V(0, y, 0).addScaledVector(j, 1.5), fov), 0.24);
     }
-    case "above": {
-      // Climbing just ahead of the nose and looking back down: the smoke leads to the pad, the mountains stand along the top.
-      const e = e3(u);
-      const fov = 60;
-      const j = shake(14, 6, 0.0025 * K);
-      const an = lerp(LIT + 0.1, LIT - 0.1, e);
-      const tip = lerp(0.42, 0.36, e);
-      const off = dir(an).multiplyScalar(lerp(1.3, 1.42, e) * K).add(V(0, L / 2 + lerp(0.3, 0.12, e) * K, 0)).add(j);
-      const look = dir(an, 0).negate().multiplyScalar(Math.cos(tip)).setY(-Math.sin(tip));
-      return aside({ off, aim: off.clone().addScaledVector(look, 2 * K).addScaledVector(j, 2), up: rolled(look, lerp(0.02, 0.12, e)), fov }, 0.3);
-    }
     case "chase": {
-      // From over the shoulder, with the desert behind, round and down until the rocket stands against the sky.
-      const e = e3(Math.min(1, u / 0.5));
+      // Level with the rocket, the mountains behind, then round and down until it stands against the sky.
+      const e = e3(Math.min(1, u / 0.62));
       const fov = 34;
       const j = shake(6, 3, 0.002 * K);
       const aim = V(0, lerp(-0.2, -0.16, e) * K, 0).addScaledVector(j, 0.6);
-      const off = dir(lerp(LIT - 0.7, LIT + 0.12 * u, e), lerp(0.13, -0.16, e)).multiplyScalar(back(lerp(1.95, 1.72, e) * K, fov)).add(j).add(aim);
-      return aside({ off, aim, up: rolled(aim.clone().sub(off).normalize(), lerp(0.12, 0.34, e)), fov }, 0.2);
+      const off = dir(lerp(LIT - 0.7, LIT + 0.12 * u, e), lerp(0.05, -0.16, e)).multiplyScalar(back(lerp(1.95, 1.72, e) * K, fov)).add(j).add(aim);
+      return aside({ off, aim, up: rolled(aim.clone().sub(off).normalize(), lerp(0.03, 0.34, e)), fov }, 0.2);
     }
     case "apogee": {
       // Level with the top of the arc, the whole sky behind.
