@@ -732,18 +732,19 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 /* Top bar on narrower windows: labels give way before anything falls off. */
 .bar > * { flex-shrink: 0; }
 .bar .file { flex-shrink: 1; min-width: 6ch; }
-.bar .flight { flex-shrink: 1; min-width: 0; }
+.bar .flight { flex-shrink: 1; min-width: min-content; }
 .bar .flight select { min-width: 9ch; width: 100%; }
 .bar .lbl { display: inline-flex; align-items: center; gap: 6px; }
 .bar .lbl svg { display: none; }
 #run, #verdict { flex-shrink: 0; }
 @media (max-width: 1360px) {
+  .bar { font-stretch: 90%; }
   .brand-name, .flight-lbl { display: none; }
   .bar .flight select { max-width: 18ch; }
   .file { max-width: 22ch; }
 }
 @media (max-width: 1080px) {
-  .bar { gap: 4px; }
+  .bar { gap: 4px; font-stretch: 78%; }
   .file { max-width: 14ch; }
   .bar .flight select { max-width: 12ch; }
   #launchBtn { padding: 6px 8px; }
@@ -892,8 +893,8 @@ body.cine .tag button { color: rgb(255 255 255 / .8); }
 
 body.cine .fps { right: var(--edge); bottom: auto; top: calc(var(--u) * 72); font-size: 12.5px; }
 
-/* Where the director stops. */
-body.cine .moment { left: var(--edge); right: auto; bottom: calc(var(--lists) + var(--u) * 150); width: calc(var(--u) * 300); flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 14); padding: 0; background: none; border: 0; box-shadow: none; }
+/* Where the director stops: on the right, clear of the scale and the height. */
+body.cine .moment { top: auto; left: auto; right: calc(var(--edge) + var(--u) * 120); bottom: calc(var(--lists) + var(--u) * 84); width: calc(var(--u) * 300); flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 14); padding: 0; background: none; border: 0; box-shadow: none; }
 body.cine .moment div { gap: calc(var(--u) * 8); }
 body.cine .moment b { font: 400 calc(var(--u) * 30)/1.1 var(--ui); letter-spacing: -.02em; }
 body.cine .moment span { font-size: max(12px, calc(var(--u) * 16)); color: rgb(255 255 255 / .88); }
@@ -903,5 +904,8 @@ body.cine .legend:not([hidden]) ~ .maps { z-index: 5; }
 @media (max-width: 700px) {
   body.cine .t-clock { top: calc(var(--u) * 96); }
   body.cine :is(.t-main, .cine-title) { bottom: calc(var(--lists) + var(--u) * 76); }
+  /* The stop takes the speed's place: its own words give the speed or the Mach number. */
+  body.cine .moment { left: var(--edge); right: auto; }
+  body.cine:has(.moment:not([hidden])) .t-main { visibility: hidden; }
 }
 body.filming .cine-head, body.filming .cine-title { visibility: hidden; }

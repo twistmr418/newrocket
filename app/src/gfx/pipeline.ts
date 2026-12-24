@@ -84,9 +84,11 @@ export class Pipeline {
     // Real-Time Strategies for Accurate Indirect Occlusion").
     this.ao = mat(
       `varying vec2 vUv; ${DEPTH} uniform vec2 px; uniform float radius; uniform float scale; uniform float frame;
+       // Always a texel's own middle: between two rows the depth of one with the place of the other tilts flat ground.
+       vec3 seen(vec2 uv){ return viewAt((floor(uv/px)+0.5)*px); }
        void main(){
-         float raw = texture2D(tDepth,vUv).r; if (raw >= 0.999999) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
-         vec3 P = viewAt(vUv); vec3 l = P-viewAt(vUv-vec2(px.x,0.0)), r = viewAt(vUv+vec2(px.x,0.0))-P, d = P-viewAt(vUv-vec2(0.0,px.y)), u = viewAt(vUv+vec2(0.0,px.y))-P;
+         vec2 at = (floor(vUv/px+0.1)+0.5)*px; float raw = texture2D(tDepth,at).r; if (raw >= 0.999999) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
+         vec3 P = seen(at); vec3 l = P-seen(at-vec2(px.x,0.0)), r = seen(at+vec2(px.x,0.0))-P, d = P-seen(at-vec2(0.0,px.y)), u = seen(at+vec2(0.0,px.y))-P;
          vec3 N = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); vec3 V = normalize(-P); if (dot(N,V) < 0.0) N = -N;
          float n1 = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715)))); float n2 = fract(dot(floor(gl_FragCoord.xy),vec2(0.7548777,0.5698403)));
          float rp = clamp(radius*scale/max(-P.z,1e-4),0.0,0.22); if (rp < px.y) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
@@ -94,7 +96,7 @@ export class Pipeline {
          for (int s = 0; s < SLICES; s++) { float ph = (float(s)+n1)*3.14159265/float(SLICES); vec2 om = vec2(cos(ph),sin(ph)); vec3 dv = vec3(om,0.0);
            vec3 od = dv-dot(dv,V)*V; vec3 ax = cross(dv,V); vec3 pn = N-ax*dot(N,ax)/max(dot(ax,ax),1e-6); float pl = length(pn); float cn = clamp(dot(pn,V)/max(pl,1e-5),-1.0,1.0); float n = sign(dot(od,pn))*acos(cn);
            for (int side = 0; side < 2; side++) { float sg = side == 0 ? -1.0 : 1.0; float hc = -1.0;
-             for (int k = 0; k < STEPS; k++) { float t = (float(k)+n2)/float(STEPS); t = t*t+0.012; vec2 uv = vUv+sg*om*vec2(px.x/px.y,1.0)*t*rp; vec3 q = viewAt(uv)-P; float ql = length(q); float w = clamp(1.0-(ql-radius*0.5)/(radius*0.9),0.0,1.0); hc = max(hc,mix(-1.0,dot(q/max(ql,1e-6),V),w)); }
+             for (int k = 0; k < STEPS; k++) { float t = (float(k)+n2)/float(STEPS); t = t*t+0.012; vec2 uv = at+sg*om*vec2(px.x/px.y,1.0)*max(t*rp,px.y*1.5); vec3 q = seen(uv)-P; float ql = length(q); float w = clamp(1.0-(ql-radius*0.5)/(radius*0.9),0.0,1.0); hc = max(hc,mix(-1.0,dot(q/max(ql,1e-6),V),w)); }
              float h = n+clamp(sg*acos(clamp(hc,-1.0,1.0))-n,-1.5707963,1.5707963); vis += pl*(cn+2.0*h*sin(n)-cos(2.0*h-n))*0.25; } }
          vis /= float(SLICES); gl_FragColor = vec4(mix(1.0,vis,smoothstep(px.y,px.y*5.0,rp))*0.5,0.0,0.0,1.0); }`,
       { tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, radius: { value: 0.1 }, scale: { value: 1 }, frame: { value: 0 } },
