@@ -41,10 +41,9 @@ interface Pose {
 const Y = new THREE.Vector3(0, 1, 0);
 const rad = THREE.MathUtils.degToRad;
 const deg = THREE.MathUtils.radToDeg;
+const lerp = THREE.MathUtils.lerp;
 const smooth = (a: number, b: number, x: number) => THREE.MathUtils.smootherstep(x, a, b);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** Screen angle of the rocket in the director's chase shot, from horizontal. */
-const CHASE_TILT = rad(25);
 
 const pose = (): Pose => ({ off: new THREE.Vector3(1, 0, 0), aim: new THREE.Vector3(), up: Y.clone(), fov: 35 });
 
@@ -111,12 +110,17 @@ export class FlightCameras {
   private aim = new Damped();
   private fov = new Damped1();
   private side = new Damped();
-  private heading = new Damped();
   private wide = new Damped1();
   private mid = new Damped();
+  private level = new Damped1();
+  private apart = new Damped1();
   private shot = "";
   private lastAt: THREE.Vector3 | null = null;
   private t0 = 0;
+  /** How far the chase camera has come on its way up past the nose, 0 to 1. */
+  private climb = 0;
+  /** Towards the sun. */
+  readonly sun = new THREE.Vector3(1, 0.2, 0);
 
   constructor(private camera: THREE.PerspectiveCamera, private controls: OrbitControls) {}
 
@@ -130,8 +134,9 @@ export class FlightCameras {
 
   private release() {
     this.grabbed = false;
-    this.aim.live = this.fov.live = this.side.live = this.heading.live = this.wide.live = this.mid.live = false;
+    this.aim.live = this.fov.live = this.side.live = this.wide.live = this.mid.live = this.level.live = this.apart.live = false;
     this.lastAt = null;
+    this.climb = 0;
   }
 
   setMode(m: CamMode, live: boolean) {
@@ -205,7 +210,7 @@ export class FlightCameras {
 
   private poseFor(dt: number, s: Subject, aspect: number): Pose {
     switch (this.mode) {
-      case "director": return this.directed(dt, s, aspect);
+      case "director": return this.directed(dt, s);
       case "range": return this.tracking(dt, s, this.ground, 4);
       case "chase": return this.chase(dt, s);
       case "onboard": return this.onboard(s, 0.35);
@@ -247,48 +252,50 @@ export class FlightCameras {
     return p;
   }
 
-  /** From the ground up into a shot beside the rocket, tilted across the screen. */
-  private directed(dt: number, s: Subject, aspect: number): Pose {
+  /** From the ground up into the flying shot above the nose. */
+  private directed(dt: number, s: Subject): Pose {
     const d = this.director;
     if (d.hold && d.blend < 1) d.blend = Math.min(1, d.blend + dt / 1.2);
     const e = smooth(0, 1, d.blend);
     const ground = this.tracking(dt, s, this.ground, 4);
     if (e <= 0) return ground;
-    const a = Y.clone().applyQuaternion(s.q);
-    const c = pose();
-    const to = this.ground.clone().sub(s.at);
-    const side = to.addScaledVector(a, -to.dot(a));
-    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-    this.side.to(side.normalize(), 0.5, dt);
-    side.copy(this.side.v).addScaledVector(a, -this.side.v.dot(a)).normalize();
-    c.fov = 35;
-    const span = s.length + s.rig * 1.1;
-    const near = Math.max(s.length * 0.7, ((s.length * Math.cos(CHASE_TILT)) / 0.52 / (2 * Math.tan(rad(c.fov / 2)) * aspect)) * (1 - 0.12 * d.close));
-    const far = (span * 1.25) / (2 * Math.tan(rad(c.fov / 2)));
-    const r = this.wide.live ? this.heading.to(new THREE.Vector3(Math.log(s.rig > 0 ? Math.max(near, far) : near), 0, 0), 0.8, dt).x : Math.log(near);
-    c.off.copy(side).multiplyScalar(Math.exp(r));
-    const v = side.clone().cross(a).normalize();
-    const tilt = s.rig > 0 ? Math.PI / 2 : CHASE_TILT;
-    c.up.copy(a).multiplyScalar(Math.sin(tilt)).addScaledVector(v, Math.cos(tilt)).normalize();
-    c.aim.copy(this.middle(dt, s));
+    const c = this.flying(dt, s, 0.35 + 0.65 * d.blend, 1 - 0.03 * d.close);
     return mix(ground, c, e);
   }
 
-  /** Riding along behind and to one side, with the horizon level; a wider lens at speed. */
+  /**
+   * Flying with the rocket: from under the fins, with the flame against the
+   * light, round and up until the camera looks down past the nose at the
+   * trail and the ground. Under a parachute, beside the rig.
+   */
   private chase(dt: number, s: Subject): Pose {
+    this.climb = s.time <= s.liftoff ? 0 : Math.min(1, this.climb + dt / (REDUCED ? 0.01 : 4.5));
+    return this.flying(dt, s, this.climb, 1);
+  }
+
+  /** The flying shot: `u` from under the fins (0) to above the nose (1); `near` brings it closer. */
+  private flying(dt: number, s: Subject, u: number, near: number): Pose {
     const p = pose();
-    const speed = s.velocity.length();
-    const flat = new THREE.Vector3(s.velocity.x, 0, s.velocity.z);
-    const g = this.ground.clone().setY(0).normalize();
-    const round = this.t0 * 0.035;
-    const away = flat.length() > 4 ? flat.normalize() : g.clone().negate();
-    this.heading.to(away, 2.5, dt);
-    const back = this.heading.v.clone().multiplyScalar(-0.55).addScaledVector(g, 0.85).setY(0).normalize().applyAxisAngle(Y, round);
-    const under = s.rig > 0 ? 0.1 : -0.34 * smooth(5, 60, s.velocity.y);
-    const reach = Math.exp(this.wide.to(Math.log(s.length * 2.5 + s.rig * 1.7), 0.9, dt));
-    p.off.copy(back).multiplyScalar(reach).addScaledVector(Y, reach * (under + 0.12));
-    p.aim.copy(this.middle(dt, s));
-    p.fov = this.fov.to(36 + 12 * smooth(20, 260, speed), 0.8, dt);
+    const L = s.length;
+    const e1 = smooth(0, 0.42, u);
+    const e2 = smooth(0.14, 1, u);
+    // Slowing down towards the top, the rocket tips over: come down level with it.
+    const level = this.level.to(s.rig > 0 ? 1 : 1 - smooth(12, 70, s.velocity.length() + (s.time < s.burnout ? 70 : 0)), 1.6, dt);
+    // Bearings are taken from the sun, so the light always falls across the body.
+    const sun = Math.atan2(this.sun.z, this.sun.x);
+    const side = sun + lerp(2.67, 1.36, e1) - 0.64 * e2 - this.t0 * 0.012;
+    let up = lerp(lerp(-0.46, 0.78, e1) + 0.40 * e2, s.rig > 0 ? 0.08 : 0.42, level);
+    const apart = L * (lerp(1.26, 0.97, e1) - 0.07 * e2);
+    const reach = near * Math.exp(this.apart.to(Math.log(lerp(apart, L * 1.15, level) + s.rig * 1.25), 0.9, dt));
+    // Stay clear of the ground.
+    up = Math.max(up, Math.asin(THREE.MathUtils.clamp((0.35 - s.at.y) / reach, -1, 1)));
+    p.off.set(Math.cos(side) * Math.cos(up), Math.sin(up), Math.sin(side) * Math.cos(up)).multiplyScalar(reach);
+    p.aim.copy(this.middle(dt, s)).addScaledVector(Y, L * lerp(-0.115, 0.06 + 0.09 * e2, e1) * (1 - level));
+    if (s.rig > 0) p.off.add(p.aim);
+    p.fov = lerp(57, 60, e1) - 14 * level;
+    // Lean the picture a little as the view steepens.
+    const look = p.aim.clone().sub(p.off).normalize();
+    p.up.copy(Y).applyAxisAngle(look, -lerp(0.06, 0.34, e1) * (1 - level));
     return p;
   }
 

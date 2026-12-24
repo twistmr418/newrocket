@@ -5,9 +5,12 @@
 The path, attitude, speeds, temperatures, heat flux, stresses and bent shape
 come from the simulation and the check. Smoke, flame, dust, cloth, cords and
 the swinging of loose parts are drawn to look right; nothing reads numbers
-from them. Where the solver has no result, the part is grey: the maps never
+from them. The clouds and the parked cars are scenery too. Where the solver has no result, the part is grey: the maps never
 fill a gap with a guess.
 
+- Result colours are lit like a plain white rocket wearing the colour scale: the
+  hue is the result, light and dark are only the sun and the shape. Read values
+  from the tags, a probe or the scale.
 - Loads are worked out from lift-off to apogee. After apogee the stress map is grey.
 - **Strength used** is grey on parts with no strength on record.
 - The bent shape can be drawn true to size or enlarged; the factor is always on the button.
@@ -32,6 +35,14 @@ fill a gap with a guess.
 the time, the camera or the selected part. The scale has bands, contour lines
 and the solver's own grid as overlays, and marks the highest and lowest points.
 
+## The launch site
+
+The ground and the mountains are the real Black Rock Desert, Nevada, 68 km
+across: heights from AWS Terrain Tiles (USGS 3DEP and SRTM), colours from
+Sentinel-2 (contains modified Copernicus Sentinel data 2026). The launch
+altitude, wind and air come from the Launch site panel, not from this picture.
+A new rocket is shown soon after sunrise; the time of day is in the same panel.
+
 ## Films
 
 Films are drawn frame by frame, so they are smooth however slow the computer
@@ -43,4 +54,6 @@ encoding (WebCodecs); where it is missing, the app says so.
 Settings > Graphics: Auto, Low, Medium, High, Ultra and Cinematic. Auto picks
 from the graphics card's name and a short timing at start-up, then lowers the
 resolution, and after that the level, when frames run slow. Cinematic draws
-larger than the screen and is meant for pictures and films.
+larger than the screen and is meant for pictures and films. **Show frame rate**
+in the same place puts the frames drawn each second, the lowest so far in this
+replay and the level in use on the flight view.

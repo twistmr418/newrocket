@@ -1709,6 +1709,7 @@ function applyMode(mode: Mode) {
   tools.mode(mode);
   $("timeline").hidden = mode !== "flight";
   $("telemetry").hidden = mode !== "flight";
+  if (mode !== "flight") $("fps").hidden = true;
   $("maps").hidden = !sc || mode === "landings";
   $("dock").classList.toggle("compact", $("timeline").hidden);
   document.querySelector<HTMLElement>(".cams")!.hidden = mode !== "flight";
@@ -2039,6 +2040,8 @@ stage.onFrame = (now) => {
     const s = Math.min(1, left / 1.5);
     rate = state.rate * Math.max(0.06, s * s);
     stage.director.close = 1 - s;
+    // The temperatures sweep over the rocket while it slows, so the change itself can be seen.
+    if (s < 0.55 && state.check && pause.title === "Peak heating" && state.map === "look") setMap("heat");
   }
   // Director: once past apogee, run the descent quickly (about 8 s of
   // screen time to landing) unless the user picked a faster rate.
@@ -2082,6 +2085,7 @@ stage.onFrame = (now) => {
 };
 
 function restartDirector() {
+  stage.resetRate();
   state.liftWall = 0;
   state.held = false;
   stage.director.blend = 0;
@@ -2478,6 +2482,22 @@ $("run").addEventListener("click", runCheck);
     say();
   });
   $("options").addEventListener("toggle", say);
+
+  // The frame rate, for finding the setting that suits a computer. On from the start in the browser preview.
+  const box = $<HTMLInputElement>("showFps");
+  const saved = localStorage.getItem("nr.showFps");
+  box.checked = saved == null ? import.meta.env.MODE === "ui-preview" : saved === "1";
+  const out = $("fps");
+  stage.onRate = (now, least) => {
+    out.hidden = !box.checked || state.mode !== "flight";
+    if (out.hidden) return;
+    const name = stage.tier[0].toUpperCase() + stage.tier.slice(1);
+    out.innerHTML = `<b>${Math.round(now)}</b> frames/s <span>lowest ${Math.round(least)}</span> <span>${stage.quality === "auto" ? `Auto: ${name}` : name}</span>`;
+  };
+  box.addEventListener("change", () => {
+    localStorage.setItem("nr.showFps", box.checked ? "1" : "0");
+    if (!box.checked) out.hidden = true;
+  });
 }
 
 /** Make the rocket and any flight again at the new quality, at the same moment and from the same place. */

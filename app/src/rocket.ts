@@ -9,6 +9,8 @@ import { HEAT, heatSpan, STATUS, STRESS, TURBO, utilSpan } from "./ramps";
 import type { CadPart } from "./step";
 import type { Decal, Geometry, GeoPart, SceneData, ScenePart, Station } from "./types";
 
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export type ColourMode = "model" | "heat" | "stress" | "verdict";
 /** Which temperature result the heat view shows. */
 export type HeatQuantity = "surface" | "inner" | "flux";
@@ -344,6 +346,7 @@ export class Rocket {
         mesh.userData.index = p.index;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
+        if (p.shape === "fins") (mat.userData.u as PartUniforms).uRound.value = 0;
         const pm: PartMesh = {
           mesh, part: p, internal, mat, u: mat.userData.u as PartUniforms, home: mesh.position.clone(), away: new THREE.Vector3(), out: new THREE.Vector3(), ghost: null,
           finTip: mesh.userData.fin ? (mesh.userData.fin as { tip: number }).tip : undefined,
@@ -978,6 +981,12 @@ export class Rocket {
 
   // ---------- each frame ----------
 
+  /** How bright the scene's light makes a white surface, and how strongly it shapes the result colours. */
+  setLight(full: number, relief: number) {
+    this.style.uniforms.uLight.value = 1 / Math.max(1e-3, full);
+    this.style.uniforms.uRelief.value = relief;
+  }
+
   /** Ease whatever is changing. True while something still moves. */
   update(dt: number): boolean {
     let busy = false;
@@ -989,7 +998,12 @@ export class Rocket {
       busy = true;
       return v + (w - v) * k;
     };
-    u.uData.value = go(u.uData.value, this.dataWant);
+    // Results sweep on from the nose at an even pace, and off again a little quicker.
+    if (u.uData.value !== this.dataWant) {
+      const d = u.uData.value;
+      u.uData.value = REDUCED ? this.dataWant : this.dataWant > d ? Math.min(1, d + dt / 0.95) : Math.max(0, d - dt / 0.6);
+      busy = true;
+    }
     if (this.explode !== this.explodeWant) {
       const slow = 1 - Math.exp(-dt / 0.24);
       this.explode = near(this.explode, this.explodeWant) ? this.explodeWant : this.explode + (this.explodeWant - this.explode) * slow;

@@ -85,6 +85,11 @@ function rail1010(h: number): THREE.BufferGeometry {
   return g;
 }
 
+/** Where the shade canopies stand on the flight line: x, z (m) and turn. */
+export const CANOPIES: [number, number, number][] = Array.from({ length: 6 }, (_, i) => [-96 + i * 5.6, -122 + Math.sin(i * 2.3) * 2.4, 0.65 + Math.sin(i * 5.1) * 0.12]);
+/** The cars and trucks parked behind it, the same way. */
+export const CARS: [number, number, number][] = Array.from({ length: 13 }, (_, i) => [-122 + i * 5.1 + Math.sin(i * 4.7) * 0.9, -141 + i * 0.7 + Math.sin(i * 7.9) * 1.6, 0.42 + Math.sin(i * 3.3) * 0.16]);
+
 /** The pad: a 1010 rail on a hinged steel stand with a blast deflector, sized to the rocket. */
 export class LaunchSite {
   readonly group = new THREE.Group();
@@ -238,13 +243,15 @@ export class LaunchSite {
       this.group.add(f);
       this.flags.push({ mesh: f, base: (g.getAttribute("position").array as Float32Array).slice() });
     }
+    this.parked();
     if (this.gfx.tier === "low") return;
     // The flight line: shade canopies and tables 120 m off.
     const tops = ["#e9e7e1", "#2d4a6e", "#e9e7e1", "#9c2a1e", "#e9e7e1", "#3b5a3e"];
     tops.forEach((colour, i) => {
       const g = new THREE.Group();
-      g.position.set(-96 + i * 5.6, 0, -122 + Math.sin(i * 2.3) * 2.4);
-      g.rotation.y = 0.65 + Math.sin(i * 5.1) * 0.12;
+      const [x, z, turn] = CANOPIES[i];
+      g.position.set(x, 0, z);
+      g.rotation.y = turn;
       const w = 1.5;
       const roof = new THREE.BufferGeometry();
       const e = [[-w, 2.15, -w], [w, 2.15, -w], [w, 2.15, w], [-w, 2.15, w]];
@@ -263,6 +270,46 @@ export class LaunchSite {
       this.group.add(g);
     });
   }
+
+  /** The trucks and cars people came in, behind the flight line. */
+  private parked() {
+    const side = (pts: [number, number][], wide: number, bevel: number) => {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: wide - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, steps: 1 });
+      g.translate(0, 0, -(wide - 2 * bevel) / 2);
+      g.rotateY(-Math.PI / 2);
+      return g;
+    };
+    const body = side([[-2.3, 0.42], [2.25, 0.42], [2.3, 0.78], [2.15, 1.0], [1.0, 1.1], [-2.3, 1.12]], 1.84, 0.07);
+    const roof = side([[0.55, 1.72], [-1.0, 1.76], [-1.25, 1.70], [-1.2, 1.80], [0.35, 1.80]], 1.5, 0.05);
+    const glass = side([[1.0, 1.1], [0.5, 1.74], [-1.15, 1.74], [-1.5, 1.1]], 1.56, 0.05);
+    const wheel = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 20);
+    wheel.rotateZ(Math.PI / 2);
+    const paint = new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const dark = new THREE.MeshPhysicalMaterial({ color: "#0b0e12", roughness: 0.08, metalness: 0, clearcoat: 1 });
+    const rubber = new THREE.MeshStandardMaterial({ color: "#17181a", roughness: 0.9 });
+    const n = CARS.length;
+    const make = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => {
+      const i = new THREE.InstancedMesh(g, m, count);
+      i.frustumCulled = false;
+      this.group.add(i);
+      return i;
+    };
+    const [b, r, w, t] = [make(body, paint, n), make(roof, paint, n), make(glass, dark, n), make(wheel, rubber, n * 4)];
+    const colours = ["#d9d8d4", "#1b1d20", "#8d9196", "#e6e4de", "#5a1713", "#c9c7c1", "#22324a", "#6b6f73"];
+    const m = new THREE.Matrix4();
+    CARS.forEach(([x, z, turn], i) => {
+      m.makeRotationY(turn).setPosition(x, 0, z);
+      const c = new THREE.Color(colours[(i * 5) % colours.length]);
+      for (const k of [b, r]) {
+        k.setMatrixAt(i, m);
+        k.setColorAt(i, c);
+      }
+      w.setMatrixAt(i, m);
+      [[-0.8, 1.42], [0.8, 1.42], [-0.8, -1.4], [0.8, -1.4]].forEach(([a, e], q) => t.setMatrixAt(i * 4 + q, m.clone().multiply(new THREE.Matrix4().makeTranslation(a, 0.36, e))));
+    });
+    this.loose.push(paint, dark, rubber);
+  }
+  private loose: THREE.Material[] = [];
 
   private detailsOf(): DetailMaps {
     return (this.shop as unknown as { details: DetailMaps }).details;
@@ -316,5 +363,6 @@ export class LaunchSite {
   dispose() {
     this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.shop.dispose();
+    for (const m of this.loose) m.dispose();
   }
 }

@@ -1,20 +1,16 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { AERIAL, NOISE, SKY_LOOKUP } from "./glsl";
+import { noise3 } from "./noise3";
 import type { Gfx } from "./quality";
 import type { AirUniforms } from "./sky";
-import { COVER } from "./terrain";
-
-/** Fair-weather cumulus, well above a hobby flight: base and top, m above the pad. */
-export const CLOUD_BASE = 2900;
-export const CLOUD_TOP = 4700;
+import { CLOUD_BASE, CLOUD_TOP, COVER } from "./terrain";
 
 const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
 
 /** Clouds with real depth: marched through at low resolution and refined over a few frames. */
 export class Clouds {
   readonly mesh: THREE.Mesh;
-  private noise: THREE.WebGL3DRenderTarget;
   private a: THREE.WebGLRenderTarget;
   private b: THREE.WebGLRenderTarget;
   private march: THREE.ShaderMaterial;
@@ -27,34 +23,7 @@ export class Clouds {
   settling = 0;
 
   constructor(private renderer: THREE.WebGLRenderer, private air: AirUniforms, cover: THREE.IUniform, drift: THREE.IUniform, private gfx: Gfx) {
-    const N = 64;
-    this.noise = new THREE.WebGL3DRenderTarget(N, N, N, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-    const nt = this.noise.texture;
-    nt.wrapS = nt.wrapT = nt.wrapR = THREE.RepeatWrapping;
-    const bake = new THREE.ShaderMaterial({
-      depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { z: { value: 0 } },
-      vertexShader: VERT,
-      fragmentShader: `varying vec2 vUv; uniform float z; ${NOISE}
-        float wor(vec3 x, float p){ vec3 i = floor(x), f = fract(x); float d = 1.0; for (int a=-1;a<=1;a++) for (int b=-1;b<=1;b++) for (int c=-1;c<=1;c++) { vec3 g = vec3(a,b,c); vec3 r = g+h33(mod(i+g,p))-f; d = min(d,dot(r,r)); } return 1.0-sqrt(d); }
-        float vp(vec3 x, float p){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
-          #define H(o) h31(mod(i+o,p))
-          return mix(mix(mix(H(vec3(0,0,0)),H(vec3(1,0,0)),f.x),mix(H(vec3(0,1,0)),H(vec3(1,1,0)),f.x),f.y),mix(mix(H(vec3(0,0,1)),H(vec3(1,0,1)),f.x),mix(H(vec3(0,1,1)),H(vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){ vec3 p = vec3(vUv,z); float v = vp(p*4.0,4.0)*0.5+vp(p*8.0,8.0)*0.3+vp(p*16.0,16.0)*0.2;
-          float w = wor(p*4.0,4.0)*0.6+wor(p*8.0,8.0)*0.28+wor(p*16.0,16.0)*0.12; float hi = wor(p*8.0,8.0)*0.55+wor(p*16.0,16.0)*0.30+wor(p*24.0,24.0)*0.15;
-          gl_FragColor = vec4(clamp(w*0.72+v*0.42-0.1,0.0,1.0),hi,v,1.0); }`,
-    });
-    const q = new FullScreenQuad(bake);
-    const was = renderer.getRenderTarget();
-    for (let i = 0; i < N; i++) {
-      bake.uniforms.z.value = (i + 0.5) / N;
-      renderer.setRenderTarget(this.noise, i);
-      q.render(renderer);
-    }
-    renderer.setRenderTarget(was);
-    bake.dispose();
-    q.dispose();
-
+    const nt = noise3(renderer);
     const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     this.a = rt();
     this.b = rt();
@@ -76,10 +45,10 @@ export class Clouds {
           float c = cloudCover(p.xz,uDrift); if (c < 0.01) return 0.0;
           // Flat bases, domed tops that are taller where the cover is thick.
           float top = mix(0.28,1.0,c); float prof = smoothstep(0.0,0.09,h)*smoothstep(top,top*0.45,h);
-          vec3 q = (p+vec3(uDrift.x,0.0,uDrift.y)*1.0)*0.00042; float n = texture(uNoise,q).r;
-          float d = n-(1.0-c*prof)*0.94; if (d <= 0.0) return 0.0;
-          if (full) { float e = texture(uNoise,q*5.3+vec3(0.0,uTime*0.0016,0.0)).g; d -= e*0.20*(1.0-smoothstep(0.0,0.35,d)); }
-          return clamp(d*3.2,0.0,1.0); }
+          vec3 q = p+vec3(uDrift.x,0.0,uDrift.y); vec4 n = texture(uNoise,q*vec3(0.00092,0.00125,0.00092)); float body = n.g*0.62+n.r*0.38;
+          float d = body*0.98+c*0.70+prof*0.42-1.16; if (d <= -0.12) return 0.0;
+          if (full) { vec4 m = texture(uNoise,q*0.0052+vec3(0.0,uTime*0.0016,0.0)); float e = m.g*0.55+m.b*0.45; e = e*0.72+texture(uNoise,q*0.0125).g*0.28; d -= (1.0-e)*0.30*(1.0-smoothstep(0.05,0.5,d)); } else d -= 0.10;
+          return clamp(d*3.2,0.0,1.0)*smoothstep(0.0,0.05,prof); }
         float hg(float c, float g){ return (1.0-g*g)/(12.566*pow(1.0+g*g-2.0*g*c,1.5)); }
         void main(){
           vec4 vp = uInvProj*vec4(vUv*2.0-1.0,1.0,1.0); vec3 d = normalize((uInvView*vec4(vp.xyz/vp.w,0.0)).xyz);
@@ -100,7 +69,7 @@ export class Clouds {
               if (k < 0.002) { if (fine && ++clear > 5) { st = ds; clear = 0; } t += st; continue; }
               if (!fine) { t = max(t0,t-ds)+ds*0.2*j; st = ds*0.2; clear = 0; continue; }
               clear = 0;
-              float od = 0.0; for (int s = 0; s < 5; s++) { float l = 40.0*pow(1.9,float(s)); od += density(p+uSunDir*l,s < 2)*l*0.9; }
+              float od = 0.0; for (int s = 0; s < 5; s++) { float l = 28.0*pow(1.9,float(s)); od += density(p+uSunDir*l,s < 2)*l*0.9; }
               float sg = 0.021; float bt = exp(-od*sg)*0.75+exp(-od*sg*0.22)*0.25; float powder = 1.0-exp(-k*9.0);
               float h = (p.y-B)/(TT-B); vec3 S = uSunColour*bt*ph*4.6*mix(powder,1.0,0.45)+(sky*(0.35+0.65*h)+gnd*(1.0-h))*0.62*uAmb+vec3(0.0015,0.002,0.0035);
               float a = 1.0-exp(-k*sg*st); L += T*a*S; tm += T*a*t; wm += T*a; T *= 1.0-a; if (T < 0.015) { T = 0.0; break; } t += st; }
@@ -169,7 +138,6 @@ export class Clouds {
   }
 
   dispose() {
-    this.noise.dispose();
     this.a.dispose();
     this.b.dispose();
     this.march.dispose();

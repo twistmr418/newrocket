@@ -109,6 +109,11 @@ export class Stage {
   /** Render frames until this time (ms); otherwise only the wind and clouds move. */
   private activeUntil = 0;
   private lastRender = 0;
+  /** Frames drawn in each second of continuous motion, latest last. */
+  private rates: number[] = [];
+  private span = { from: 0, frames: 0 };
+  /** Called about once a second while the picture moves: frames a second now, and the fewest since `resetRate`. */
+  onRate: ((now: number, least: number) => void) | null = null;
   /** Frame-time average (ms) for the automatic resolution. */
   frameMs = 16;
   private slowFor = 0;
@@ -260,6 +265,8 @@ export class Stage {
       old.pipeline.dispose();
     }
     const terrain = new Terrain(r, this.sky.uniforms, this.details, gfx);
+    terrain.sunAt(this.sky.uniforms.uSunDir.value);
+    terrain.onReady = () => this.invalidate(1500);
     const clouds = gfx.cloudSteps ? new Clouds(r, this.sky.uniforms, terrain.cover, terrain.uniforms.uDrift, gfx) : null;
     const site = new LaunchSite(this.details, gfx);
     this.world = { gfx, terrain, clouds, site, pipeline: new Pipeline(r, gfx, this.fxUniforms) };
@@ -293,6 +300,7 @@ export class Stage {
     if (this.lastSun && Math.abs(this.lastSun[0] - elevation) < 0.05 && Math.abs(this.lastSun[1] - azimuth) < 0.05) return;
     this.lastSun = [elevation, azimuth];
     this.sky.setSun(THREE.MathUtils.degToRad(elevation), THREE.MathUtils.degToRad(azimuth));
+    this.world.terrain.sunAt(this.sky.uniforms.uSunDir.value);
     // Photograph the rocket with the sun over the shoulder.
     // (The camera's angle is measured from south.) Of the two sides, the one with the rail behind the rocket.
     const [a, b] = [180 - azimuth + 52, 180 - azimuth - 52];
@@ -406,6 +414,7 @@ export class Stage {
       this.sun.intensity = 1.7;
       p.exposure = 0.92;
       p.vignette = 0.1;
+      this.rocket?.setLight(1.7 / Math.PI + 0.35, 0.62);
       return;
     }
     this.scene.environment = this.sky.environment;
@@ -418,6 +427,7 @@ export class Stage {
     const low = 1 - THREE.MathUtils.smoothstep(e, 0.02, 0.5);
     p.exposure = DAY_EXPOSURE * (1 + low * 0.9) * (1 + 6 * THREE.MathUtils.smoothstep(-e, -0.03, 0.12));
     p.vignette = 0.16;
+    this.rocket?.setLight((c.r * 0.3 + c.g * 0.59 + c.b * 0.11) / Math.PI + 0.02, this.follow ? 1 : 0.62);
   }
 
   /** Fit the shadow to what the camera can see of the rocket, or of the pad. */
@@ -1004,6 +1014,7 @@ export class Stage {
     this.worldTime += Math.min(dt, 0.1);
     this.sky.uniforms.uTime.value = this.worldTime;
     this.shiftView(dt);
+    this.cameras.sun.copy(this.sky.uniforms.uSunDir.value);
     if (this.follow && this.subject) this.cameras.update(dt, this.subject, this.camera.aspect);
     else if (this.controls.enabled) this.controls.update();
     if (this.camera.position.y < 0.05 && !this.studioOn) this.camera.position.y = 0.05;
@@ -1011,6 +1022,7 @@ export class Stage {
     this.rocket?.updateCut(this.camera);
 
     const w = this.world;
+    w.terrain.uniforms.uRings.value = this.landings.children.length ? 1 : 0;
     // Near plane follows the viewing distance, so depth keeps its precision.
     const dist = this.camera.position.distanceTo(this.controls.target);
     // Through a long lens from far off nothing close by is in the picture, and a
@@ -1032,16 +1044,33 @@ export class Stage {
     }
     const p = w.pipeline;
     // The path is drawn where it helps to follow the flight, not over the filmed views.
-    this.trails.visible = this.pathOn && !["cinematic", "range", "onboard"].includes(this.camMode) || !this.follow;
+    const climbing = this.camMode === "director" && this.subject != null && this.subject.time < this.subject.apogee;
+    this.trails.visible = !this.follow || (this.pathOn && !climbing && !["cinematic", "range", "onboard", "chase"].includes(this.camMode));
     p.outlineOn = !this.follow && (this.rocket?.outlined().length ?? 0) > 0;
     p.aoRadius = THREE.MathUtils.clamp((this.rocket?.radius ?? 0.05) * 2, 0.03, 0.25);
     this.renderer.info.reset();
     p.render(this.scene, this.camera, this.fx.children.some((c) => c.visible) ? this.fx : null, w.gfx.distortion && this.haze.children.some((c) => c.visible) ? this.haze : null, this.trails.children.length || this.landings.children.length ? this.overlay : null);
     this.onDrawn?.();
     // Only frames that follow straight on from another tell how fast it runs.
+    if (active && this.wasActive) this.countFrame(now);
+    else this.span = { from: now, frames: 0 };
     if (active && this.wasActive) this.adapt(Math.min(now - this.lastRender, 400));
     this.wasActive = active;
     this.lastRender = now;
+  }
+
+  resetRate() {
+    this.rates = [];
+    this.span = { from: performance.now(), frames: 0 };
+  }
+
+  private countFrame(now: number) {
+    const s = this.span;
+    s.frames++;
+    if (now - s.from < 1000) return;
+    this.rates.push((s.frames * 1000) / (now - s.from));
+    this.span = { from: now, frames: 0 };
+    this.onRate?.(this.rates[this.rates.length - 1], Math.min(...this.rates.slice(-120)));
   }
 
   /**
