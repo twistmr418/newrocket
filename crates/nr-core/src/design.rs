@@ -84,7 +84,7 @@ impl FinShape {
                 cx += (p[0] + q[0]) * cross;
                 cy += (p[1] + q[1]) * cross;
             }
-            (a.abs() > 1e-15).then(|| (cx / (3.0 * a), cy / (3.0 * a)))
+            (a.abs() > 1e-15).then_some((cx / (3.0 * a), cy / (3.0 * a)))
         };
         let fallback = (0.5 * self.root_chord(), 0.5 * self.height());
         match self {
@@ -485,7 +485,8 @@ impl FlightBranch {
         let known: Vec<Option<f64>> = (0..n)
             .map(|i| {
                 let (c, a) = (cn[i], aoa[i]);
-                (c.is_finite() && a.is_finite() && a.abs() > min_aoa && c / a > 0.0).then(|| c / a)
+                (c.is_finite() && a.is_finite() && a.abs() > min_aoa && c / a > 0.0)
+                    .then_some(c / a)
             })
             .collect();
         if known.iter().all(Option::is_none) {

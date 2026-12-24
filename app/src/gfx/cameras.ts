@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { shotPose, type Frame } from "./shots";
+import { filmSide, shotPose, type Frame } from "./shots";
 
 export type CamMode = "director" | "cinematic" | "range" | "chase" | "onboard" | "side" | "free";
 
@@ -29,6 +29,8 @@ export interface Subject {
   /** The same for the last parachute out, packed or not, and its radius. */
   mainKnot: THREE.Vector3 | null;
   mainSpread: number;
+  /** Height of its lines above the ground as the rocket lands, m. */
+  stack: number;
   /** Radius of that parachute when full, m. */
   spread: number;
   touchdown: THREE.Vector3;
@@ -278,8 +280,8 @@ export class FlightCameras {
 
   /**
    * Flying with the rocket: from under the fins, with the flame against the
-   * light, round and up until the camera looks down past the nose at the
-   * trail and the ground. Under a parachute, beside the rig.
+   * sky, round to its sunlit side with the desert behind, then down until it
+   * stands clear against the sky. Under a parachute, beside the rig.
    */
   private chase(dt: number, s: Subject): Pose {
     this.climb = s.time <= s.liftoff ? 0 : Math.min(1, this.climb + dt / (REDUCED ? 0.01 : 4.5));
@@ -290,25 +292,24 @@ export class FlightCameras {
   private flying(dt: number, s: Subject, u: number, near: number): Pose {
     const p = pose();
     const L = s.length;
-    const e1 = smooth(0, 0.42, u);
-    const e2 = smooth(0.14, 1, u);
-    // Slowing down towards the top, the rocket tips over: come down level with it.
+    const e1 = smooth(0, 0.5, u);
+    const e2 = smooth(0.4, 1, u);
+    // Slowing down towards the top, the rocket tips over: straighten the picture.
     const level = this.level.to(s.rig > 0 ? 1 : 1 - smooth(12, 70, s.velocity.length() + (s.time < s.burnout ? 70 : 0)), 1.6, dt);
     // Bearings are taken from the sun, so the light always falls across the body.
     const sun = Math.atan2(this.sun.z, this.sun.x);
-    const side = sun + lerp(2.67, 1.36, e1) - 0.64 * e2 - this.t0 * 0.012;
-    let up = lerp(lerp(-0.46, 0.78, e1) + 0.40 * e2, s.rig > 0 ? 0.08 : 0.42, level);
-    const apart = L * (lerp(1.26, 0.97, e1) - 0.07 * e2);
-    const reach = near * Math.exp(this.apart.to(Math.log(lerp(apart, L * 1.15, level) + s.rig * 1.25), 0.9, dt));
+    const side = sun + filmSide(this.sun) * (lerp(1.9, 1.05, e1) + 0.14 * e2) - this.t0 * 0.008;
+    let up = lerp(lerp(-0.36, 0.14, e1) - 0.26 * e2, -0.04, level);
+    p.fov = 36;
+    const tall = Math.exp(this.apart.to(Math.log(L * lerp(lerp(1.55, 1.85, e1) - 0.1 * e2, 1.5, level) + s.rig * 1.25), 0.9, dt));
+    const reach = (near * tall) / (2 * Math.tan(rad(p.fov / 2)));
     // Stay clear of the ground.
     up = Math.max(up, Math.asin(THREE.MathUtils.clamp((0.35 - s.at.y) / reach, -1, 1)));
-    p.off.set(Math.cos(side) * Math.cos(up), Math.sin(up), Math.sin(side) * Math.cos(up)).multiplyScalar(reach);
-    p.aim.copy(this.middle(dt, s)).addScaledVector(Y, L * lerp(-0.115, 0.06 + 0.09 * e2, e1) * (1 - level));
-    if (s.rig > 0) p.off.add(p.aim);
-    p.fov = lerp(57, 60, e1) - 14 * level;
-    // Lean the picture a little as the view steepens.
+    p.aim.copy(this.middle(dt, s)).addScaledVector(Y, -0.1 * L * (1 - level));
+    p.off.set(Math.cos(side) * Math.cos(up), Math.sin(up), Math.sin(side) * Math.cos(up)).multiplyScalar(reach).add(p.aim);
+    // Lean the picture as the rocket pulls ahead.
     const look = p.aim.clone().sub(p.off).normalize();
-    p.up.copy(Y).applyAxisAngle(look, -lerp(0.06, 0.34, e1) * (1 - level));
+    p.up.copy(Y).applyAxisAngle(look, -lerp(0.12, 0.44, e2) * (1 - level));
     return p;
   }
 

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { ATMOSPHERE, NOISE, SKY_LOOKUP } from "./glsl";
 import { pass } from "./bake";
+import { noise3 } from "./noise3";
+import { filmBearing, filmSide, LIT } from "./shots";
 
 /** Sunlight outside the air, in the renderer's units. */
 export const SUN = 10;
@@ -91,7 +93,7 @@ export class Sky {
       uSkyHorizon: { value: 0 },
       uSiteAlt: { value: 1190 },
       uHaze: { value: 1.05 },
-      uTurbidity: { value: 1.6 },
+      uTurbidity: { value: 1.1 },
       uTime: { value: 0 },
       uWind: { value: new THREE.Vector2(3, 0) },
     };
@@ -105,9 +107,9 @@ export class Sky {
         depthTest: false,
         depthWrite: false,
         toneMapped: false,
-        uniforms: { ...this.uniforms, uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNight: { value: 0 } },
+        uniforms: { ...this.uniforms, uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNight: { value: 0 }, uHighSun: { value: new THREE.Color() }, uCirrus: { value: new THREE.Vector2(0.76, 0.60) }, uCombed: { value: new THREE.Vector2(1, 0) }, uNoise: { value: noise3(renderer) } },
         vertexShader: `varying vec2 vP; void main(){ vP = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }`,
-        fragmentShader: `varying vec2 vP; uniform mat4 uInvProj; uniform mat4 uInvView; uniform float uNight; uniform float uTime; uniform vec2 uWind;
+        fragmentShader: `precision highp sampler3D; varying vec2 vP; uniform sampler3D uNoise; uniform mat4 uInvProj; uniform mat4 uInvView; uniform float uNight; uniform float uTime; uniform vec2 uWind; uniform float uSiteAlt; uniform vec3 uHighSun; uniform vec2 uCirrus; uniform vec2 uCombed;
           ${NOISE} ${SKY_LOOKUP}
           void main(){
             vec4 p = uInvProj*vec4(vP,1.0,1.0); vec3 d = normalize((uInvView*vec4(p.xyz/p.w,0.0)).xyz);
@@ -116,15 +118,15 @@ export class Sky {
             float s = dot(d,uSunDir); float ang = acos(clamp(s,-1.0,1.0))/0.00465;
             if (ang < 1.25 && d.y > -0.02) { float mu = sqrt(max(0.0,1.0-ang*ang*0.64)); c += uSunColour*mix(18.0,60.0,mu)*(1.0-smoothstep(0.92,1.2,ang)); }
             c += uSunColour*(exp(-ang*0.11)*0.10+exp(-ang*0.028)*0.012)*smoothstep(-0.05,0.03,d.y);
-            // Ice cloud, thin and combed out by the wind, about 9 km up.
-            float up = 9000.0-cameraPosition.y;
-            if (d.y > 0.03 && up > 0.0) {
-              vec2 q = (cameraPosition.xz+d.xz/d.y*up)*0.000035+uWind*uTime*0.0002; q = mat2(0.86,0.5,-0.5,0.86)*q;
-              vec2 bend = vec2(fbm(q*1.3,3),fbm(q*1.3+4.1,3))-0.5; float veil = smoothstep(0.50,0.90,fbm(q*0.6+2.0,4));
-              float comb = fbm((q+bend*0.34)*vec2(2.6,15.0),7); float k = smoothstep(0.42,0.80,comb)*veil*smoothstep(0.03,0.22,d.y)*0.42;
-              // Thin ice cloud: it hardly dims the sky behind, and the sun up there is whiter than on the ground.
-              vec3 high = mix(uSunColour,vec3(dot(uSunColour,vec3(0.21,0.72,0.07))),0.65);
-              c = mix(c,c*0.82+high*(0.13+0.24*pow(max(s,0.0),6.0)),k*(1.0-uNight*0.8));
+            // Ice cloud, thin and combed out by the wind, 9 km up on the curve of the Earth.
+            float r = 6360.0+(cameraPosition.y+uSiteAlt)*1e-3, top = 6369.2, b = r*d.y, k = b*b-r*r+top*top;
+            if (d.y > uSkyHorizon && r < top) {
+              float t = -b+sqrt(k); vec2 q = cameraPosition.xz*1e-3+d.xz*t+uWind*uTime*0.02; q = vec2(dot(q,uCombed),dot(q,vec2(-uCombed.y,uCombed.x)));
+              vec2 w = textureLod(uNoise,vec3(q*0.006,0.6),0.0).ar-0.5; q += w*vec2(9.0,16.0);
+              float n = textureLod(uNoise,vec3(q*vec2(0.0052,0.013),0.21),0.0).a*0.95+textureLod(uNoise,vec3(q*vec2(0.011,0.052),0.45),0.0).a*0.44+textureLod(uNoise,vec3(q*vec2(0.032,0.19),0.8),0.0).a*0.13;
+              float a = smoothstep(uCirrus.x,uCirrus.x+uCirrus.y,n); a *= a*(3.0-2.0*a)*0.85*smoothstep(9.0,5.0,(cameraPosition.y+uSiteAlt)*1e-3)*smoothstep(420.0,120.0,t);
+              float g = 0.62, ph = (1.0-g*g)/(12.566*pow(1.0+g*g-2.0*g*s,1.5));
+              c += a*(uHighSun*(ph*0.62+0.055)*1.15-c*0.35)*(1.0-uNight*0.9);
             }
             if (uNight > 0.01 && d.y > 0.0) {
               vec3 q = d*260.0; vec3 i = floor(q); vec3 h = h33(i); float m = h31(i+3.7);
@@ -143,6 +145,11 @@ export class Sky {
       u.uInvProj.value.copy((cam as THREE.PerspectiveCamera).projectionMatrixInverse);
       u.uInvView.value.copy(cam.matrixWorld);
       u.uNight.value = this.night;
+      // Combed across the film's view, so it lies in long level bands behind the rocket.
+      const across = filmBearing(this.uniforms.uSunDir.value) + filmSide(this.uniforms.uSunDir.value) * LIT + Math.PI / 2 + 0.22;
+      u.uCombed.value.set(Math.cos(across), Math.sin(across));
+      // Up there the sun is still clear of the haze.
+      u.uHighSun.value.copy(sunThrough(9.2, Math.max(this.elevation, -0.05), this.uniforms.uTurbidity.value)).multiplyScalar(SUN * (1 - this.night));
     };
 
     // What shiny parts reflect: the sky above, the sunlit playa below.
@@ -155,7 +162,7 @@ export class Sky {
       fragmentShader: `varying vec3 vD; uniform vec3 uGround; uniform vec3 uAmbient; uniform float uCloudy; ${SKY_LOOKUP}
         void main(){ vec3 d = normalize(vD); vec3 c = skyView(vec3(d.x,max(d.y,0.004),d.z));
           
-          // Sunlit clouds and dust whiten and lift the light from above.
+          // Thin cloud and dust whiten and lift the light from above.
           c = mix(c,uSunColour*0.105+vec3(dot(c,vec3(0.3,0.5,0.2))),uCloudy*smoothstep(0.0,0.25,d.y));
           c += uSunColour*exp(-acos(clamp(dot(d,uSunDir),-1.0,1.0))*9.0)*0.10*step(0.0,d.y);
           vec3 g = mix(c,uGround,smoothstep(0.0,-0.16,d.y)); gl_FragColor = vec4((d.y < 0.0 ? g : c)+uAmbient,1.0); }`,

@@ -1,3 +1,4 @@
+import { filmFont } from "./filmhud";
 import * as THREE from "three";
 import { css, HEAT, STATUS, STRESS, TURBO } from "./ramps";
 import type { Extreme, HeatQuantity, Pin, Rocket, StressQuantity } from "./rocket";
@@ -400,9 +401,9 @@ export class Results {
     const [r, sh] = [this.rocket, this.rocket?.shown];
     if (!r || !this.numbers || !sh || strength <= 0) return;
     const s = this.scale;
-    const right = w - 56 * u;
-    const [bw, bh] = [10 * u, 300 * u];
-    const [x, y] = [right - bw, h * 0.5 - bh * 0.62];
+    const x = 56 * u;
+    const [bw, bh] = [6 * u, 240 * u];
+    const y = h * 0.5 - 255 * u;
     ctx.save();
     ctx.globalAlpha = strength;
     ctx.shadowColor = "rgba(0,0,0,.42)";
@@ -413,21 +414,21 @@ export class Results {
     ctx.fillStyle = g;
     ctx.fillRect(x, y, bw, bh);
     ctx.fillStyle = "#fff";
-    ctx.textAlign = "right";
-    ctx.font = `500 ${17 * u}px Archivo`;
-    ctx.fillText(`${s.name}, ${s.unit}`, right, y - 20 * u);
-    ctx.font = `500 ${16 * u}px Archivo`;
+    ctx.textAlign = "left";
+    ctx.font = filmFont(17 * u);
+    ctx.fillText(`${s.name}, ${s.unit}`, x, y - 20 * u);
+    ctx.font = filmFont(15 * u);
     const [lo, hi] = [s.from(sh.lo), s.from(sh.hi)];
-    for (const v of sh.log ? [1, 2, 5, 10, 20, 50, 100] : ticks(lo, hi, 6)) ctx.fillText(short(v, Math.max(Math.abs(lo), Math.abs(hi)) < 10 ? undefined : 100), x - 12 * u, y + bh * (1 - this.place(s.back(v))) + 5.5 * u);
+    for (const v of sh.log ? [1, 2, 5, 10, 20, 50, 100] : ticks(lo, hi, 6)) ctx.fillText(short(v, Math.max(Math.abs(lo), Math.abs(hi)) < 10 ? undefined : 100), x + 32 * u, y + bh * (1 - this.place(s.back(v))) + 5 * u);
     if (sh.max != null) {
       const k = y + bh * (1 - this.place(sh.max));
       ctx.beginPath();
-      ctx.moveTo(right + 3 * u, k);
-      ctx.lineTo(right + 13 * u, k - 6 * u);
-      ctx.lineTo(right + 13 * u, k + 6 * u);
+      ctx.moveTo(x + bw + 4 * u, k);
+      ctx.lineTo(x + bw + 13 * u, k - 5 * u);
+      ctx.lineTo(x + bw + 13 * u, k + 5 * u);
       ctx.fill();
     }
-    if (!this.hushed) {
+    if (!this.hushed && this.large) {
       const eye = this.stage.camera.position;
       const spots = r.peaks(this.telling(), eye).flatMap((e) => {
         const p = r.worldOf(e.mesh, e.local)?.clone().project(this.stage.camera);
@@ -437,8 +438,8 @@ export class Results {
       let floor = 0;
       spots.forEach((p, i) => {
         let side = spots.length > 1 && Math.abs(p.x - mid) > 30 * u ? Math.sign(p.x - mid) : i % 2 ? -1 : 1;
-        if (p.x + 300 * u > x - 60 * u) side = -1;
-        else if (p.x < 300 * u) side = 1;
+        if (p.x + 300 * u > w - 260 * u) side = -1;
+        else if (p.x < 420 * u) side = 1;
         const tx = p.x + side * 120 * u;
         const ty = Math.max(floor, p.y + (i === 0 ? 34 : -22) * u);
         floor = ty + 62 * u;
@@ -452,9 +453,9 @@ export class Results {
         ctx.arc(p.x, p.y, 4 * u, 0, Math.PI * 2);
         ctx.fill();
         ctx.textAlign = side > 0 ? "left" : "right";
-        ctx.font = `500 ${18 * u}px Archivo`;
+        ctx.font = filmFont(16 * u);
         ctx.fillText(r.geo.parts.find((q) => q.index === p.e.part)?.name ?? "", tx + side * 10 * u, ty - u);
-        ctx.font = `600 ${30 * u}px Archivo`;
+        ctx.font = filmFont(32 * u);
         ctx.fillText(this.text(p.e.value), tx + side * 10 * u, ty + 28 * u);
       });
     }
@@ -539,12 +540,24 @@ export class Results {
       else if (p.x - 130 * u - bw < 40 * u) side = 1;
       const x = side > 0 ? p.x + 130 * u : p.x - 130 * u - bw;
       let y = p.y - bh / 2 + (i === 0 ? 34 : -22) * u;
-      for (const [a, b, c, d] of boxes) if (x < c && x + bw > a && y < d && y + bh > b) y = d + 6;
-      y = Math.min(h - 215 * u - bh, Math.max(150 * u, y));
+      // The nearest height with room, below first.
+      const [least, most] = [150 * u, h - 215 * u - bh];
+      const free = (v: number) => boxes.every(([a, b, c, d]) => x >= c || x + bw <= a || v >= d + 6 || v + bh + 6 <= b);
+      y = Math.min(most, Math.max(least, y));
+      const near = [y, ...boxes.flatMap(([, b, , d]) => [d + 7, b - bh - 7])].filter((v) => v >= least && v <= most && free(v));
+      if (near.length) y = near.reduce((a, v) => (Math.abs(v - y) < Math.abs(a - y) ? v : a));
       boxes.push([x, y, x + bw, y + bh]);
       p.tag.box.classList.toggle("left", side < 0);
       this.set(p, x, y, side > 0 ? -8 * u : bw + 8 * u, bh * 0.42);
     });
+  }
+
+  /** Whether the rocket is drawn large enough for its parts to be told apart. */
+  private get large(): boolean {
+    const [r, cam] = [this.rocket, this.stage.camera];
+    if (!r) return false;
+    const mid = new THREE.Vector3(0, r.length / 2, 0).applyMatrix4(r.group.matrixWorld);
+    return r.length > 0.3 * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.position.distanceTo(mid);
   }
 
   /** After each frame: put the tags where their points are drawn. */
@@ -561,7 +574,7 @@ export class Results {
       this.lastEnds = now;
       this.lastEye.copy(eye);
       this.ends = r.extremes(eye);
-      this.peaks = this.full ? r.peaks(this.telling(), eye) : [];
+      this.peaks = this.full && this.large ? r.peaks(this.telling(), eye) : [];
       this.refresh();
     }
     const w = this.stage.host.clientWidth;
@@ -640,6 +653,7 @@ export class Results {
     // Height eases to a new place; it follows the rocket's own movement at once.
     const off = y - p.y;
     t.off = t.off == null ? off : t.off + (off - t.off) * 0.3;
+    if (Math.abs(off - t.off) > 0.5) this.stage.invalidate();
     y = p.y + t.off;
     t.box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     for (const el of [t.box, t.line, t.dot]) el.classList.toggle("behind", p.behind);

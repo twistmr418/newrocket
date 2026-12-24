@@ -56,7 +56,13 @@ vec3 skyView(vec3 d){
   float el = asin(clamp(d.y,-1.0,1.0))-uSkyHorizon;
   float span = el < 0.0 ? 1.5707963+uSkyHorizon : 1.5707963-uSkyHorizon;
   float v = 0.5+0.5*sign(el)*sqrt(clamp(abs(el)/span,0.0,1.0));
-  return textureLod(uSkyView, vec2(az, clamp(v,0.004,0.996)), 0.0).rgb;
+  vec3 c = textureLod(uSkyView, vec2(az, clamp(v,0.004,0.996)), 0.0).rgb;
+  // Three sampled colours of clean air turn olive low down when the sun is low. Desert dust makes that band
+  // pale and warm instead, and takes the green out of the blue above it.
+  float low = smoothstep(0.36,0.12,uSunDir.y)*smoothstep(-0.12,0.0,uSunDir.y)*(1.0-0.7*smoothstep(0.55,0.97,dot(d,uSunDir))), e = max(el,0.0);
+  float l = dot(c,vec3(0.2126,0.7152,0.0722));
+  c *= 1.0+low*exp(-e*4.0)*vec3(0.05,-0.075,0.05);
+  return mix(c, l*vec3(2.30,1.52,1.16), low*0.85*exp(-e*e*300.0));
 }
 `;
 

@@ -321,7 +321,7 @@ export function drawing(ws: Workspace, o: DrawingOptions): string {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" class="drawing" viewBox="0 0 ${f(W)} ${f(H)}" role="img" aria-label="Side and back views of ${esc(ws.name)} with dimensions">
   <style>
-    .drawing { background: #fbfbf9; font-family: "Archivo Narrow", "Archivo", system-ui, sans-serif; }
+    .drawing { background: #fbfbf9; font-family: "Mona Sans Variable", system-ui, sans-serif; font-stretch: 80%; }
     .dw-body { fill: #e9ebee; stroke: #16181d; stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
     .dw-fin { fill: #d9dce1; stroke: #16181d; stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
     .dw-fin.back { fill: #eef0f2; stroke: #8a8f99; }
@@ -335,7 +335,7 @@ export function drawing(ws: Workspace, o: DrawingOptions): string {
     .dw-ext { stroke-width: .6; }
     .dw-t { fill: #3c4048; }
     .dw-v { fill: #16181d; font-weight: 600; }
-    .dw-h { fill: #16181d; font-weight: 700; font-family: "Archivo", system-ui, sans-serif; }
+    .dw-h { fill: #16181d; font-weight: 700; font-family: "Mona Sans Variable", system-ui, sans-serif; font-stretch: 100%; }
     .dw-cg circle { fill: #ffffff; stroke: #16181d; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
     .dw-cg .fill { fill: #16181d; }
     .dw-cp circle { fill: #ffffff; stroke: #f2551d; stroke-width: 2; vector-effect: non-scaling-stroke; }

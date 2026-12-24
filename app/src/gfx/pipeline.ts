@@ -36,6 +36,10 @@ export class Pipeline {
   exposure = 1;
   bloom = 0.05;
   vignette = 0.16;
+  /** How far the foot of the picture is darkened, for the words that stand there. */
+  foot = 0;
+  /** Studio light: plain, bright tones in place of the film look. */
+  indoors = false;
   /** Size of the crevices that ambient occlusion darkens, m. */
   aoRadius = 0.09;
   outlineOn = false;
@@ -80,9 +84,11 @@ export class Pipeline {
     // Real-Time Strategies for Accurate Indirect Occlusion").
     this.ao = mat(
       `varying vec2 vUv; ${DEPTH} uniform vec2 px; uniform float radius; uniform float scale; uniform float frame;
+       // Always a texel's own middle: between two rows the depth of one with the place of the other tilts flat ground.
+       vec3 seen(vec2 uv){ return viewAt((floor(uv/px)+0.5)*px); }
        void main(){
-         float raw = texture2D(tDepth,vUv).r; if (raw >= 0.999999) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
-         vec3 P = viewAt(vUv); vec3 l = P-viewAt(vUv-vec2(px.x,0.0)), r = viewAt(vUv+vec2(px.x,0.0))-P, d = P-viewAt(vUv-vec2(0.0,px.y)), u = viewAt(vUv+vec2(0.0,px.y))-P;
+         vec2 at = (floor(vUv/px+0.1)+0.5)*px; float raw = texture2D(tDepth,at).r; if (raw >= 0.999999) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
+         vec3 P = seen(at); vec3 l = P-seen(at-vec2(px.x,0.0)), r = seen(at+vec2(px.x,0.0))-P, d = P-seen(at-vec2(0.0,px.y)), u = seen(at+vec2(0.0,px.y))-P;
          vec3 N = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); vec3 V = normalize(-P); if (dot(N,V) < 0.0) N = -N;
          float n1 = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715)))); float n2 = fract(dot(floor(gl_FragCoord.xy),vec2(0.7548777,0.5698403)));
          float rp = clamp(radius*scale/max(-P.z,1e-4),0.0,0.22); if (rp < px.y) { gl_FragColor = vec4(0.5,0.0,0.0,1.0); return; }
@@ -90,7 +96,7 @@ export class Pipeline {
          for (int s = 0; s < SLICES; s++) { float ph = (float(s)+n1)*3.14159265/float(SLICES); vec2 om = vec2(cos(ph),sin(ph)); vec3 dv = vec3(om,0.0);
            vec3 od = dv-dot(dv,V)*V; vec3 ax = cross(dv,V); vec3 pn = N-ax*dot(N,ax)/max(dot(ax,ax),1e-6); float pl = length(pn); float cn = clamp(dot(pn,V)/max(pl,1e-5),-1.0,1.0); float n = sign(dot(od,pn))*acos(cn);
            for (int side = 0; side < 2; side++) { float sg = side == 0 ? -1.0 : 1.0; float hc = -1.0;
-             for (int k = 0; k < STEPS; k++) { float t = (float(k)+n2)/float(STEPS); t = t*t+0.012; vec2 uv = vUv+sg*om*vec2(px.x/px.y,1.0)*t*rp; vec3 q = viewAt(uv)-P; float ql = length(q); float w = clamp(1.0-(ql-radius*0.5)/(radius*0.9),0.0,1.0); hc = max(hc,mix(-1.0,dot(q/max(ql,1e-6),V),w)); }
+             for (int k = 0; k < STEPS; k++) { float t = (float(k)+n2)/float(STEPS); t = t*t+0.012; vec2 uv = at+sg*om*vec2(px.x/px.y,1.0)*max(t*rp,px.y*1.5); vec3 q = seen(uv)-P; float ql = length(q); float w = clamp(1.0-(ql-radius*0.5)/(radius*0.9),0.0,1.0); hc = max(hc,mix(-1.0,dot(q/max(ql,1e-6),V),w)); }
              float h = n+clamp(sg*acos(clamp(hc,-1.0,1.0))-n,-1.5707963,1.5707963); vis += pl*(cn+2.0*h*sin(n)-cos(2.0*h-n))*0.25; } }
          vis /= float(SLICES); gl_FragColor = vec4(mix(1.0,vis,smoothstep(px.y,px.y*5.0,rp))*0.5,0.0,0.0,1.0); }`,
       { tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, radius: { value: 0.1 }, scale: { value: 1 }, frame: { value: 0 } },
@@ -123,18 +129,21 @@ export class Pipeline {
     this.final = mat(
       `varying vec2 vUv; ${DEPTH}
        uniform sampler2D tScene; uniform sampler2D tFx; uniform sampler2D tHaze; uniform sampler2D tAo; uniform sampler2D tBloom; uniform sampler2D tMask; uniform sampler2D tOver; uniform float useOver;
-       uniform vec2 px; uniform vec2 fxPx; uniform float exposure; uniform float bloom; uniform float vignette; uniform float grain; uniform float seed; uniform float outline; uniform vec3 outlineColour; uniform float outlineWidth; uniform float useAo; uniform float useHaze; uniform float near; uniform float far;
+       uniform vec2 px; uniform vec2 fxPx; uniform float exposure; uniform float bloom; uniform float vignette; uniform float foot; uniform float indoors; uniform float grain; uniform float seed; uniform float outline; uniform vec3 outlineColour; uniform float outlineWidth; uniform float useAo; uniform float useHaze; uniform float near; uniform float far;
        // AgX, as approximated by Benjamin Wrensch, with a little more contrast and colour.
        vec3 agx(vec3 v){
          v = mat3(0.842479062253094,0.0423282422610123,0.0423756549057051,0.0784335999999992,0.878468636469772,0.0784336,0.0792237451477643,0.0791661274605434,0.879142973793104)*max(v,0.0);
          v = clamp((log2(max(v,1e-10))+12.47393)/(4.026069+12.47393),0.0,1.0); vec3 x2 = v*v, x4 = x2*x2;
          v = 15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+0.4298*x2+0.1191*v-0.00232;
-         v = pow(max(v,0.0),vec3(1.25)); float l = dot(v,vec3(0.2126,0.7152,0.0722)); v = l+1.25*(v-l);
+         v = pow(max(v,0.0),vec3(1.22)); float l = dot(v,vec3(0.2126,0.7152,0.0722)); v = l+1.32*(v-l);
          v = mat3(1.19687900512017,-0.0528968517574562,-0.0529716355144438,-0.0980208811401368,1.15190312990417,-0.0980434501171241,-0.0990297440797205,-0.0989611768448433,1.15107367264116)*v;
          v = clamp(v,0.0,1.0);
          // A gentle film curve, with warm highlights and cool shadows.
-         v = mix(v,v*v*(3.0-2.0*v),0.28); l = dot(v,vec3(0.3,0.6,0.1)); v += vec3(0.012,0.004,-0.012)*smoothstep(0.3,0.9,l)+vec3(-0.006,0.0,0.010)*(1.0-smoothstep(0.0,0.45,l));
+         v = mix(v,v*v*(3.0-2.0*v),0.55); l = dot(v,vec3(0.3,0.6,0.1)); v += vec3(0.012,0.004,-0.012)*smoothstep(0.3,0.9,l)+vec3(-0.006,0.0,0.010)*(1.0-smoothstep(0.0,0.45,l));
          return pow(clamp(v,0.0,1.0),vec3(2.2)); }
+       // The studio's own curve (Khronos neutral): whites stay white and paint keeps its colour.
+       vec3 neutral(vec3 c){ float x = min(c.r,min(c.g,c.b)); float o = x < 0.08 ? x-6.25*x*x : 0.04; c -= o; float p = max(c.r,max(c.g,c.b)); if (p < 0.76) return c;
+         float d = 0.24, q = 1.0-d*d/(p+d-0.76); c *= q/p; float g = 1.0-1.0/(0.15*(p-q)+1.0); return mix(c,vec3(q),g); }
        float n21(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
        float farOff(vec2 u){ return near*far/(far-texture2D(tDepth,u).r*(far-near)); }
        // Smoke is drawn smaller than the picture. Mix only samples that lie as far off as this point does,
@@ -151,8 +160,8 @@ export class Pipeline {
          if (useAo > 0.5) { float a = texture2D(tAo,uv).r; vec3 al = clamp(c.rgb*0.5,0.0,0.8); c.rgb *= mix(vec3(1.0),max(vec3(a),((a*(al*2.0404-0.3324)+(-al*4.7951+0.6417))*a+(al*2.7552+0.6903))*a),mix(0.55,0.92,graded)); }
          vec4 e = smoke(uv);
          vec3 g = texture2D(tBloom,uv).rgb;
-         vec2 q = (vUv-0.5)*vec2(px.y/px.x,1.0); float vig = 1.0-vignette*smoothstep(0.25,1.05,length(q));
-         vec3 lit = agx(((c.rgb*(1.0-e.a)+e.rgb)*exposure*vig)+g*bloom);
+         vec2 q = (vUv-0.5)*vec2(px.y/px.x,1.0); float vig = 1.0-vignette*smoothstep(0.25,1.05,length(q)); vig *= 1.0-foot*smoothstep(0.6,0.05,vUv.y);
+         vec3 lit = ((c.rgb*(1.0-e.a)+e.rgb)*exposure*vig)+g*bloom; lit = indoors > 0.5 ? clamp(neutral(lit),0.0,1.0) : agx(lit);
          vec3 raw = clamp(c.rgb,0.0,1.0)*(1.0-e.a)+agx(e.rgb*exposure+g*bloom*0.5)*step(0.0005,e.a+max(e.r,e.b));
          vec3 o = mix(raw,lit,graded);
          if (outline > 0.5) { vec2 m = texture2D(tMask,vUv).rg; vec2 mx = m, mn = m; vec2 k = px*outlineWidth;
@@ -164,7 +173,7 @@ export class Pipeline {
          gl_FragColor = vec4(o,1.0); }`,
       {
         tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, tScene: { value: null }, tFx: { value: null }, tHaze: { value: null }, tAo: { value: null }, tBloom: { value: null }, tMask: { value: null }, tOver: { value: null }, useOver: { value: 0 },
-        px: { value: new THREE.Vector2() }, fxPx: { value: new THREE.Vector2() }, exposure: { value: 1 }, bloom: { value: 0.05 }, vignette: { value: 0.16 }, grain: { value: gfx.grain }, seed: { value: 0 },
+        px: { value: new THREE.Vector2() }, fxPx: { value: new THREE.Vector2() }, exposure: { value: 1 }, bloom: { value: 0.05 }, vignette: { value: 0.16 }, foot: { value: 0 }, indoors: { value: 0 }, grain: { value: gfx.grain }, seed: { value: 0 },
         outline: { value: 0 }, outlineColour: { value: new THREE.Color("#f2551d") }, outlineWidth: { value: 1.6 }, useAo: { value: gfx.aoSlices ? 1 : 0 }, useHaze: { value: 0 }, near: { value: 0.1 }, far: { value: 1000 },
       },
     );
@@ -312,6 +321,8 @@ export class Pipeline {
     f.exposure.value = this.exposure;
     f.bloom.value = this.gfx.bloom ? this.bloom : 0;
     f.vignette.value = this.vignette;
+    f.foot.value = this.foot;
+    f.indoors.value = this.indoors ? 1 : 0;
     f.seed.value = this.gfx.grain ? this.frame % 97 : 0;
     if (this.gfx.fxaa) {
       this.run(this.final, this.ldr);

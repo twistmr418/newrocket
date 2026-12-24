@@ -202,7 +202,7 @@ addEventListener("DOMContentLoaded", () => {
   b.innerHTML = "<strong>Browser preview</strong><span>live physics</span>";
   Object.assign(b.style, {
     display: "inline-flex", gap: "6px", alignItems: "baseline", flexShrink: "0", whiteSpace: "nowrap",
-    padding: "4px 10px", borderRadius: "999px", font: "500 12px/1.3 Archivo, system-ui, sans-serif",
+    padding: "4px 10px", borderRadius: "999px", font: "500 12px/1.3 'Mona Sans Variable', system-ui, sans-serif",
     color: "#1b1b1b", background: "#ffe3d6", border: "1px solid #f2551d", cursor: "help",
   } as Partial<CSSStyleDeclaration>);
   // Narrow windows: keep the first words, drop the rest (the tooltip still explains).

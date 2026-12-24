@@ -74,7 +74,7 @@ export class ViewBar {
     add("section", "Cut-away", "X", "Slices the airframe open. Turn the cut, or let it face you.", true);
     rule();
     add("probe", "Read values", "P", "Click the rocket to pin its temperature, heat flux or stress there. The reading follows the flight.", true);
-    add("studio", "Studio", "S", "Photo-studio lighting, with the rocket on its side.", true);
+    add("studio", "Studio", "S", "Photo-studio light on a plain background. Turn it off to see the rocket on its launch pad.", true);
     add("path", "Flight path", "L", "Shows or hides the line the rocket flew.", true);
     rule();
     add("image", "Save picture", "K", "Saves this view as a PNG at twice the screen's sharpness.", false);
@@ -165,7 +165,7 @@ export class ViewBar {
         return;
       case "studio":
         this.lent = false;
-        s.setStudio(!s.studioOn);
+        s.setStudio(!s.studioOn, true);
         break;
       case "probe":
         this.probing = !this.probing;

@@ -344,7 +344,7 @@ pub fn summarize(t: &[f64], h: &[f64], v: &[f64]) -> Summary {
             sxy += (t[j] - tm) * (h[j] - hm);
             sxx += (t[j] - tm).powi(2);
         }
-        (sxx > 0.0).then(|| -sxy / sxx)
+        (sxx > 0.0).then_some(-sxy / sxx)
     };
     let top = h[apex];
     let below = |frac: f64| (apex..=land).find(|&i| h[i] < frac * top).unwrap_or(land);

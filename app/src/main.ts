@@ -1,10 +1,4 @@
-import "@fontsource/archivo/400.css";
-import "@fontsource/archivo/500.css";
-import "@fontsource/archivo/600.css";
-import "@fontsource/archivo/700.css";
-import "@fontsource/archivo/800.css";
-import "@fontsource/archivo-narrow/500.css";
-import "@fontsource/archivo-narrow/600.css";
+import "@fontsource-variable/mona-sans/wdth.css";
 import "./style.css";
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
@@ -16,7 +10,7 @@ import { ViewBar } from "./viewbar";
 import { PartNames } from "./labels";
 import { partIcon } from "./icons";
 import { canFilm, film, highlights, type FilmPlan } from "./film";
-import { drawWords, filmUnit } from "./filmhud";
+import { drawWords, filmFont, filmUnit } from "./filmhud";
 import { TIERS, type QualityChoice } from "./gfx/quality";
 import { Timeline } from "./timeline";
 import { Replay, windProfile, type Telemetry } from "./flight";
@@ -90,7 +84,7 @@ const timeline = new Timeline($("track"));
 (window as unknown as { __shoot: unknown }).__shoot = (plan: FilmPlan, cam: CamMode, paced = false) => shoot(plan, cam, paced);
 
 // The paint's lettering is drawn with these, so have them here before the first flight.
-for (const k of [600, 700, 800]) void document.fonts.load(`${k} 100px Archivo`);
+for (const f of [filmFont(100), filmFont(100, 500), filmFont(100, 400, true)]) void document.fonts.load(f);
 
 // ---------- helpers ----------
 
@@ -1741,8 +1735,9 @@ function applyMode(mode: Mode) {
   r.setXray(mode === "xray");
   tools.mode(mode);
   $("timeline").hidden = mode !== "flight";
-  $("telemetry").hidden = $("shade").hidden = mode !== "flight";
-  stage.dress(mode === "flight");
+  $("telemetry").hidden = mode !== "flight";
+  // Cut open, the parts show what they are made of.
+  stage.dress(mode !== "xray");
   screen();
   if (mode !== "flight") $("fps").hidden = true;
   $("maps").hidden = (!sc && mode !== "flight") || mode === "landings";
@@ -1919,6 +1914,19 @@ function missionClock(t: number): string {
 /** 12345 as 12,345. */
 const grouped = (n: string) => n.replace(/^(-?\d+)/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ","));
 
+/** The flight's highest point, m. */
+let summit = 1;
+/** Where a height stands on the ladder from the ground to the highest point, 0 to 1. */
+const rung = (h: number) => Math.min(1, Math.max(0, h / summit));
+/** The ladder's marks, at round heights, leaving room for the number on the present one. */
+function ladder(now: number): number[] {
+  const top = dist.input(summit);
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find((s) => top / s <= 7) ?? top;
+  const out: number[] = [];
+  for (let v = 0; v <= top; v += step) out.push(v / top);
+  return out.filter((k) => k - rung(now) > 0.11 || k <= rung(now));
+}
+
 let lastTelemetry: Telemetry | null = null;
 function renderTelemetry(t: Telemetry | null) {
   lastTelemetry = t;
@@ -1929,15 +1937,16 @@ function renderTelemetry(t: Telemetry | null) {
     const g = Math.abs(t.acceleration) / 9.80665;
     const cell = (name: string, value: string) => `<div><span>${name}</span><b>${value}</b></div>`;
     el.innerHTML = `
-      <div class="t-clock"><b id="tClock">${missionClock(state.clock)}</b><span>${esc(state.film != null && state.clock < 0 ? "On the pad" : t.phase)}</span></div>
+      <div class="t-clock"><b id="tClock">${missionClock(state.clock)}</b><span>${esc(state.film != null && state.clock < 0 ? "On the pad" : t.phase)}</span><span class="pace">${esc(filmedBy())}</span></div>
       <div class="t-main">
         <div class="big"><span>Speed</span><b>${speed.num(t.speed)}<small>${speed.unit()}</small></b></div>
-        <div class="big"><span>Altitude</span><b>${grouped(dist.num(Math.max(0, t.altitude)))}<small>${dist.unit()}</small></b></div>
+        <div class="big high"><span>Altitude</span><b>${grouped(dist.num(Math.max(0, t.altitude)))}<small>${dist.unit()}</small></b></div>
         ${cell("Mach", t.mach.toFixed(2))}
         ${Number.isFinite(g) ? cell("Acceleration", `${g.toFixed(1)}<small>g</small>`) : ""}
         ${heat ? cell("Hottest skin", hottest(t.time)) : ""}
         ${heat && Number.isFinite(t.air) ? cell("Outside air", fmt.cH(t.air)) : ""}
-      </div>`;
+      </div>
+      <div class="t-ladder">${ladder(Math.max(0, t.altitude)).map((k) => `<i style="bottom:${(k * 100).toFixed(2)}%"></i>`).join("")}<i class="now" style="bottom:${(rung(t.altitude) * 100).toFixed(2)}%"></i><b style="bottom:${(rung(t.altitude) * 100).toFixed(2)}%">${grouped(dist.num(Math.max(0, t.altitude)))}<small>${dist.unit()}</small></b></div>`;
   } else {
     el.innerHTML = "";
   }
@@ -2073,7 +2082,7 @@ function seek(t: number, film?: number | null) {
   if (state.mode === "flight" && state.replay) {
     if (f && state.filmMap && state.check) {
       // The colours sweep over the rocket as the chase camera comes up beside it.
-      const map = f.shot.name === "chase" && f.u > 0.24 ? (state.filmMap === "look" ? "heat" : state.filmMap) : "look";
+      const map = f.shot.name === "chase" && f.u > 0.4 ? (state.filmMap === "look" ? "heat" : state.filmMap) : "look";
       if (map !== state.map) {
         setMap(map);
         // A cut to another shot shows the paint at once.
@@ -2083,7 +2092,7 @@ function seek(t: number, film?: number | null) {
     const tel = state.replay.seek(t);
     results.seek(Math.max(0, t));
     renderTelemetry(tel);
-    results.hushed = f?.shot.name === "chase" && f.u < 0.56;
+    results.hushed = f?.shot.name === "chase" && f.u < 0.62;
     captions(f);
     state.plots?.cursor(Math.max(0, t));
   }
@@ -2109,7 +2118,7 @@ function layers(f: Frame | null): { title: number; readings: number; summary: nu
     case "stand": return { title: 0, readings: 0, summary: 0 };
     case "wide": return { title: smoothly(0.05, 0.22, f.u) * (1 - smoothly(0.88, 0.99, f.u)), readings: 0, summary: 0 };
     case "liftoff": return { title: 0, readings: smoothly(0, 0.07, f.u), summary: 0 };
-    case "landing": return { title: 0, readings: 1 - smoothly(0.36, 0.46, f.u), summary: smoothly(0.48, 0.6, f.u) };
+    case "landing": return { title: 0, readings: 1 - smoothly(0.5, 0.58, f.u), summary: smoothly(0.6, 0.72, f.u) };
     default: return { title: 0, readings: 1, summary: 0 };
   }
 }
@@ -2131,11 +2140,13 @@ function captions(f: Frame | null) {
   show("cineTitle", k.title);
   show("cineSum", k.summary);
   $("telemetry").style.opacity = k.readings.toFixed(3);
-  $("shade").style.opacity = Math.max(k.readings, k.summary, k.title * 0.8).toFixed(3);
-  const words = [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], pace(f)].filter(Boolean).join("   ");
-  const cam = $("cineCam");
-  if (cam.textContent !== words) cam.textContent = words;
-  cam.style.opacity = f ? k.readings.toFixed(3) : "1";
+  document.body.classList.toggle("titled", k.title + k.summary > 0.002);
+}
+
+/** Which camera shows the flight now, and how fast. */
+function filmedBy(): string {
+  const f = state.film != null ? state.replay?.reel.at(state.film) ?? null : null;
+  return [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], pace(f)].filter(Boolean).join(", ");
 }
 
 /** The rocket's name over the pad, and what the flight came to, for the end. */
@@ -2152,16 +2163,18 @@ function title() {
   };
   const outs = b.events.filter((e) => e.kind.replace(/_/g, "").toLowerCase() === "recoverydevicedeployment").map((e) => e.time);
   const end = c.time?.at(-1) ?? 0;
+  summit = Math.max(1, top(c.altitude));
   const main = Math.max(...outs);
-  subtitle = [ws.geometry.motors[0]?.name, `${dist.num(ws.length, 2)} ${dist.unit()}`, "Black Rock Desert"].filter(Boolean).join("   ");
+  subtitle = [ws.geometry.motors[0]?.name, `${dist.num(ws.length, 2)} ${dist.unit()}`, "Black Rock Desert"].filter(Boolean).join(", ");
   endings = [
     ["Highest point", grouped(dist.num(top(c.altitude))), dist.unit()],
-    ["Top speed", top(c.mach).toFixed(2), "Mach"],
+    ["Top speed", `Mach ${top(c.mach).toFixed(2)}`, ""],
     ...(outs.length ? [[outs.length > 1 ? "Main opened at" : "Parachute out at", speed.num(at(main, c.speed)), speed.unit()] as [string, string, string]] : []),
     ["Landed at", speed.num(at(end - 0.05, c.speed), 1), speed.unit()],
   ];
   $("cineTitle").innerHTML = `<b>${esc(ws.name || ws.file_name)}</b><span>${esc(subtitle)}</span>`;
-  $("cineSum").innerHTML = endings.map(([n, v, u]) => `<div><span>${n}</span><b>${v}<small>${u}</small></b></div>`).join("");
+  const [first, ...rest] = endings;
+  $("cineSum").innerHTML = `<div class="top"><span>${first[0]}</span><b>${first[1]}<small>${first[2]}</small></b></div><div class="rest">${rest.map(([n, v, u]) => `<span>${n}</span><b>${v}<small>${u}</small></b>`).join("")}</div>`;
 }
 
 stage.onView = () => state.replay?.face();
@@ -2439,10 +2452,10 @@ function filmReadings(ctx: CanvasRenderingContext2D, w: number, h: number) {
   results.filmMarks(ctx, w, h, filmUnit(w, h), show.readings);
   drawWords(ctx, w, h, {
     clock: missionClock(state.clock), phase: state.clock < 0 ? "On the pad" : t.phase,
-    camera: [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], f ? pace(f) : ""].filter(Boolean).join("   "),
+    camera: [f ? f.shot.camera : CAMERA_NAMES[stage.camMode], f ? pace(f) : ""].filter(Boolean).join(", "),
     readings: [["Speed", speed.num(t.speed), speed.unit()], ["Altitude", grouped(dist.num(Math.max(0, t.altitude))), dist.unit()], ["Mach", t.mach.toFixed(2), ""], ...(Number.isFinite(g) ? [["Acceleration", g.toFixed(1), "g"] as [string, string, string]] : [])],
     title: [state.ws?.name || state.ws?.file_name || "", subtitle], summary: endings, show,
-    path: { t: b.columns.time ?? [], y: b.columns.altitude ?? [], now: state.clock, end: state.replay?.landing ?? duration(), marks: timeline.marks },
+    ladder: { now: rung(t.altitude), marks: ladder(Math.max(0, t.altitude)) },
   });
 }
 
@@ -2665,7 +2678,7 @@ $("run").addEventListener("click", runCheck);
     const now = stage.tier[0].toUpperCase() + stage.tier.slice(1);
     $("graphicsNow").textContent = stage.quality === "auto"
       ? `Now ${now}. Picked for your graphics card and turned down if frames run slow.`
-      : { low: "For older or built-in graphics. No clouds or fine shading.", medium: "Soft clouds, shading in corners.", high: "Sharper picture, fuller smoke and ground detail.", ultra: "Everything on, for strong graphics cards.", cinematic: "Drawn larger than the screen, for pictures and films. Expect it to run slowly." }[stage.quality];
+      : { low: "For older or built-in graphics. No fine shading.", medium: "Softer smoke, shading in corners.", high: "Sharper picture, fuller smoke and ground detail.", ultra: "Everything on, for strong graphics cards.", cinematic: "Drawn larger than the screen, for pictures and films. Expect it to run slowly." }[stage.quality];
   };
   sel.innerHTML = ["auto", ...TIERS].map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join("");
   sel.value = stage.quality;

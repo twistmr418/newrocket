@@ -17,10 +17,6 @@ export interface Gfx {
   aoSteps: number;
   bloom: boolean;
   fxaa: boolean;
-  /** Cloud ray-march steps; 0 draws no volumetric clouds. */
-  cloudSteps: number;
-  /** Clouds are drawn at this share of the resolution. */
-  cloudScale: number;
   /** Smoke and flame are drawn at this share of the resolution. */
   fxScale: number;
   /** Steps through the exhaust trail (0: flat puffs instead), and towards the sun from each. */
@@ -46,27 +42,27 @@ export const TIERS: Tier[] = ["low", "medium", "high", "ultra", "cinematic"];
 export const PRESETS: Record<Tier, Gfx> = {
   low: {
     tier: "low", pixelRatio: 1, supersample: 1, msaa: 2, shadowSize: 1024, aoSlices: 0, aoSteps: 0, bloom: true, fxaa: false,
-    cloudSteps: 0, cloudScale: 0.25, fxScale: 0.5, trailSteps: 36, trailLights: 1, smoke: 700, dust: 160, plumeSteps: 14, distortion: false,
+    fxScale: 0.5, trailSteps: 36, trailLights: 1, smoke: 700, dust: 160, plumeSteps: 14, distortion: false,
     groundLayers: 1, terrain: [90, 192], textureSize: 512, roundness: 64, grain: 0,
   },
   medium: {
     tier: "medium", pixelRatio: 1.25, supersample: 1, msaa: 4, shadowSize: 2048, aoSlices: 2, aoSteps: 3, bloom: true, fxaa: false,
-    cloudSteps: 20, cloudScale: 0.33, fxScale: 0.5, trailSteps: 56, trailLights: 2, smoke: 1400, dust: 320, plumeSteps: 20, distortion: true,
+    fxScale: 0.5, trailSteps: 56, trailLights: 2, smoke: 1400, dust: 320, plumeSteps: 20, distortion: true,
     groundLayers: 1, terrain: [130, 288], textureSize: 1024, roundness: 96, grain: 0,
   },
   high: {
     tier: "high", pixelRatio: 1.75, supersample: 1, msaa: 4, shadowSize: 2048, aoSlices: 2, aoSteps: 4, bloom: true, fxaa: true,
-    cloudSteps: 32, cloudScale: 0.42, fxScale: 0.5, trailSteps: 84, trailLights: 3, smoke: 2600, dust: 600, plumeSteps: 28, distortion: true,
+    fxScale: 0.5, trailSteps: 84, trailLights: 3, smoke: 2600, dust: 600, plumeSteps: 28, distortion: true,
     groundLayers: 2, terrain: [180, 384], textureSize: 1024, roundness: 128, grain: 0.004,
   },
   ultra: {
     tier: "ultra", pixelRatio: 2, supersample: 1, msaa: 4, shadowSize: 4096, aoSlices: 3, aoSteps: 5, bloom: true, fxaa: true,
-    cloudSteps: 44, cloudScale: 0.5, fxScale: 0.75, trailSteps: 110, trailLights: 4, smoke: 4200, dust: 1000, plumeSteps: 40, distortion: true,
+    fxScale: 0.75, trailSteps: 110, trailLights: 4, smoke: 4200, dust: 1000, plumeSteps: 40, distortion: true,
     groundLayers: 2, terrain: [240, 512], textureSize: 2048, roundness: 160, grain: 0.004,
   },
   cinematic: {
     tier: "cinematic", pixelRatio: 2, supersample: 1.5, msaa: 4, shadowSize: 4096, aoSlices: 4, aoSteps: 7, bloom: true, fxaa: true,
-    cloudSteps: 72, cloudScale: 0.6, fxScale: 1, trailSteps: 170, trailLights: 5, smoke: 6500, dust: 1600, plumeSteps: 56, distortion: true,
+    fxScale: 1, trailSteps: 170, trailLights: 5, smoke: 6500, dust: 1600, plumeSteps: 56, distortion: true,
     groundLayers: 2, terrain: [300, 640], textureSize: 2048, roundness: 192, grain: 0.007,
   },
 };

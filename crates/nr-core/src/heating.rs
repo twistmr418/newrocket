@@ -482,7 +482,7 @@ fn nose_shock_on_fins(design: &Design, main: &FlightBranch, nose_angle: f64) -> 
         }
         if let Some((m, frac)) = shocks.iter().find_map(|&(m, beta)| {
             let r = dx * beta.tan();
-            (r > r_body && r < r_body + span).then(|| (m, (r - r_body) / span))
+            (r > r_body && r < r_body + span).then_some((m, (r - r_body) / span))
         }) {
             out.push(format!(
                 "'{}': the nose shock crosses its leading edge at Mach {m:.2} ({:.0} % of the span out); where a shock meets a leading edge, interference heating can be several times the edge's own stagnation heating, which is not modelled",

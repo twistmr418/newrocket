@@ -102,11 +102,12 @@ def click(d, css):
     d.find_element(By.CSS_SELECTOR, css).click()
 
 def select_part(d, name):
-    for b in d.find_elements(By.CSS_SELECTOR, "#partList button"):
-        if js(d, "return arguments[0].querySelector('.nm').textContent", b) == name:
-            if b.get_attribute("aria-selected") != "true": b.click()
-            time.sleep(1); return True
-    raise Exception("no part "+name)
+    # The list is drawn again whenever a check ends, so find and click the row
+    # in one step instead of holding on to rows that may be gone.
+    hit = js(d, """const b=[...document.querySelectorAll('#partList button')].find(b=>b.querySelector('.nm').textContent===arguments[0]);
+        if(!b) return false; if(b.getAttribute('aria-selected')!=='true') b.click(); return true""", name)
+    if not hit: raise Exception("no part "+name)
+    time.sleep(1); return True
 
 def choose(d, css, value):
     js(d, "const s=document.querySelector(arguments[0]);s.value=arguments[1];s.dispatchEvent(new Event('change',{bubbles:true}))", css, value)

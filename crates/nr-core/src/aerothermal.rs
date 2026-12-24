@@ -169,33 +169,6 @@ impl ThinSkin {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn thin_skin_matches_exponential_solution() {
-        // No radiation: T(t) = Tr + (T0 − Tr) exp(−h t / C).
-        let skin = ThinSkin::new(2700.0, 897.0, 0.001, 0.0);
-        let (h, tr, t0) = (150.0, 500.0, 300.0);
-        let mut t = t0;
-        let dt = 0.01;
-        for _ in 0..1000 {
-            t = skin.step(t, dt, h, tr, 300.0);
-        }
-        let exact = tr + (t0 - tr) * (-h * 10.0 / skin.areal_capacity).exp();
-        assert!((t - exact).abs() < 1e-6, "{t} vs {exact}");
-    }
-
-    #[test]
-    fn turbulent_recovery_is_hotter_than_laminar() {
-        assert!(
-            recovery_temperature(288.15, 2.0, Regime::Turbulent)
-                > recovery_temperature(288.15, 2.0, Regime::Laminar)
-        );
-    }
-}
-
 /// Conditions at a stagnation point: behind a normal shock when supersonic.
 #[derive(Debug, Clone, Copy)]
 pub struct Stagnation {
@@ -265,4 +238,31 @@ pub fn stagnation_h(
     let h =
         c * PRANDTL.powf(-0.6) * (s.density * s.viscosity * dudx).sqrt() * crate::constants::CP_AIR;
     h * sweep.cos().max(0.0).powf(1.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thin_skin_matches_exponential_solution() {
+        // No radiation: T(t) = Tr + (T0 − Tr) exp(−h t / C).
+        let skin = ThinSkin::new(2700.0, 897.0, 0.001, 0.0);
+        let (h, tr, t0) = (150.0, 500.0, 300.0);
+        let mut t = t0;
+        let dt = 0.01;
+        for _ in 0..1000 {
+            t = skin.step(t, dt, h, tr, 300.0);
+        }
+        let exact = tr + (t0 - tr) * (-h * 10.0 / skin.areal_capacity).exp();
+        assert!((t - exact).abs() < 1e-6, "{t} vs {exact}");
+    }
+
+    #[test]
+    fn turbulent_recovery_is_hotter_than_laminar() {
+        assert!(
+            recovery_temperature(288.15, 2.0, Regime::Turbulent)
+                > recovery_temperature(288.15, 2.0, Regime::Laminar)
+        );
+    }
 }
