@@ -5,6 +5,7 @@ import { Flame } from "./gfx/flame";
 import { burnFor } from "./gfx/propellant";
 import { Canopy, Cord, Rig, type Chute } from "./gfx/recovery";
 import { Smoke, Sparks, type Puff } from "./gfx/smoke";
+import { Trail, type TrailSource } from "./gfx/trail";
 
 /** One sample of the replay. */
 export interface Telemetry {
@@ -109,6 +110,7 @@ export class Replay {
   private windAt: (h: number) => THREE.Vector2;
   private flame: Flame | null = null;
   private smoke: Smoke;
+  private trail: Trail | null = null;
   private sparks: Sparks | null = null;
   private rig: Rig | null = null;
   private chutes: Chute[] = [];
@@ -220,6 +222,19 @@ export class Replay {
       stage.haze.add(this.flame.haze);
       stage.scene.add(this.flame.light);
     }
+    if (this.flame && gfx.trailSteps) {
+      const thrustAt = col(main, "thrust");
+      const source: TrailSource = {
+        exit: (t) => new THREE.Vector3(0, 0.12 + r.nozzleY, 0).applyQuaternion(this.attitude(t)).add(this.position(t, new THREE.Vector3())),
+        speed: (t) => this.velocity(t).length(),
+        share: (t) => at(this.t, thrustAt, t) / this.maxThrust,
+        wind: this.windAt, ignition: this.ignition, burnout: this.burnout, thrust: this.maxThrust, smoke: burn.smoke, amount: burn.amount,
+      };
+      if (Trail.fits(source)) {
+        this.trail = new Trail(stage.renderer, source, stage.air, stage.fxUniforms);
+        stage.fx.add(this.trail.mesh);
+      }
+    }
     const [puffs, sparks] = this.plan(burn);
     this.smoke = new Smoke(stage.renderer, puffs, stage.air, stage.fxUniforms, this.windAt, gfx.tier === "low" ? 96 : gfx.tier === "medium" ? 128 : 256);
     stage.fx.add(this.smoke.mesh);
@@ -307,8 +322,8 @@ export class Replay {
         const t = this.ignition + (span * i) / fine;
         run.push(run[i - 1] + (Math.max(9, this.velocity(t).length()) * span) / fine);
       }
-      const n = Math.min(Math.round(g.smoke * 0.74), Math.round(run[fine] / 0.16));
-      const step = run[fine] / n;
+      const n = this.trail ? 0 : Math.min(Math.round(g.smoke * 0.74), Math.round(run[fine] / 0.16));
+      const step = run[fine] / Math.max(1, n);
       let k = 0;
       for (let i = 0; i < n; i++) {
         const s = (i + rnd()) * step;
@@ -329,7 +344,7 @@ export class Replay {
         });
       }
       // What the pad throws back: smoke rolling out over the ground, and dust off the lake bed.
-      const m = g.dust;
+      const m = this.trail ? 0 : g.dust;
       for (let i = 0; i < m; i++) {
         const t = this.ignition + Math.min(span, 1.6) * rnd() ** 1.7;
         const { p } = exit(t);
@@ -543,6 +558,12 @@ export class Replay {
     const s = this.stage;
     const h = s.renderer.domElement.height;
     this.smoke.update(this.now, s.camera, h);
+    if (this.trail) {
+      const exit = new THREE.Vector3(0, s.rocket!.nozzleY, 0).applyMatrix4(s.rocket!.group.matrixWorld);
+      this.trail.uniforms.uFlame.value.copy(this.smoke.uniforms.uFlame.value);
+      (this.trail.uniforms.uFlameCol.value as THREE.Color).copy(this.smoke.uniforms.uFlameCol.value as THREE.Color);
+      this.trail.update(this.now, exit, s.camera, h * s.gfx.fxScale, s.gfx.trailSteps, s.gfx.trailLights);
+    }
     this.sparks?.update(this.now, s.camera, h * s.gfx.fxScale);
   }
 
@@ -561,6 +582,10 @@ export class Replay {
       s.haze.remove(this.flame.haze);
       s.scene.remove(this.flame.light);
       this.flame.dispose();
+    }
+    if (this.trail) {
+      s.fx.remove(this.trail.mesh);
+      this.trail.dispose();
     }
     s.fx.remove(this.smoke.mesh);
     this.smoke.dispose();

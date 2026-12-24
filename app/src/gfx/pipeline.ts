@@ -133,11 +133,20 @@ export class Pipeline {
          v = mat3(1.19687900512017,-0.0528968517574562,-0.0529716355144438,-0.0980208811401368,1.15190312990417,-0.0980434501171241,-0.0990297440797205,-0.0989611768448433,1.15107367264116)*v;
          return pow(clamp(v,0.0,1.0),vec3(2.2)); }
        float n21(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+       float farOff(vec2 u){ return near*far/(far-texture2D(tDepth,u).r*(far-near)); }
+       // Smoke is drawn smaller than the picture. Mix only samples that lie as far off as this point does,
+       // so it doesn't bleed over, or shrink back from, the edges of solid things.
+       vec4 smoke(vec2 uv){
+         vec4 c = texture2D(tFx,uv); if (fxPx.y < px.y*1.1) return c;
+         vec2 k = fxPx*1.5; if (max(c.a,c.r)+texture2D(tFx,uv+k).a+texture2D(tFx,uv-k).a+texture2D(tFx,uv+vec2(k.x,-k.y)).a+texture2D(tFx,uv+vec2(-k.x,k.y)).a < 0.0005) return c;
+         vec2 at = uv/fxPx-0.5, i = floor(at+0.5); float z = farOff(uv); vec4 s = vec4(0.0); float w = 0.0;
+         for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 n = i+vec2(x,y), d = n-at; vec2 u = (n+0.5)*fxPx; float g = exp(-dot(d,d)*1.1)/(0.02+min(1.0,abs(farOff(u)-z)/z*12.0)); s += texture2D(tFx,u)*g; w += g; }
+         return s/w; }
        void main(){
          vec2 uv = vUv; if (useHaze > 0.5) uv += texture2D(tHaze,vUv).rg;
          vec4 c = texture2D(tScene,uv); float graded = clamp(c.a,0.0,1.0);
          if (useAo > 0.5) { float a = texture2D(tAo,uv).r; vec3 al = clamp(c.rgb*0.5,0.0,0.8); c.rgb *= mix(vec3(1.0),max(vec3(a),((a*(al*2.0404-0.3324)+(-al*4.7951+0.6417))*a+(al*2.7552+0.6903))*a),mix(0.55,0.92,graded)); }
-         vec4 e = texture2D(tFx,uv);
+         vec4 e = smoke(uv);
          vec3 g = texture2D(tBloom,uv).rgb;
          vec2 q = (vUv-0.5)*vec2(px.y/px.x,1.0); float vig = 1.0-vignette*smoothstep(0.25,1.05,length(q));
          vec3 lit = agx(((c.rgb*(1.0-e.a)+e.rgb)*exposure*vig)+g*bloom);
@@ -294,6 +303,9 @@ export class Pipeline {
     f.outline.value = this.outlineOn ? 1 : 0;
     f.outlineWidth.value = 1.5 * Math.max(1, this.h / Math.max(1, r.domElement.clientHeight || this.h));
     f.px.value.set(1 / this.w, 1 / this.h);
+    f.fxPx.value.set(1 / this.fxRt.width, 1 / this.fxRt.height);
+    f.near.value = camera.near;
+    f.far.value = camera.far;
     f.exposure.value = this.exposure;
     f.bloom.value = this.gfx.bloom ? this.bloom : 0;
     f.vignette.value = this.vignette;

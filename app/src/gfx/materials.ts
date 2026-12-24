@@ -123,6 +123,10 @@ export class ResultStyle {
     /** The sheltered side: the wind meets the rocket on +x. */
     uDeflDir: { value: new THREE.Vector3(-1, 0, 0) },
     uLen: { value: 1 },
+    /** Turns the light falling on a white surface into display brightness (1 in full sun). */
+    uLight: { value: 0.4 },
+    /** How strongly light and shade shape the result colours: 1 in flight, gentler where the colours are read closely. */
+    uRelief: { value: 0.6 },
   };
   ramp(r: Ramp) {
     this.uniforms.uRamp.value = rampTexture(r);
@@ -139,6 +143,8 @@ export interface PartUniforms {
   /** 1 solid to 0 gone, as a fine dissolve. */
   uFade: THREE.IUniform<number>;
   uToRocket: THREE.IUniform<THREE.Matrix4>;
+  /** 1 for round parts, 0 for flat ones, which get no strip of light. */
+  uRound: THREE.IUniform<number>;
   /** Magnified deflection of a fin's tip, m. */
   uFinDefl: THREE.IUniform<number>;
 }
@@ -158,6 +164,7 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
     uFlat: { value: new THREE.Vector4(0, 0, 0, 0) },
     uFade: { value: 1 },
     uToRocket: { value: new THREE.Matrix4() },
+    uRound: { value: 1 },
     uFinDefl: { value: 0 },
   };
   m.userData.u = u;
@@ -169,13 +176,14 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
         "#include <common>",
         `#include <common>
          attribute vec2 aM; attribute float aVal; attribute float aDepth; attribute vec2 aGrid; attribute float aFin;
-         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas;
+         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong;
          uniform sampler2D uDefl; uniform float uDeflOn; uniform vec3 uDeflDir; uniform float uLen; uniform mat4 uToRocket; uniform float uFinDefl;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
          vM = aM; vHas = aVal > -1e29 ? 1.0 : 0.0; vVal = aVal > -1e29 ? aVal : 0.0; vGrid = aGrid;
+         vAxis = (modelViewMatrix*vec4(uToRocket[0][1],uToRocket[1][1],uToRocket[2][1],0.0)).xyz; vAlong = (uToRocket*vec4(position,1.0)).y/uLen;
          if (uDeflOn > 0.0) {
            vec3 rp = (uToRocket*vec4(transformed,1.0)).xyz; vec2 w = texture2D(uDefl,vec2(1.0-rp.y/uLen,0.5)).rg*uDeflOn;
            vec3 sh = uDeflDir*w.x + vec3(0.0,1.0,0.0)*dot(rp,uDeflDir)*w.y;
@@ -186,7 +194,8 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
       .replace(
         "#include <common>",
         `#include <common>
-         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas;
+         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong;
+         uniform float uLight; uniform float uRelief; uniform float uRound; float gData;
          uniform sampler2D uDetail; uniform vec2 uTile; uniform vec3 uAmt; uniform vec4 uFlat; uniform float uFade;
          uniform float uData; uniform vec2 uRange; uniform float uLog; uniform sampler2D uRamp; uniform float uBands; uniform float uIso; uniform float uMesh;
          vec4 gDet;
@@ -196,20 +205,24 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
         "#include <color_fragment>",
         `#include <color_fragment>
          if (uFade < 0.999) { float n = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))); if (n > uFade) discard; }
-         gDet = texture2D(uDetail,vM/uTile); diffuseColor.rgb *= mix(1.0,gDet.b*2.0,uAmt.y);`,
+         gDet = texture2D(uDetail,vM/uTile); diffuseColor.rgb *= mix(1.0,gDet.b*2.0,uAmt.y);
+         // Results sweep over the rocket from the nose back. Under them the part is lit as plain
+         // white, so the scene's own sun, shadows and flame give the colours their shape.
+         gData = uData <= 0.0 ? 0.0 : uData >= 1.0 ? 1.0 : smoothstep(0.0,0.03,uData*1.16-0.05-(1.0-vAlong)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(1.0),gData);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-         roughnessFactor = clamp(roughnessFactor*(1.0+(gDet.a-0.5)*1.6*uAmt.z),0.03,1.0);`,
+         roughnessFactor = clamp(roughnessFactor*(1.0+(gDet.a-0.5)*1.6*uAmt.z),0.03,1.0); roughnessFactor = mix(roughnessFactor,0.34,gData);`,
       )
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\n metalnessFactor *= 1.0-gData;")
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
          vec3 gT = vec3(0.0), gB = vec3(0.0);
          { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vM), s1 = dFdy(vM); vec3 N = normal; vec3 a = cross(q1,N), b = cross(N,q0);
            gT = a*s0.x+b*s1.x; gB = a*s0.y+b*s1.y; float dm = max(dot(gT,gT),dot(gB,gB)); float k = dm == 0.0 ? 0.0 : inversesqrt(dm); gT *= k; gB *= k;
-           vec2 dn = (gDet.rg*2.0-1.0)*uAmt.x*faceDirection; normal = normalize(normal+gT*dn.x+gB*dn.y); }`,
+           vec2 dn = (gDet.rg*2.0-1.0)*uAmt.x*faceDirection*(1.0-0.75*gData); normal = normalize(normal+gT*dn.x+gB*dn.y); }`,
       )
       .replace(
         "#include <clearcoat_normal_fragment_maps>",
@@ -221,7 +234,7 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
-         if (uData > 0.001) {
+         if (gData > 0.0) {
            vec3 dc; float has = step(0.999,vHas);
            if (uFlat.w > 0.5) { dc = uFlat.rgb; has = 1.0; }
            else {
@@ -229,14 +242,25 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
              v = clamp(v,0.0,1.0); float vb = v;
              if (uBands > 0.5) { float k = v*uBands, f = fwidth(k); float b = floor(k); vb = (b+smoothstep(1.0-min(f,0.5),1.0,k-b)+0.5)/uBands; vb = clamp(vb,0.5/uBands,1.0-0.5/uBands); }
              dc = texture2D(uRamp,vec2(vb*0.99609+0.00195,0.5)).rgb;
-             if (uIso > 0.5) { float k = v*max(uBands,10.0); float f = max(fwidth(k),1e-5); float ln = 1.0-smoothstep(0.4,1.3,abs(fract(k-0.5)-0.5)/f); dc *= 1.0-ln*0.42*step(f,0.45); }
+             if (uIso > 0.5) { float k = v*max(uBands,10.0); float f = max(fwidth(k),1e-5); float ln = 1.0-smoothstep(0.4,1.3,abs(fract(k-0.5)-0.5)/f); dc *= 1.0-ln*0.55*step(f,0.45); }
            }
            // No result here: plain grey with a fine hatch.
            if (has < 0.5) { float h = fract((gl_FragCoord.x+gl_FragCoord.y)/9.0); dc = mix(vec3(0.330),vec3(0.420),smoothstep(0.45,0.55,h)); }
            if (uMesh > 0.0) { float g = gridLine(vGrid,0.55)*uMesh; dc = mix(dc,dc*0.28,g*0.8); }
-           // Just enough shading to read the shape: the hue stays the legend's.
-           float f = clamp(dot(nonPerturbedNormal,normalize(vec3(0.25,0.35,1.0))),0.0,1.0); dc *= 0.70+0.32*f;
-           gl_FragColor.rgb = mix(gl_FragColor.rgb,dc,uData); gl_FragColor.a = mix(gl_FragColor.a,0.0,uData);
+           // Light and shade, without tinting the legend's hue: how much light a white surface gets here.
+           vec3 W = vec3(0.30,0.59,0.11); float li = dot(totalDiffuse,W)*uLight; float sh = 0.30+0.80*(1.0-exp(-1.9*li));
+           // Turned away from the eye across the body's axis, the colour falls off to a dark edge, and a
+           // strip light runs the length of it. Both are worked out across the axis, so they hold in steep views.
+           vec3 A = normalize(vAxis), N = normalize(nonPerturbedNormal), V = normalize(vViewPosition);
+           vec3 np = N-A*dot(N,A), vp = V-A*dot(V,A); float across = length(np)*uRound; np /= max(length(np),1e-3); vp /= max(length(vp),1e-3);
+           float turn = mix(dot(N,V),dot(np,vp),smoothstep(0.35,0.7,across)); float rim = mix(0.26,1.10,pow(clamp(turn,0.0,1.0),1.05));
+           vec3 l2 = normalize(vp+vec3(-0.75,0.35,0.0)); vec3 hv = l2+vp; hv = normalize(hv-A*dot(hv,A)); float g = max(0.0,dot(np,hv))*smoothstep(0.35,0.7,across);
+           float shade = mix(1.0,sh*rim,uRelief); dc *= shade;
+           float gloss = dot(totalSpecular,W)*uLight;
+           dc += (vec3(1.0,0.96,0.90)*(0.85*pow(g,170.0)+min(gloss*0.9,mix(0.18,0.7,uRound)))+dc*0.75*pow(g,14.0))*uRelief*step(0.5,has);
+           // The front of the sweep, a thin warm edge.
+           float edge = uData < 1.0 ? gData*(1.0-smoothstep(0.03,0.075,uData*1.16-0.05-(1.0-vAlong))) : 0.0; dc += vec3(1.0,0.62,0.30)*edge*0.9;
+           gl_FragColor.rgb = mix(gl_FragColor.rgb,dc,gData); gl_FragColor.a = mix(gl_FragColor.a,0.0,gData);
          }`,
       )
       .replace("#include <tonemapping_fragment>", "")

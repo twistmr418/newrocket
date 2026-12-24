@@ -120,9 +120,11 @@ export class Sky {
             float up = 9000.0-cameraPosition.y;
             if (d.y > 0.03 && up > 0.0) {
               vec2 q = (cameraPosition.xz+d.xz/d.y*up)*0.000035+uWind*uTime*0.0002; q = mat2(0.86,0.5,-0.5,0.86)*q;
-              vec2 bend = vec2(fbm(q*1.3,3),fbm(q*1.3+4.1,3))-0.5; float veil = smoothstep(0.46,0.84,fbm(q*0.6+2.0,4));
+              vec2 bend = vec2(fbm(q*1.3,3),fbm(q*1.3+4.1,3))-0.5; float veil = smoothstep(0.50,0.90,fbm(q*0.6+2.0,4));
               float comb = fbm((q+bend*0.30)*vec2(1.7,8.5),7); float k = smoothstep(0.36,0.86,comb)*veil*smoothstep(0.03,0.22,d.y)*0.62;
-              vec3 ice = uSunColour*(0.085+0.24*pow(max(s,0.0),6.0))+c*0.55; c = mix(c,ice,k*(1.0-uNight*0.8));
+              // Thin ice cloud: it hardly dims the sky behind, and the sun up there is whiter than on the ground.
+              vec3 high = mix(uSunColour,vec3(dot(uSunColour,vec3(0.21,0.72,0.07))),0.65);
+              c = mix(c,c*0.82+high*(0.13+0.24*pow(max(s,0.0),6.0)),k*(1.0-uNight*0.8));
             }
             if (uNight > 0.01 && d.y > 0.0) {
               vec3 q = d*260.0; vec3 i = floor(q); vec3 h = h33(i); float m = h31(i+3.7);

@@ -53,7 +53,7 @@ body { display: grid; grid-template: 46px minmax(0, 1fr) auto / auto minmax(0, 1
 .bar { grid-area: 1 / 1 / 2 / 4; }
 .left { grid-area: 2 / 1 / 4 / 2; }
 .right { grid-area: 2 / 3 / 4 / 4; }
-.view { grid-area: 2 / 2 / 3 / 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #cfd6dc; }
+.view { grid-area: 2 / 2 / 3 / 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; container: view / inline-size; background: #cfd6dc; }
 .dock { grid-area: 3 / 2 / 4 / 3; }
 #stage { position: absolute; inset: 0; }
 #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -230,7 +230,12 @@ details.assume ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; 
 
 /* Flight instruments over the scene. */
 .telemetry { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 120px);
-  display: flex; flex-wrap: wrap; justify-content: center; background: var(--over); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 1px 3px rgba(20,22,30,.12); pointer-events: none; }
+  display: flex; justify-content: center; background: var(--over); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 1px 3px rgba(20,22,30,.12); pointer-events: none; }
+/* Frame rate, on the picture itself. */
+.fps { position: absolute; z-index: 3; right: 14px; bottom: 12px; color: #fff; font-size: 12.5px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55); pointer-events: none; }
+.fps b { font-size: 16px; font-weight: 650; }
+.fps span { margin-left: 10px; opacity: 0.85; }
+body.filming .fps { visibility: hidden; }
 .telemetry .readout { padding: 7px 15px 6px; min-width: 84px; }
 .telemetry .readout + .readout { border-left: 1px solid var(--line); }
 .telemetry .readout b { font-size: 23px; }
@@ -238,6 +243,16 @@ details.assume ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; 
 .telemetry .readout span { font-size: 11.5px; }
 .telemetry .phase { min-width: 122px; }
 .telemetry .phase b { white-space: nowrap; }
+.telemetry .readout span { white-space: nowrap; }
+/* A narrow picture keeps the readings on one line. */
+@container view (max-width: 760px) {
+  .telemetry .readout { padding: 6px 9px 5px; min-width: 0; }
+  .telemetry .readout b { font-size: 18px; }
+  .telemetry .readout b small { font-size: 11px; }
+  .telemetry .readout span { font-size: 10.5px; }
+  .telemetry .phase { min-width: 96px; }
+}
+@container view (max-width: 540px) { .telemetry { flex-wrap: wrap; } .fps { display: none; } }
 
 .colouring { position: absolute; z-index: 3; left: 12px; bottom: 12px; top: 12px; width: 236px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; pointer-events: none; }
 .colouring > * { pointer-events: auto; }
@@ -523,17 +538,19 @@ button.link { padding: 0; border: 0; color: var(--accent); text-decoration: unde
 .launch-fields .unit-input { width: 140px; }
 
 /* The director's stop: what this moment is, and the way on. */
-.moment { position: absolute; z-index: 4; top: 82px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 18px;
-  width: min(620px, calc(100% - 32px)); padding: 12px 14px 12px 16px;
+.moment { position: absolute; z-index: 4; bottom: 12px; right: 12px; display: flex; align-items: center; gap: 18px;
+  width: min(540px, calc(100% - 272px)); padding: 12px 14px 12px 16px;
   background: var(--over);
   border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-md); box-shadow: var(--shadow);
   animation: moment-in .35s cubic-bezier(.2,.8,.2,1); }
+@container view (max-width: 620px) { .moment { top: 82px; bottom: auto; width: calc(100% - 24px); } }
 .moment[hidden] { display: none; }
 .moment div { display: flex; flex-direction: column; gap: 3px; }
 .moment b { font: 600 20px/1.1 var(--readout); }
 .moment span { color: var(--ink-2); font-size: 13px; line-height: 1.4; }
 .moment button { flex: none; }
-@keyframes moment-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+@keyframes moment-in { from { opacity: 0; transform: translateY(6px); } }
+.view:has(.moment:not([hidden])) .fps { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .moment { animation: none; } }
 .land-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 6px; color: var(--ink-2); font-size: 13px; }
 .land-field .unit-input { width: 110px; }

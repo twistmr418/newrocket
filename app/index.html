@@ -50,8 +50,10 @@
         <button id="addMotors" class="ghost lead" title="RASP .eng, RockSim .rse or OpenRocket's motors.db">Add motor thrust curves…</button>
         <label class="num"><span>Graphics</span><select id="graphics"></select></label>
         <small class="pop-note" id="graphicsNow"></small>
+        <label class="switch"><input type="checkbox" id="showFps"><span>Show frame rate</span><small>Frames drawn each second in a flight. 60 is as smooth as most screens show.</small></label>
         <label class="num"><span>Units</span><select id="units"><option value="metric">Metric: mm, m, g, °C</option><option value="imperial">Imperial: in, ft, oz, °F</option></select></label>
         <label class="num"><span>Factor of safety</span><input type="number" id="fs" min="1" max="5" step="0.1" value="1.5"></label>
+        <small class="pop-note">Launch site: Black Rock Desert, Nevada. Contains modified Copernicus Sentinel data 2026. Heights: AWS Terrain Tiles (USGS 3DEP, SRTM).</small>
       </div>
     </details>
     <button id="run" class="primary" disabled>Run check</button>
@@ -61,6 +63,7 @@
   <main id="view" class="view">
     <div id="stage" aria-label="3D view of the rocket"></div>
     <div class="telemetry" id="telemetry" hidden></div>
+    <div class="fps" id="fps" aria-live="off" hidden></div>
     <div class="moment" id="moment" role="status" hidden></div>
     <div class="colouring">
       <div id="legend" class="legend" hidden></div>

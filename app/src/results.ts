@@ -482,6 +482,9 @@ export class Results {
     }
     const w = this.stage.host.clientWidth;
     const h = this.stage.host.clientHeight;
+    // Tags stay below the flight readings.
+    const bar = document.getElementById("telemetry");
+    const ceiling = bar && !bar.hidden ? bar.offsetTop + bar.offsetHeight + 6 : 6;
     const put: { tag: Tag; x: number; y: number; behind: boolean }[] = [];
     // Tags sit to the side of the rocket as it is drawn.
     const base = this.stage.toScreen(new THREE.Vector3(0, 0, 0).applyMatrix4(r.group.matrixWorld));
@@ -516,7 +519,7 @@ export class Results {
     if (Math.abs(axis.y) > 0.5) {
       for (const p of put) p.tag.side = p.x > x1 - 150 || (p.tag === this.endTags.min && p.x > x0 + 170) ? -1 : 1;
       for (const side of [1, -1]) {
-        let floor = 6;
+        let floor = ceiling;
         for (const p of put.filter((q) => q.tag.side === side).sort((a, b) => a.y - b.y)) {
           const [bw, tall] = [p.tag.box.offsetWidth, p.tag.box.offsetHeight || 24];
           const y = Math.min(h - tall - 6, Math.max(floor, p.y - 26 - tall / 2));
@@ -531,7 +534,7 @@ export class Results {
       const [bw, tall] = [p.tag.box.offsetWidth, p.tag.box.offsetHeight || 24];
       const x = Math.max(x0, Math.min(x1 - bw, p.x + 14));
       const reach = r.radius * (h / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov) / 2) * eye.distanceTo(this.stage.controls.target)));
-      const free = (y: number) => y > 6 && y + tall < h - 6 && taken.every(([a, b, c, d]) => x + bw < a || x > c || y + tall < b || y > d);
+      const free = (y: number) => y > ceiling && y + tall < h - 6 && taken.every(([a, b, c, d]) => x + bw < a || x > c || y + tall < b || y > d);
       const up = p.tag === this.endTags.min ? 1 : -1;
       const tries = [0, 1, 2, 3].flatMap((k) => [up, -up].map((s) => (s < 0 ? p.y - reach - 30 - tall - k * 30 : p.y + reach + 30 + k * 30)));
       const y = tries.find(free) ?? tries[0];
