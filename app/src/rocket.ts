@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { DetailMaps } from "./gfx/bake";
 import { ghostMaterial, LOOKS, lookFor, NO_VALUE, paintOver, partMaterial, ResultStyle, type Look, type PartUniforms } from "./gfx/materials";
+import { makeLivery, painted, type Livery } from "./gfx/livery";
 import { OUTLINE_LAYER } from "./gfx/pipeline";
 import { dress, finSolid, railButton, sectionFace, shell, sleeve, turn as turnRuns, wall, type TurnPoint } from "./gfx/solids";
 import { hardware, type Hardware } from "./hardware";
@@ -25,6 +26,8 @@ interface PartMesh {
   internal: boolean;
   mat: THREE.MeshPhysicalMaterial;
   u: PartUniforms;
+  /** The surface it wears for the flight, when the design has no paint of its own. */
+  coat?: { mat: THREE.MeshPhysicalMaterial; u: PartUniforms };
   /** Where it sits in the assembled rocket. */
   home: THREE.Vector3;
   /** How it moves when taken apart: along the rocket (y), then outwards. */
@@ -378,6 +381,36 @@ export class Rocket {
     const circ = mesh.geometry.userData.circ as number | undefined;
     if (circ) (mat.userData.u as PartUniforms).uTile.value.x = circ / Math.max(1, Math.round(circ / look.tile[0]));
     return mat;
+  }
+
+  private livery: Livery | null = null;
+  private dressed = false;
+
+  /** Put the flight paint on, or take it off again. `turn`: which way its lettering faces, rad. */
+  setLivery(on: boolean, turn = 0, width = 4096) {
+    this.style.uniforms.uTurn.value = turn;
+    on &&= !painted(this.geo);
+    if (on === this.dressed) return;
+    this.dressed = on;
+    if (on) this.livery ??= makeLivery(this.geo, width);
+    for (const pm of this.meshes) {
+      const p = pm.part;
+      if (pm.internal || p.offsets || p.appearance || !(p.shape === "body" || p.shape === "fins")) continue;
+      if (on && !pm.coat) {
+        const mat = partMaterial({ ...LOOKS.gelcoat, color: "#ffffff", tint: 0.5, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.08 }, this.details, this.style, this.livery);
+        mat.side = pm.mat.side;
+        // Everything but the surface itself is shared, so results, fades and bends carry over.
+        const own = mat.userData.u as PartUniforms;
+        const u: PartUniforms = { ...pm.u, uDetail: own.uDetail, uTile: own.uTile, uAmt: own.uAmt };
+        Object.assign(own, u);
+        pm.coat = { mat, u: own };
+      }
+      if (!pm.coat) continue;
+      [pm.mat, pm.coat.mat] = [pm.coat.mat, pm.mat];
+      [pm.u, pm.coat.u] = [pm.coat.u, pm.u];
+      pm.mesh.material = pm.mat;
+    }
+    this.refreshVisibility();
   }
 
   /** Room for results on every vertex (filled when a check is shown). */
@@ -1117,6 +1150,9 @@ export class Rocket {
       } else {
         [lo, hi] = heatSpan(t == null ? scene.peak_range : scene.temperature_range);
         if (t == null && min < lo) lo = min;
+        // Whole tens of degrees at both ends, so the scale reads at a glance and holds still.
+        const ten = (k: number, up: (v: number) => number) => up((k - 273.15) / 10 - (up === Math.ceil ? 1e-6 : -1e-6)) * 10 + 273.15;
+        [lo, hi] = [ten(lo, Math.floor), ten(hi, Math.ceil)];
       }
     } else if (this.stressQuantity === "share") {
       this.style.ramp(STRESS);
@@ -1501,6 +1537,42 @@ export class Rocket {
     return { min: out(best.min, s.min), max: out(best.max, s.max) };
   }
 
+  /** End the sweep of the result colours at once. */
+  settle() {
+    this.style.uniforms.uData.value = this.dataWant;
+  }
+
+  /** The highest reading on each of these parts, at the point that faces `eye`. */
+  peaks(parts: number[], eye: THREE.Vector3): Extreme[] {
+    const out: Extreme[] = [];
+    const [toEye, n, p] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (const index of parts) {
+      const list = this.meshes.filter((pm) => pm.part.index === index && pm.want === 1);
+      const value = this.spanOf(index)?.[1];
+      if (value == null) continue;
+      let best: [THREE.Mesh, number, number] | null = null;
+      for (const { mesh } of list) {
+        const g = mesh.geometry;
+        const val = (g.getAttribute("aVal") as THREE.BufferAttribute).array as Float32Array;
+        const local = mesh.worldToLocal(eye.clone());
+        for (let i = 0; i < val.length; i++) {
+          if (val[i] < value - Math.max(1e-9, Math.abs(value) * 1e-4)) continue;
+          p.fromBufferAttribute(g.getAttribute("position") as THREE.BufferAttribute, i);
+          const face = n.fromBufferAttribute(g.getAttribute("normal") as THREE.BufferAttribute, i).dot(toEye.copy(local).sub(p).normalize());
+          if (!best || face > best[2]) best = [mesh, i, face];
+        }
+      }
+      if (!best) continue;
+      const g = best[0].geometry;
+      out.push({
+        value, part: index, mesh: best[0],
+        local: new THREE.Vector3().fromBufferAttribute(g.getAttribute("position") as THREE.BufferAttribute, best[1]),
+        normal: new THREE.Vector3().fromBufferAttribute(g.getAttribute("normal") as THREE.BufferAttribute, best[1]),
+      });
+    }
+    return out;
+  }
+
   /** Highest and lowest value now shown on one part. */
   spanOf(index: number): [number, number] | null {
     let [lo, hi] = [Infinity, -Infinity];
@@ -1612,6 +1684,8 @@ export class Rocket {
         x.dispose();
       }
     });
+    for (const pm of this.meshes) pm.coat?.mat.dispose();
+    this.livery?.map.dispose();
     this.deflTex?.dispose();
   }
 }

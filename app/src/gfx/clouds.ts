@@ -37,17 +37,17 @@ export class Clouds {
       vertexShader: VERT,
       fragmentShader: `
         precision highp sampler3D;
-        varying vec2 vUv; uniform sampler3D uNoise; uniform vec2 uDrift; uniform mat4 uInvProj; uniform mat4 uInvView; uniform mat4 uPrev; uniform sampler2D uHist; uniform float uFrame; uniform float uKeep; uniform vec3 uCam; uniform float uAmb; uniform float uTime;
+        varying vec2 vUv; uniform vec2 uDrift; uniform mat4 uInvProj; uniform mat4 uInvView; uniform mat4 uPrev; uniform sampler2D uHist; uniform float uFrame; uniform float uKeep; uniform vec3 uCam; uniform float uAmb; uniform float uTime;
         ${NOISE} ${SKY_LOOKUP} ${AERIAL} ${COVER}
         const float B = ${CLOUD_BASE.toFixed(1)}; const float TT = ${CLOUD_TOP.toFixed(1)};
         float density(vec3 p, bool full){
           float h = (p.y-B)/(TT-B); if (h < 0.0 || h > 1.0) return 0.0;
-          float c = cloudCover(p.xz,uDrift); if (c < 0.01) return 0.0;
+          float c = cloudCover(p.xz,uDrift); if (c < 0.03) return 0.0;
           // Flat bases, domed tops that are taller where the cover is thick.
-          float top = mix(0.28,1.0,c); float prof = smoothstep(0.0,0.09,h)*smoothstep(top,top*0.45,h);
-          vec3 q = p+vec3(uDrift.x,0.0,uDrift.y); vec4 n = texture(uNoise,q*vec3(0.00092,0.00125,0.00092)); float body = n.g*0.62+n.r*0.38;
-          float d = body*0.98+c*0.70+prof*0.42-1.16; if (d <= -0.12) return 0.0;
-          if (full) { vec4 m = texture(uNoise,q*0.0052+vec3(0.0,uTime*0.0016,0.0)); float e = m.g*0.55+m.b*0.45; e = e*0.72+texture(uNoise,q*0.0125).g*0.28; d -= (1.0-e)*0.30*(1.0-smoothstep(0.05,0.5,d)); } else d -= 0.10;
+          float top = 0.10+c*0.88; float prof = smoothstep(0.0,0.07,h)*(1.0-smoothstep(top*0.45,top,h));
+          vec3 q = p+vec3(uDrift.x,0.0,uDrift.y); vec4 n = texture(uNoise,q*vec3(0.00092,0.00125,0.00092)); float body = (n.g-0.063)*0.62+n.r*0.38;
+          float d = body*0.98+c*0.70+prof*0.42-1.20; if (d <= -0.12) return 0.0;
+          if (full) { vec4 m = texture(uNoise,q*0.0052+vec3(0.0,uTime*0.0016,0.0)); float e = m.g*0.55+m.b*0.45; e = e*0.72+texture(uNoise,q*0.019).b*0.28-0.05; d -= (1.0-e)*0.30*(1.0-smoothstep(0.05,0.5,d)); } else d -= 0.10;
           return clamp(d*3.2,0.0,1.0)*smoothstep(0.0,0.05,prof); }
         float hg(float c, float g){ return (1.0-g*g)/(12.566*pow(1.0+g*g-2.0*g*c,1.5)); }
         void main(){
@@ -56,11 +56,11 @@ export class Clouds {
           float t0, t1;
           if (abs(d.y) < 0.004) d.y = d.y < 0.0 ? -0.004 : 0.004;
           float ta = (B-o.y)/d.y, tb = (TT-o.y)/d.y; t0 = max(0.0,min(ta,tb)); t1 = max(ta,tb);
-          float LIM = 52000.0;
+          float LIM = 30000.0;
           if (t1 > 0.0 && t0 < LIM) {
             t1 = min(t1,min(LIM,t0+15000.0)); float ds = (t1-t0)/float(STEPS);
             float j = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+uFrame*0.618034);
-            float ca = dot(d,uSunDir); float ph = mix(hg(ca,0.72),hg(ca,-0.18),0.45)+0.035;
+            float ca = dot(d,uSunDir);
             vec3 sky = skyView(vec3(0.0,1.0,0.0))*0.9+skyView(normalize(vec3(-uSunDir.x,0.25,-uSunDir.z)))*0.6; vec3 gnd = uSunColour*max(uSunDir.y,0.0)*0.06;
             vec3 L = vec3(0.0); float T = 1.0, tm = 0.0, wm = 0.0;
             // Long strides through clear air; on meeting cloud, step back and go finely.
@@ -70,8 +70,9 @@ export class Clouds {
               if (!fine) { t = max(t0,t-ds)+ds*0.2*j; st = ds*0.2; clear = 0; continue; }
               clear = 0;
               float od = 0.0; for (int s = 0; s < 5; s++) { float l = 28.0*pow(1.9,float(s)); od += density(p+uSunDir*l,s < 2)*l*0.9; }
-              float sg = 0.021; float bt = exp(-od*sg)*0.75+exp(-od*sg*0.22)*0.25; float powder = 1.0-exp(-k*9.0);
-              float h = (p.y-B)/(TT-B); vec3 S = uSunColour*bt*ph*4.6*mix(powder,1.0,0.45)+(sky*(0.35+0.65*h)+gnd*(1.0-h))*0.62*uAmb+vec3(0.0015,0.002,0.0035);
+              float sg = 0.021; // Light that has bounced more spreads wider and reaches deeper.
+              float bt = 0.0, aa = 1.0, bk = 1.0, g = 1.0; for (int b = 0; b < 4; b++) { bt += aa*mix(hg(ca,0.74*g),hg(ca,-0.15*g),0.45)*exp(-od*sg*bk); aa *= 0.60; bk *= 0.36; g *= 0.5; }
+              float h = (p.y-B)/(TT-B); vec3 S = uSunColour*bt*1.8+(sky*(0.35+0.65*h)+gnd*(1.0-h))*0.62*uAmb+vec3(0.0015,0.002,0.0035);
               float a = 1.0-exp(-k*sg*st); L += T*a*S; tm += T*a*t; wm += T*a; T *= 1.0-a; if (T < 0.015) { T = 0.0; break; } t += st; }
             if (wm > 0.0) { float tt = tm/wm; float al = 1.0-T; vec3 c = aerial(L/al,o+d*tt,o); float far = smoothstep(LIM,LIM*0.45,tt); L = c*al*far; T = 1.0-al*far; }
             outc = vec4(L,T);

@@ -62,14 +62,18 @@
 
   <main id="view" class="view">
     <div id="stage" aria-label="3D view of the rocket"></div>
+    <div class="shade" id="shade" hidden></div>
     <div class="telemetry" id="telemetry" hidden></div>
+    <div class="cine-head" id="cineHead" hidden><button id="cineOff" class="controls" title="Parts, plots and settings beside the picture (Tab)">Show panels</button><span id="cineCam"></span></div>
+    <div class="cine-title" id="cineTitle" hidden></div>
+    <div class="cine-title cine-sum" id="cineSum" hidden></div>
     <div class="fps" id="fps" aria-live="off" hidden></div>
     <div class="moment" id="moment" role="status" hidden></div>
     <div class="colouring">
       <div id="legend" class="legend" hidden></div>
       <div class="modes maps" id="maps" role="radiogroup" aria-label="Colour the rocket by" hidden>
         <button role="radio" data-map="look" aria-checked="true" title="The parts' own colours and finishes (1)">Look</button>
-        <button role="radio" data-map="heat" aria-checked="false" title="Temperature and heat flux from the check (2)">Heat</button>
+        <button role="radio" data-map="heat" aria-checked="false" title="Temperature and heat flux from the check (2)">Temperature</button>
         <button role="radio" data-map="stress" aria-checked="false" title="Stress, strength used and deflection from the check (3)">Stress</button>
         <button role="radio" data-map="verdict" aria-checked="false" title="Pass, marginal, fail or no data for each part (4)">Verdict</button>
       </div>
@@ -104,8 +108,8 @@
         <button role="radio" data-mode="landings" aria-checked="false" title="Will it land in your field? Flies the design 100 times with gusts, rail aim and build spreads and maps where each lands">Recovery area</button>
       </div>
       <div class="modes cams" role="radiogroup" aria-label="Camera" hidden>
-        <button role="radio" data-cam="director" aria-checked="true" title="Watches the launch from the ground, flies up beside the rocket, stops at the hardest moment so you can look around, then fast-forwards the descent (C for the next camera)">Director</button>
-        <button role="radio" data-cam="cinematic" aria-checked="false" title="The flight cut together like launch coverage, a new camera for each stage (C for the next camera)">Cinematic</button>
+        <button role="radio" data-cam="cinematic" aria-checked="true" title="The flight as a short film: a camera for each stage, in slow motion where things happen fast (C for the next camera)">Cinematic</button>
+        <button role="radio" data-cam="director" aria-checked="false" title="Watches the launch from the ground, flies up beside the rocket, stops at the hardest moment so you can look around, then fast-forwards the descent (C for the next camera)">Director</button>
         <button role="radio" data-cam="range" aria-checked="false" title="A tracking camera with a long lens beside the pad (C for the next camera)">Ground</button>
         <button role="radio" data-cam="chase" aria-checked="false" title="Ride along with the rocket; drag to look around (C for the next camera)">Chase</button>
         <button role="radio" data-cam="onboard" aria-checked="false" title="A camera on the airframe, looking back past the fins (C for the next camera)">Onboard</button>

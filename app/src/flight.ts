@@ -6,6 +6,7 @@ import { burnFor } from "./gfx/propellant";
 import { Canopy, Cord, Rig, type Chute } from "./gfx/recovery";
 import { Smoke, Sparks, type Puff } from "./gfx/smoke";
 import { Trail, type TrailSource } from "./gfx/trail";
+import { Reel } from "./gfx/shots";
 
 /** One sample of the replay. */
 export interface Telemetry {
@@ -16,6 +17,8 @@ export interface Telemetry {
   thrust: number;
   distance: number;
   phase: string;
+  /** How hard it is pushed, m/s², or NaN when the flight has none. */
+  acceleration: number;
   /** Outside air temperature, K (NaN when the flight has none). */
   air: number;
 }
@@ -94,6 +97,8 @@ const AFTER = 5;
  */
 export class Replay {
   readonly duration: number;
+  /** The flight cut together as a film. */
+  readonly reel: Reel;
   private t: number[];
   /** The simulator's path and its slope at each sample, for smooth curves between samples. */
   private path: [number[], number[], number[]];
@@ -101,7 +106,7 @@ export class Replay {
   private axes: THREE.Vector3[] = [];
   private branchPaths: THREE.Vector3[][];
   private branchTimes: number[][];
-  private landing: number;
+  readonly landing: number;
   private apogeeAt: number;
   private ignition: number;
   private liftoff: number;
@@ -115,6 +120,8 @@ export class Replay {
   private rig: Rig | null = null;
   private chutes: Chute[] = [];
   private canopies: Canopy[] = [];
+  /** Height of the rocket's back end on the pad, m. */
+  private stand = 0;
   private cords: Cord[] = [];
   private groups: THREE.Group[] = [];
   private stowed = new Set<number>();
@@ -155,6 +162,7 @@ export class Replay {
 
     const r = stage.rocket!;
     const L = r.length;
+    this.stand = stage.standing;
     // Which joint each parachute comes out of: the front of the tube it is packed in.
     const deploys = main.events.filter((e) => norm(e.kind) === "recoverydevicedeployment");
     const parts = r.geo.parts;
@@ -176,6 +184,10 @@ export class Replay {
     });
     const after = this.chutes.length ? AFTER : 0;
     this.duration = this.landing + after;
+    this.reel = new Reel({
+      ignition: this.ignition, burnout: this.burnout, apogee: this.apogeeAt, landing: this.landing, length: L,
+      deploys: this.chutes.map((c) => c.time).sort((a, b) => a - b), height: (q) => at(this.t, alt, q),
+    });
 
     if (this.chutes.length) {
       const total = parts.reduce((a, p) => a + p.mass, 0) || 1;
@@ -196,7 +208,7 @@ export class Replay {
         density: (h) => 1.225 * Math.exp(-(h + (site?.altitude ?? 0)) / 9000),
         wind: this.windAt,
         attitude: (t) => this.attitude(t),
-        stand: 0.12,
+        stand: this.stand,
         chutes: this.chutes,
         landing: this.landing,
         after,
@@ -207,7 +219,7 @@ export class Replay {
         this.world.add(k.group);
       }
       for (const _ of this.rig.planes) {
-        const c = new Cord(THREE.MathUtils.clamp(r.radius * 0.07, 0.0016, 0.005), stage.details);
+        const c = new Cord(THREE.MathUtils.clamp(r.radius * 0.1, 0.002, 0.006), stage.details);
         this.cords.push(c);
         this.world.add(c.mesh);
       }
@@ -225,7 +237,7 @@ export class Replay {
     if (this.flame && gfx.trailSteps) {
       const thrustAt = col(main, "thrust");
       const source: TrailSource = {
-        exit: (t) => new THREE.Vector3(0, 0.12 + r.nozzleY, 0).applyQuaternion(this.attitude(t)).add(this.position(t, new THREE.Vector3())),
+        exit: (t) => new THREE.Vector3(0, this.stand + r.nozzleY, 0).applyQuaternion(this.attitude(t)).add(this.position(t, new THREE.Vector3())),
         speed: (t) => this.velocity(t).length(),
         share: (t) => at(this.t, thrustAt, t) / this.maxThrust,
         wind: this.windAt, ignition: this.ignition, burnout: this.burnout, thrust: this.maxThrust, smoke: burn.smoke, amount: burn.amount,
@@ -308,7 +320,7 @@ export class Replay {
     const exit = (t: number) => {
       const q = this.attitude(t);
       const a = UP.clone().applyQuaternion(q);
-      return { a, p: new THREE.Vector3(0, 0.12 + r.nozzleY, 0).applyQuaternion(q).add(this.position(t, V())) };
+      return { a, p: new THREE.Vector3(0, this.stand + r.nozzleY, 0).applyQuaternion(q).add(this.position(t, V())) };
     };
     const puffs: Puff[] = [];
     const sparks: ConstructorParameters<typeof Sparks>[0] = [];
@@ -395,14 +407,14 @@ export class Replay {
     for (const c of this.chutes) {
       const q = this.attitude(c.time);
       const a = UP.clone().applyQuaternion(q);
-      const p = new THREE.Vector3(0, 0.12 + c.joint, 0);
+      const p = new THREE.Vector3(0, this.stand + c.joint, 0);
       const same = c.time === this.chutes[0].time;
       if (same) p.applyQuaternion(q).add(this.position(c.time, V()));
       else this.jointAt(c, p);
       const v = this.velocity(c.time);
       for (let i = 0; i < 60; i++) {
         const d = round().normalize().multiplyScalar(0.7 * rnd());
-        puffs.push({ p: p.clone(), t: c.time + 0.05 * rnd(), push: d.multiplyScalar(Math.cbrt(r.radius / 0.03)).addScaledVector(a, (rnd() - 0.5) * 1.4).addScaledVector(v, 0.12), tau: 0.12, r0: r.radius * 1.2, grow: 0.55 + 0.3 * rnd(), mass: 0.012 * (r.radius / 0.03), life: 4 + 3 * rnd(), colour: [0.70, 0.70, 0.71], rise: 0.1, streak: 0 });
+        puffs.push({ p: p.clone(), t: c.time + 0.05 * rnd(), push: d.multiplyScalar(Math.cbrt(r.radius / 0.03)).addScaledVector(a, (rnd() - 0.5) * 1.4).addScaledVector(v, 0.12), tau: 0.12, r0: r.radius * 1.2, grow: 0.40 + 0.2 * rnd(), mass: 0.0015 * (r.radius / 0.03), life: 1.6 + 1.4 * rnd(), colour: [0.70, 0.70, 0.71], rise: 0.1, streak: 0 });
       }
     }
     // Dust where it comes down.
@@ -440,11 +452,20 @@ export class Replay {
     const p = this.position(t, new THREE.Vector3());
     const L = r.length;
     const q = this.attitude(t);
+    if (!this.rig && t > this.apogeeAt) {
+      // With nothing to slow it, the rocket comes down whole: its lowest point meets the ground at the landing.
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q).y;
+      p.y -= Math.min(this.stand * up, (this.stand + L) * up) * THREE.MathUtils.smoothstep(t, this.apogeeAt, this.landing);
+    }
     s.carrier.position.copy(p);
     const loose = this.rig != null && shown >= this.rig.start;
-    const cg = new THREE.Vector3(0, 0.12 + L / 2, 0).applyQuaternion(q).add(p);
+    const cg = new THREE.Vector3(0, this.stand + L / 2, 0).applyQuaternion(q).add(p);
     const pod = { at: cg.clone(), q: q.clone() };
     let canopy: THREE.Vector3 | null = null;
+    let tied: THREE.Vector3 | null = null;
+    let spread = 0;
+    let mainKnot: THREE.Vector3 | null = null;
+    const mainAt = this.chutes.reduce((b, c, i) => (c.time >= (this.chutes[b]?.time ?? -1) ? i : b), 0);
     let rise = 0;
     if (loose) {
       if (!this.groups.length) this.groups = r.splitAt(this.rig!.planes);
@@ -482,6 +503,8 @@ export class Replay {
       });
       const [top, knot] = [new THREE.Vector3(), new THREE.Vector3()];
       let best = 0;
+      this.rig!.top(mainAt, shown, top, knot);
+      mainKnot = knot.clone();
       this.canopies.forEach((k, i) => {
         const f = shown >= this.chutes[i].time ? this.rig!.top(i, shown, top, knot) : 0;
         k.update(shown, f, top, knot, s.sky.sunLight);
@@ -489,6 +512,8 @@ export class Replay {
         if (f > 0 && area > best) {
           best = area;
           canopy = top.clone();
+          tied = knot.clone();
+          spread = this.chutes[i].radius;
           rise = top.distanceTo(cg) + this.chutes[i].radius * 0.8;
         }
       });
@@ -516,7 +541,7 @@ export class Replay {
     this.smoke.uniforms.uFresh.value = Math.min(0.03, (0.7 * (this.flame?.full ?? 0.3)) / Math.max(1, v.length()));
     s.subject = {
       at: cg, q, velocity: v, time: shown, length: L, radius: r.radius, liftoff: this.liftoff, burnout: this.burnout, apogee: this.apogeeAt, landing: this.landing,
-      deploys: this.chutes.map((c) => c.time), rig: rise, canopy, touchdown: this.position(this.landing, new THREE.Vector3()), thrust: share, pod,
+      deploys: this.chutes.map((c) => c.time), rig: rise, canopy, knot: tied, spread, mainKnot, mainSpread: this.chutes[mainAt]?.radius ?? 0, touchdown: this.position(this.landing, new THREE.Vector3()), thrust: share, pod,
     };
     const counts = this.branchTimes.map((ts) => {
       const i = ts.findIndex((x) => x > t);
@@ -532,6 +557,7 @@ export class Replay {
       phase = t >= this.chutes[this.chutes.length - 1].time ? "Under main" : "Under drogue";
     }
     const air = col(main, "air");
+    const push = col(main, "acceleration");
     return {
       time: t,
       altitude: p.y,
@@ -540,6 +566,7 @@ export class Replay {
       thrust,
       distance: Math.hypot(p.x, p.z),
       phase,
+      acceleration: push.length ? at(this.t, push, t) : NaN,
       air: air.length ? at(this.t, air, t) : NaN,
     };
   }

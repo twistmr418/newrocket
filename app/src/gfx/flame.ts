@@ -59,6 +59,8 @@ export class Flame {
               float cell = p.y/(uRe*2.9); float dia = pow(0.5+0.5*cos(6.2831853*(cell-0.55)),4.0)*exp(-cell*0.55)*exp(-rho*rho/(uRe*uRe*0.16));
               vec3 col = mix(uMid,uTail,smoothstep(0.10,0.72,s+(0.5-n)*0.35)); float hot = 1.0-smoothstep(0.0,0.75,s);
               vec3 em = col*body*(5.0+15.0*hot*hot)+uCore*(core*34.0+dia*70.0);
+              // Hot gas and smoke just round the flame glow with its light.
+              em += uMid*exp(-rho*rho/(uRe*uRe*(5.0+9.0*s)))*(1.0-smoothstep(0.1,0.7,s))*0.55;
               C += (1.0-A)*em*dt/uRe*0.34; A += (1.0-A)*body*dt/uRe*0.10; }
             gl_FragColor = vec4(C*smoothstep(0.0,0.12,uF)*(0.55+0.45*uF),min(A,0.85)); }`,
       });

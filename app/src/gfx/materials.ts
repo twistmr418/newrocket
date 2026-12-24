@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { DetailMaps, Detail } from "./bake";
 import type { GeoPart } from "../types";
+import type { Livery } from "./livery";
 import { HEAT, sample, STRESS, type Ramp } from "../ramps";
 
 /** How a part's surface looks: base material, plus a fine detail map. */
@@ -125,6 +126,8 @@ export class ResultStyle {
     uLen: { value: 1 },
     /** Turns the light falling on a white surface into display brightness (1 in full sun). */
     uLight: { value: 0.4 },
+    /** Which way round the paint's lettering faces, rad. */
+    uTurn: { value: 0 },
     /** How strongly light and shade shape the result colours: 1 in flight, gentler where the colours are read closely. */
     uRelief: { value: 0.6 },
   };
@@ -133,6 +136,19 @@ export class ResultStyle {
   }
 }
 void STRESS;
+
+/** The painted airframe: the livery wrapped round the body, black fins with bright tips, bare carbon by the motor. */
+const PAINT = `
+         uniform sampler2D uLivery; uniform sampler2D uTwill; uniform vec2 uLiv; uniform float uTurn;
+         vec3 paint(inout vec4 det){
+           float back = (1.0-vAlong)*uLen; vec3 weave = vec3(0.034,0.035,0.038);
+           if (uRound < 0.5) { float rr = length(vBody.xz), w = max(fwidth(rr),1e-5); return mix(weave*0.55,vec3(0.80,0.069,0.0070),smoothstep(-w,w,rr-uLiv.y)); }
+           float a = atan(vBody.z,vBody.x)*0.15915494-uTurn*0.15915494, a1 = fract(a), a2 = fract(a+0.5)-0.5, s = 1.0-vAlong;
+           vec2 dx = vec2(dFdx(s),dFdx(a1)), dy = vec2(dFdy(s),dFdy(a1)); float ax = dFdx(a2), ay = dFdy(a2);
+           if (abs(ax)+abs(ay) < abs(dx.y)+abs(dy.y)) { dx.y = ax; dy.y = ay; }
+           vec3 c = textureGrad(uLivery,vec2(s,a),dx,dy).rgb;
+           if (back > uLiv.x) { det = texture2D(uTwill,vM/vec2(0.05)); c = weave; }
+           return c; }`;
 
 export interface PartUniforms {
   uDetail: THREE.IUniform<THREE.Texture | null>;
@@ -154,7 +170,7 @@ export interface PartUniforms {
  * painted on it. Switching blends from one to the other, so nothing about
  * the scene (time, camera, selection) has to change.
  */
-export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): THREE.MeshPhysicalMaterial {
+export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle, livery: Livery | null = null): THREE.MeshPhysicalMaterial {
   const { detail, tile, bump, tint, vary, ...params } = l;
   const m = new THREE.MeshPhysicalMaterial(params);
   const u: PartUniforms = {
@@ -168,22 +184,27 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
     uFinDefl: { value: 0 },
   };
   m.userData.u = u;
-  m.customProgramCacheKey = () => "part";
+  const coat = livery && {
+    uLivery: { value: livery.map as THREE.Texture },
+    uTwill: { value: details.get("twill") },
+    uLiv: { value: new THREE.Vector2(livery.carbon, livery.tip) },
+  };
+  m.customProgramCacheKey = () => (livery ? "part-painted" : "part");
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, style.uniforms, u);
+    Object.assign(s.uniforms, style.uniforms, u, coat);
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
         `#include <common>
          attribute vec2 aM; attribute float aVal; attribute float aDepth; attribute vec2 aGrid; attribute float aFin;
-         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong;
+         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong; varying vec3 vBody;
          uniform sampler2D uDefl; uniform float uDeflOn; uniform vec3 uDeflDir; uniform float uLen; uniform mat4 uToRocket; uniform float uFinDefl;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
          vM = aM; vHas = aVal > -1e29 ? 1.0 : 0.0; vVal = aVal > -1e29 ? aVal : 0.0; vGrid = aGrid;
-         vAxis = (modelViewMatrix*vec4(uToRocket[0][1],uToRocket[1][1],uToRocket[2][1],0.0)).xyz; vAlong = (uToRocket*vec4(position,1.0)).y/uLen;
+         vAxis = (modelViewMatrix*vec4(uToRocket[0][1],uToRocket[1][1],uToRocket[2][1],0.0)).xyz; vBody = (uToRocket*vec4(position,1.0)).xyz; vAlong = vBody.y/uLen;
          if (uDeflOn > 0.0) {
            vec3 rp = (uToRocket*vec4(transformed,1.0)).xyz; vec2 w = texture2D(uDefl,vec2(1.0-rp.y/uLen,0.5)).rg*uDeflOn;
            vec3 sh = uDeflDir*w.x + vec3(0.0,1.0,0.0)*dot(rp,uDeflDir)*w.y;
@@ -194,18 +215,19 @@ export function partMaterial(l: Look, details: DetailMaps, style: ResultStyle): 
       .replace(
         "#include <common>",
         `#include <common>
-         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong;
-         uniform float uLight; uniform float uRelief; uniform float uRound; float gData;
+         varying vec2 vM; varying float vVal; varying vec2 vGrid; varying float vHas; varying vec3 vAxis; varying float vAlong; varying vec3 vBody;
+         uniform float uLight; uniform float uLen; uniform float uRelief; uniform float uRound; float gData;
          uniform sampler2D uDetail; uniform vec2 uTile; uniform vec3 uAmt; uniform vec4 uFlat; uniform float uFade;
          uniform float uData; uniform vec2 uRange; uniform float uLog; uniform sampler2D uRamp; uniform float uBands; uniform float uIso; uniform float uMesh;
          vec4 gDet;
+         ${livery ? PAINT : ""}
          float gridLine(vec2 g, float w){ vec2 d = max(fwidth(g),vec2(1e-6)); vec2 a = abs(fract(g-0.5)-0.5)/d; vec2 k = (1.0-smoothstep(w-0.5,w+0.5,a))*(1.0-smoothstep(0.25,0.6,d)); return max(k.x,k.y); }`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
          if (uFade < 0.999) { float n = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))); if (n > uFade) discard; }
-         gDet = texture2D(uDetail,vM/uTile); diffuseColor.rgb *= mix(1.0,gDet.b*2.0,uAmt.y);
+         gDet = texture2D(uDetail,vM/uTile); ${livery ? "diffuseColor.rgb = paint(gDet);" : ""} diffuseColor.rgb *= mix(1.0,gDet.b*2.0,uAmt.y);
          // Results sweep over the rocket from the nose back. Under them the part is lit as plain
          // white, so the scene's own sun, shadows and flame give the colours their shape.
          gData = uData <= 0.0 ? 0.0 : uData >= 1.0 ? 1.0 : smoothstep(0.0,0.03,uData*1.16-0.05-(1.0-vAlong)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(1.0),gData);`,

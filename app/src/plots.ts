@@ -33,7 +33,7 @@ const H = 84;
 const PAD = { l: 40, r: 8, t: 6, b: 16 };
 
 const EVENTS: Record<string, string> = {
-  burnout: "Burn-out",
+  burnout: "Burnout",
   apogee: "Apogee",
   recoverydevicedeployment: "Parachute",
   groundhit: "Landing",
