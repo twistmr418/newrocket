@@ -53,3 +53,15 @@ accessed = "2026-12-13"
 title = "Kollmann, F. (1940, NACA translation 1941), The Mechanical Properties of Wood of Different Moisture Content Within -200 to +200 °C Temperature Range, NACA TM 984, equations 4c and 5"
 url = "https://ntrs.nasa.gov/citations/19930094432"
 accessed = "2026-12-21"
+
+[sources.finnish-plywood-2002]
+title = "Handbook of Finnish Plywood (2002), Finnish Forest Industries Federation, table 3-7 (birch plywood, mean modulus of rigidity in panel shear)"
+url = "https://koskisen.fi/wp-content/uploads/materials/Handbook-of-Finnish-Plywood.pdf"
+accessed = "2026-12-25"
+
+[properties.shear_modulus]
+unit = "Pa"
+curve = [[233.15, 5.1000e+08], [293.15, 5.1000e+08], [323.15, 3.8250e+08], [373.15, 1.7000e+08]]
+basis = "minimum"
+source = "wood-handbook-2010"
+note = "In-plane shear, the stiffness that sets fin flutter. Low end of the woods this entry covers: basswood, 0.51 GPa, from table 5-1 (GLT/EL 0.046) and table 5-3 (10.1 GPa bending modulus at 12 % moisture, raised 10 % as the table's footnote says). Birch plywood is stiffer: 0.62 GPa in the Handbook of Finnish Plywood (4 to 50 mm panels), so flutter speeds for birch come out about 10 % low. Up to 20 °C as given; from 20 to 50 °C reduced linearly to the Wood Handbook table 5-15 trend (shear modulus: −25 % at 50 °C, given only for wet wood). The same line is carried to 100 °C as for the other properties here."

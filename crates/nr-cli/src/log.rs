@@ -65,8 +65,13 @@ fn line(label: &str, unit: &str, f: impl Fn(&Summary) -> f64, c: &Comparison) {
             String::new()
         }
     };
+    let m_text = if m.is_finite() {
+        format!("{m:.1}")
+    } else {
+        "–".into()
+    };
     println!(
-        "  {label:<18} {m:>9.1} {s:>11.1} {:>7} {k:>11.1} {:>7}  {unit}",
+        "  {label:<18} {m_text:>9} {s:>11.1} {:>7} {k:>11.1} {:>7}  {unit}",
         pct(s),
         pct(k)
     );

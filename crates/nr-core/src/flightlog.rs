@@ -8,6 +8,7 @@
 //! Raven, Eggtimer, PerfectFlite, Jolly Logic and most home-built loggers.
 //! Text lines before the header are skipped. Repeated rows are dropped.
 
+use crate::atmosphere::Atmosphere;
 use crate::design::Design;
 use crate::sim::{simulate, SimOptions, Trajectory};
 
@@ -27,6 +28,14 @@ pub struct FlightLog {
     /// The logger's own flight states, if it writes them (`boost`, `coast`,
     /// `drogue`, `main`, `landed`).
     pub states: Vec<(f64, String)>,
+    /// Heights come from a satellite receiver, not from air pressure.
+    pub gps: bool,
+    /// The logger recorded a vertical speed of its own.
+    pub speed_logged: bool,
+    /// Start and end of a stretch of the climb where the pressure reading
+    /// went backwards, as it does when shock waves cross the static ports
+    /// near Mach 1. Height and speed are unreliable there.
+    pub upset: Option<(f64, f64)>,
     /// Notes on what was assumed or fixed while reading.
     pub notes: Vec<String>,
 }
@@ -197,7 +206,9 @@ pub fn parse(text: &str) -> Result<FlightLog, String> {
             "altitude above sea level; pad taken as {ground:.1} m"
         ));
     }
-    log.velocity = if vel.iter().all(Option::is_some) {
+    log.gps = split(lines[start])[hi].to_lowercase().contains("gps");
+    log.speed_logged = vel.iter().all(Option::is_some);
+    log.velocity = if log.speed_logged {
         vel.into_iter().map(|v| v.unwrap()).collect()
     } else {
         smooth_derivative(&log.time, &log.height, 0.25)
@@ -206,7 +217,38 @@ pub fn parse(text: &str) -> Result<FlightLog, String> {
         log.acceleration = Some(acc.into_iter().map(|a| a.unwrap()).collect());
     }
     shift_to_launch(&mut log);
+    log.upset = pressure_upset(&log.time, &log.height);
+    if let (Some((a, b)), None, false) = (log.upset, &log.acceleration, log.gps) {
+        log.notes.push(format!(
+            "the logged height runs backwards during the climb, from {a:.1} to {b:.1} s: \
+             shock waves at the pressure ports near Mach 1. A top speed can't be read \
+             from this log"
+        ));
+    }
     Ok(log)
+}
+
+/// The part of the climb where the logged height drops well below a height
+/// it had already passed, if there is one: a rocket can't do that before
+/// apogee, but a static port near Mach 1 can.
+fn pressure_upset(t: &[f64], h: &[f64]) -> Option<(f64, f64)> {
+    let apex = (0..h.len()).max_by(|&a, &b| h[a].total_cmp(&h[b]))?;
+    let limit = (0.01 * h[apex]).max(15.0);
+    let mut span: Option<(usize, usize)> = None;
+    let mut top = 0;
+    for i in 0..=apex {
+        if h[i] >= h[top] {
+            top = i;
+        } else if h[top] - h[i] > limit {
+            let start = span.map_or(top, |s| s.0);
+            span = Some((start, i));
+        }
+    }
+    let (a, b) = span?;
+    // Over once the height is back above everything before it.
+    let peak = h[..=b].iter().copied().fold(f64::MIN, f64::max);
+    let end = (b..=apex).find(|&i| h[i] >= peak).unwrap_or(apex);
+    Some((t[a], t[end]))
 }
 
 /// Pad level: median height over the start of the log, up to a second
@@ -363,8 +405,49 @@ pub fn summarize(t: &[f64], h: &[f64], v: &[f64]) -> Summary {
 }
 
 impl FlightLog {
+    /// Top speed is NaN when only a disturbed pressure reading gives it.
     pub fn summary(&self) -> Summary {
-        summarize(&self.time, &self.height, &self.velocity)
+        let mut s = summarize(&self.time, &self.height, &self.velocity);
+        if self.upset.is_some() && self.acceleration.is_none() && !self.gps {
+            s.max_velocity = f64::NAN;
+        }
+        s
+    }
+
+    /// The log with its heights in true metres. A barometric altimeter
+    /// assumes a standard day, so it reads low when the air is warmer; this
+    /// uses the launch-site weather of `opts` to put that right.
+    pub fn corrected(&self, opts: &SimOptions) -> FlightLog {
+        let mut log = self.clone();
+        if self.gps || opts.atmosphere == Atmosphere::Standard {
+            return log;
+        }
+        let height = |h: f64| {
+            opts.atmosphere
+                .height_from_indicated(opts.launch_altitude, h)
+        };
+        let Some(heights) = self.height.iter().map(|&h| height(h)).collect() else {
+            return log;
+        };
+        log.height = heights;
+        // Speeds worked out from pressure stretch with the heights. One
+        // logged next to an accelerometer is taken as measured by it.
+        if !(self.speed_logged && self.acceleration.is_some()) {
+            for (v, &h) in log.velocity.iter_mut().zip(&self.height) {
+                if let (Some(a), Some(b)) = (height(h - 5.0), height(h + 5.0)) {
+                    *v *= (b - a) / 10.0;
+                }
+            }
+        }
+        let (was, now) = (self.summary().apogee, log.summary().apogee);
+        if (now / was - 1.0).abs() > 0.005 {
+            log.notes.push(format!(
+                "the altimeter's own apogee is {was:.0} m, which assumes a standard day; \
+                 with the launch site's temperature and pressure that is {now:.0} m, \
+                 and the heights here are corrected for it"
+            ));
+        }
+        log
     }
 }
 
@@ -397,8 +480,18 @@ pub struct Comparison {
 }
 
 /// Compares a log with the simulation of `design` under `opts` and fits
-/// the drag and recovery-drag factors.
+/// the drag and recovery-drag factors. Barometric heights are first
+/// corrected for the launch-site weather (see [`FlightLog::corrected`]).
 pub fn compare(design: &Design, opts: &SimOptions, log: &FlightLog) -> Result<Comparison, String> {
+    compare_corrected(design, opts, &log.corrected(opts))
+}
+
+/// [`compare`] for a log whose heights are already true metres.
+pub fn compare_corrected(
+    design: &Design,
+    opts: &SimOptions,
+    log: &FlightLog,
+) -> Result<Comparison, String> {
     let measured = log.summary();
     let sim = simulate(design, opts)?;
     let simulated = sim.summary();
@@ -543,6 +636,54 @@ mod tests {
                 assert!(log.states.iter().any(|x| x.1 == "coast"));
             }
         }
+    }
+
+    #[test]
+    fn hot_day_heights_are_corrected() {
+        let log = parse(&synthetic("", true)).unwrap();
+        let mut opts = SimOptions::default();
+        assert_eq!(log.corrected(&opts), log);
+        opts.launch_altitude = 1391.0;
+        let air = crate::atmosphere::standard(1391.0, 0.0).unwrap();
+        opts.atmosphere = Atmosphere::Launch {
+            altitude: 1391.0,
+            temperature: air.temperature * 1.1,
+            pressure: air.pressure,
+        };
+        let (a, b) = (log.summary(), log.corrected(&opts).summary());
+        assert!((b.apogee / a.apogee - 1.1).abs() < 0.002, "{b:?}");
+        assert!((b.descent / a.descent - 1.1).abs() < 0.002, "{b:?}");
+        assert!((b.max_velocity / a.max_velocity - 1.1).abs() < 0.002);
+        let gps = synthetic("", true).replace("Altitude", "GPS altitude");
+        let gps = parse(&gps).unwrap();
+        assert!(gps.gps);
+        assert_eq!(gps.corrected(&opts), gps);
+    }
+
+    #[test]
+    fn transonic_pressure_dip_hides_the_top_speed() {
+        // 100 m/s² for 6 s, then a coast; the reading drops 250 m near Mach 1.
+        let mut text = String::from("Time (s),Altitude (m)\n");
+        for i in 0..900 {
+            let t = i as f64 * 0.05;
+            let h = if t < 6.0 {
+                50.0 * t * t
+            } else {
+                1800.0 + 600.0 * (t - 6.0) - 7.0 * (t - 6.0f64).powi(2)
+            };
+            let dip = if (3.3..3.8).contains(&t) { 250.0 } else { 0.0 };
+            text.push_str(&format!("{t:.2},{:.1}\n", h - dip));
+        }
+        let log = parse(&text).unwrap();
+        let (a, b) = log.upset.unwrap();
+        assert!(
+            (3.0..3.5).contains(&a) && (3.5..4.5).contains(&b),
+            "{a} {b}"
+        );
+        assert!(log.summary().max_velocity.is_nan());
+        assert!(log.notes.iter().any(|n| n.contains("near Mach 1")));
+        let clean = parse(&synthetic("", false)).unwrap();
+        assert!(clean.upset.is_none());
     }
 
     #[test]

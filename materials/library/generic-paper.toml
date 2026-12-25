@@ -32,14 +32,19 @@ accessed = "2026-12-13"
 
 [properties.compressive_strength]
 unit = "Pa"
-value = 8.75e+06
+curve = [[233.15, 8.7500e+06], [296.15, 8.7500e+06], [333.15, 7.8281e+06], [387.15, 6.5977e+06], [421.15, 5.7898e+06], [441.15, 5.6741e+06]]
 basis = "minimum"
 source = "urbanik-2006"
-note = "Lowest maximum compressive stress measured on tube papers (244 g/m², cross direction, vacuum compression apparatus, 23 °C and 50 % RH). Machine direction reaches 19.8–26.3 MPa; a spiral tube's axis lies between the two."
+note = "Lowest maximum compressive stress measured on tube papers (244 g/m², cross direction, vacuum compression apparatus, 23 °C and 50 % RH). Machine direction reaches 19.8–26.3 MPa; a spiral tube's axis lies between the two. Above 23 °C scaled like the elastic modulus below. Linvill and Östlund (2014) found that tensile strength falls less (62.9, 57.1, 51.8, 47.3 and 46.7 MPa at the same temperatures). No hot compressive strength was found, so this takes the larger loss."
 
 [properties.youngs_modulus]
 unit = "Pa"
-value = 1.36e+09
+curve = [[233.15, 1.3600e+09], [296.15, 1.3600e+09], [333.15, 1.2167e+09], [387.15, 1.0255e+09], [421.15, 8.9989e+08], [441.15, 8.8192e+08]]
 basis = "minimum"
 source = "urbanik-2006"
-note = "Lowest initial compressive stiffness c2 (same paper and direction). Machine direction 6.45–8.54 GPa."
+note = "Lowest initial compressive stiffness c2 (same paper and direction). Machine direction 6.45–8.54 GPa. Above 23 °C scaled by the loss Linvill and Östlund (2014) measured on kraft paper at 6.9 % moisture: 5.22, 4.67, 3.94, 3.45 and 3.39 GPa at 23, 60, 114, 148 and 168 °C, read from the plotted points of figure 8. The paper was hot for up to 12 s, about as long as a flight heats it."
+
+[sources.linvill-2014]
+title = "Linvill and Östlund (2014), The Combined Effects of Moisture and Temperature on the Mechanical Response of Paper, Experimental Mechanics 54, 1329-1341 (author's version)"
+url = "https://kth.diva-portal.org/smash/get/diva2:756953/FULLTEXT01"
+accessed = "2026-12-25"

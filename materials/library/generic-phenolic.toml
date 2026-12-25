@@ -32,33 +32,43 @@ accessed = "2026-12-13"
 
 [properties.compressive_strength]
 unit = "Pa"
-value = 1.31e+08
+curve = [[233.15, 1.3100e+08], [298.15, 1.3100e+08], [366.48, 1.0166e+08]]
 basis = "minimum"
 source = "engineersedge-phenolic"
-note = "Edgewise (in-plane, as a tube wall is loaded), lowest of grades X/XX/XXX: 19,000 psi (grade X)."
+note = "Edgewise (in-plane, as a tube wall is loaded), lowest of grades X/XX/XXX: 19,000 psi (grade X). Above 25 °C scaled by the loss NACA measured on a paper-base phenolic laminate: compressive strength 19,200 psi at 77 °F and 14,900 psi at 200 °F (TN 1550, table III, S2)."
 
 [properties.tensile_strength]
 unit = "Pa"
-value = 8.274e+07
+curve = [[233.15, 8.2740e+07], [298.15, 8.2740e+07], [366.48, 4.8355e+07]]
 basis = "minimum"
 source = "engineersedge-phenolic"
-note = "Crosswise, lowest grade: 12,000 psi (XXX)."
+note = "Crosswise, lowest grade: 12,000 psi (XXX). Above 25 °C scaled by the loss NACA measured on a paper-base phenolic laminate: crosswise tensile strength 30,800 psi at 77 °F and 18,000 psi at 200 °F (TN 1550, table II, S1)."
 
 [properties.flexural_strength]
 unit = "Pa"
-value = 8.136e+07
+curve = [[233.15, 8.1360e+07], [298.15, 8.1360e+07], [366.48, 4.7542e+07]]
 basis = "minimum"
 source = "engineersedge-phenolic"
-note = "Crosswise, lowest grade: 11,800 psi (XXX)."
+note = "Crosswise, lowest grade: 11,800 psi (XXX). Above 25 °C scaled by the loss NACA measured on a paper-base phenolic laminate: flexural strength 33,200 psi at 77 °F and 19,400 psi at 200 °F, the largest loss of its four directions (TN 1054, table V, S2)."
 
 [properties.flexural_modulus]
 unit = "Pa"
-value = 6.895e+09
+curve = [[233.15, 6.8950e+09], [298.15, 6.8950e+09], [366.48, 5.5559e+09]]
 basis = "minimum"
 source = "engineersedge-phenolic"
-note = "Crosswise, lowest grade: listed as 1,000 PSI, read as 1,000 ksi (1.0e6 psi), the usual magnitude for paper phenolic."
+note = "Crosswise, lowest grade: listed as 1,000 PSI, read as 1,000 ksi (1.0e6 psi), the usual magnitude for paper phenolic. Above 25 °C scaled by the loss NACA measured on a paper-base phenolic laminate: initial flexural modulus 2.42 and 1.95 million psi at 77 and 200 °F (TN 1054, table V, S2)."
 
 [limits.max_service]
 value = 413.71
 source = "engineersedge-phenolic"
 note = "285 °F maximum continuous operating temperature, all paper grades."
+
+[sources.naca-tn-1550]
+title = "Lamb, Boswell and Axilrod (1948), Mechanical Properties of Laminated Plastics at -70, 77 and 200 °F, NACA TN 1550"
+url = "https://ntrs.nasa.gov/citations/19930082352"
+accessed = "2026-12-25"
+
+[sources.naca-tn-1054]
+title = "Lamb, Albrecht and Axilrod (1946), impact and flexural properties of laminated plastics at -70, 77 and 200 °F, NACA TN 1054"
+url = "https://ntrs.nasa.gov/citations/19930081677"
+accessed = "2026-12-25"
