@@ -11,9 +11,11 @@ Still missing, and the test that settles each:
 | Gap | Used for | Test |
 | --- | --- | --- |
 | In-plane shear modulus of your own G10/FR-4 (the library uses a close relative's) | Fin flutter (torsion stiffness) | [Strip torsion](#1-shear-modulus-strip-torsion) |
-| Hot strength of paper tubes and cardboard | Body tube and fin checks above 40 °C | [Hot three-point bend](#2-hot-strength-three-point-bend-in-an-oven) |
+| Hot strength of your own paper tube or cardboard (the library scales by tests on plain kraft paper, to 168 °C) | Body tube and fin checks above 40 °C | [Hot three-point bend](#2-hot-strength-three-point-bend-in-an-oven) |
 | Hot strength of wood above 100 °C (balsa, plywood, basswood) | Fin and centering-ring checks | Hot three-point bend |
 | Hot strength of printed PLA above 50 °C | Printed fins, nose cones, rail guides | Hot three-point bend |
+| Hot strength of phenolic above 93 °C, polycarbonate above 71 °C and polystyrene above 40 °C | Body tubes, fins, nose cones | Hot three-point bend |
+| In-plane shear modulus of your own plywood or carbon/epoxy fins | Fin flutter | Strip torsion |
 
 Published work that may hold these numbers, which this project could not
 download to check: Kasen, MacDonald, Beekman and Schramm (1980), G-10CR and
@@ -21,7 +23,7 @@ G-11CR laminates from room temperature to 4 K (NBSIR 80-1627, p. 341);
 Gerhards (1982), immediate effects of temperature on wood, Wood and Fiber
 14(1); the Wood Handbook (FPL-GTR-190) chapter 5 figures on temperature;
 Caulfield (1990), effect of moisture and temperature on paper (USDA Forest
-Products Laboratory). If you get a copy, the numbers can be added with that
+Products Laboratory), which could widen the paper data. If you get a copy, the numbers can be added with that
 citation instead of a test.
 
 ## General rules

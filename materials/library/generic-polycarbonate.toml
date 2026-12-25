@@ -26,15 +26,15 @@ note = "Specific gravity 1.20, ASTM D792."
 
 [properties.yield_strength]
 unit = "Pa"
-value = 6.2053e+07
+curve = [[233.15, 6.2053e+07], [296.15, 6.2053e+07], [311.15, 5.5684e+07], [327.15, 4.9610e+07], [344.15, 4.3880e+07]]
 source = "lexan-9034"
-note = "Tensile strength at yield 9,000 psi, ASTM D638."
+note = "Tensile strength at yield 9,000 psi, ASTM D638. Above 23 °C scaled by the Zerilli-Armstrong fit to compression tests on Makrolon plate at 38, 54 and 71 °C (Dwivedi et al. 2012, table 3), at their slowest rate, 0.005/s: 90, 80 and 71 % of the 23 °C yield stress."
 
 [properties.tensile_strength]
 unit = "Pa"
-value = 6.5500e+07
+curve = [[233.15, 6.5500e+07], [296.15, 6.5500e+07], [311.15, 5.8777e+07], [327.15, 5.2365e+07], [344.15, 4.6317e+07]]
 source = "lexan-9034"
-note = "Tensile strength at break 9,500 psi, ASTM D638."
+note = "Tensile strength at break 9,500 psi, ASTM D638. Above 23 °C scaled by the Zerilli-Armstrong fit to compression tests on Makrolon plate at 38, 54 and 71 °C (Dwivedi et al. 2012, table 3), at their slowest rate, 0.005/s: 90, 80 and 71 % of the 23 °C yield stress."
 
 [properties.elongation]
 unit = "1"
@@ -44,39 +44,39 @@ note = "110 %, ASTM D638."
 
 [properties.youngs_modulus]
 unit = "Pa"
-value = 2.3787e+09
+curve = [[233.15, 2.3787e+09], [296.15, 2.3787e+09], [355.15, 2.0219e+09]]
 source = "lexan-9034"
-note = "345,000 psi, ASTM D638."
+note = "345,000 psi, ASTM D638. Solid Lexan sheet keeps 85 % of its room-temperature flexural modulus at 82 °C (SABIC technical manual, 2009); a straight line in between."
 
 [properties.flexural_strength]
 unit = "Pa"
-value = 9.3079e+07
+curve = [[233.15, 9.3079e+07], [296.15, 9.3079e+07], [311.15, 8.3526e+07], [327.15, 7.4414e+07], [344.15, 6.5819e+07]]
 source = "lexan-9034"
-note = "13,500 psi, ASTM D790."
+note = "13,500 psi, ASTM D790. Above 23 °C scaled by the Zerilli-Armstrong fit to compression tests on Makrolon plate at 38, 54 and 71 °C (Dwivedi et al. 2012, table 3), at their slowest rate, 0.005/s: 90, 80 and 71 % of the 23 °C yield stress."
 
 [properties.flexural_modulus]
 unit = "Pa"
-value = 2.3787e+09
+curve = [[233.15, 2.3787e+09], [296.15, 2.3787e+09], [355.15, 2.0219e+09]]
 source = "lexan-9034"
-note = "345,000 psi, ASTM D790."
+note = "345,000 psi, ASTM D790. Solid Lexan sheet keeps 85 % of its room-temperature flexural modulus at 82 °C (SABIC technical manual, 2009); a straight line in between."
 
 [properties.compressive_strength]
 unit = "Pa"
-value = 8.6184e+07
+curve = [[233.15, 8.6184e+07], [296.15, 8.6184e+07], [311.15, 7.7339e+07], [327.15, 6.8902e+07], [344.15, 6.0944e+07]]
 source = "lexan-9034"
-note = "12,500 psi, ASTM D695."
+note = "12,500 psi, ASTM D695. Above 23 °C scaled by the Zerilli-Armstrong fit to compression tests on Makrolon plate at 38, 54 and 71 °C (Dwivedi et al. 2012, table 3), at their slowest rate, 0.005/s: 90, 80 and 71 % of the 23 °C yield stress."
 
 [properties.shear_strength]
 unit = "Pa"
-value = 4.1369e+07
+curve = [[233.15, 4.1369e+07], [296.15, 4.1369e+07], [311.15, 3.7123e+07], [327.15, 3.3073e+07], [344.15, 2.9253e+07]]
 source = "lexan-9034"
-note = "Shear strength at yield 6,000 psi, ASTM D732 (10,000 psi at break)."
+note = "Shear strength at yield 6,000 psi, ASTM D732 (10,000 psi at break). Above 23 °C scaled by the Zerilli-Armstrong fit to compression tests on Makrolon plate at 38, 54 and 71 °C (Dwivedi et al. 2012, table 3), at their slowest rate, 0.005/s: 90, 80 and 71 % of the 23 °C yield stress."
 
 [properties.shear_modulus]
 unit = "Pa"
-value = 7.8600e+08
+curve = [[233.15, 7.8600e+08], [296.15, 7.8600e+08], [355.15, 6.6810e+08]]
 source = "lexan-9034"
-note = "114,000 psi, ASTM D732."
+note = "114,000 psi, ASTM D732. Solid Lexan sheet keeps 85 % of its room-temperature flexural modulus at 82 °C (SABIC technical manual, 2009); a straight line in between."
 
 [properties.thermal_expansion]
 unit = "1/K"
@@ -105,3 +105,13 @@ note = "270 °F at 264 psi, ASTM D648."
 value = 418.15
 source = "protolabs"
 note = "145 °C."
+
+[sources.arl-tr-5899]
+title = "Dwivedi, Bradley and Casem (2012), Mechanical Response of Polycarbonate with Strength Model Fits, US Army Research Laboratory ARL-TR-5899"
+url = "https://apps.dtic.mil/sti/pdfs/ADA566369.pdf"
+accessed = "2026-12-25"
+
+[sources.lexan-manual]
+title = "SABIC Innovative Plastics (2009), Lexan solid sheet technical manual"
+url = "https://bm-ritam.co.rs/wp-content/uploads/2024/11/Lexan-tehnicki-prirucnik-pune-ploce.pdf"
+accessed = "2026-12-25"

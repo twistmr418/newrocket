@@ -348,7 +348,8 @@ export interface Landings {
 export interface LogSummary {
   apogee: number;
   time_to_apogee: number;
-  max_velocity: number;
+  /** Null when the log can't give one (pressure readings upset near Mach 1). */
+  max_velocity: number | null;
   descent: number;
   drogue_descent: number | null;
   flight_time: number;

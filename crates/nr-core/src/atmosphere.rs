@@ -85,6 +85,24 @@ pub fn standard(geometric_altitude: f64, delta_t: f64) -> Option<AirState> {
     Some(air(t_std + delta_t, p))
 }
 
+/// Geometric altitude (m) at which the standard atmosphere has pressure `p`
+/// (Pa): what a barometric altimeter works out. `None` outside the model.
+pub fn pressure_altitude(p: f64) -> Option<f64> {
+    if !(p > 0.0 && p.is_finite()) {
+        return None;
+    }
+    let mut z = 0.0;
+    for _ in 0..60 {
+        let a = standard(z, 0.0)?;
+        let dz = (a.pressure / p).ln() * R_AIR * a.temperature / G0;
+        z += dz;
+        if dz.abs() < 1e-7 {
+            break;
+        }
+    }
+    Some(z)
+}
+
 /// Air model for a flight: the standard atmosphere, or OpenRocket's "extended
 /// ISA" anchored to a measured launch-site temperature and pressure.
 ///
@@ -138,6 +156,31 @@ impl Atmosphere {
         let z11 = EARTH_RADIUS * TROPOPAUSE / (EARTH_RADIUS - TROPOPAUSE);
         let (s, s11) = (standard(geometric_altitude, 0.0)?, standard(z11, 0.0)?);
         Some(air(s.temperature, s.pressure * p11 / s11.pressure))
+    }
+
+    /// Height above the launch site (m) at which a barometric altimeter,
+    /// which assumes a standard day, shows `indicated` metres above the pad.
+    ///
+    /// On a hot day air pressure falls more slowly with height, so the
+    /// altimeter reads low: by about 1 % for every 3 °C the air is warmer
+    /// than standard. `None` outside the model.
+    pub fn height_from_indicated(&self, launch_altitude: f64, indicated: f64) -> Option<f64> {
+        if *self == Atmosphere::Standard {
+            return Some(indicated);
+        }
+        let site = pressure_altitude(self.at(launch_altitude)?.pressure)?;
+        let p = standard(site + indicated, 0.0)?.pressure;
+        // Hydrostatic Newton steps: dz = −dp·R·T/(p·g).
+        let mut z = launch_altitude + indicated;
+        for _ in 0..30 {
+            let a = self.at(z)?;
+            let dz = (a.pressure / p).ln() * R_AIR * a.temperature / G0;
+            z += dz;
+            if dz.abs() < 1e-6 {
+                break;
+            }
+        }
+        Some(z - launch_altitude)
     }
 
     /// Launch-site air temperature, K.
@@ -199,6 +242,42 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn pressure_altitude_inverts_the_standard_atmosphere() {
+        for z in [-300.0, 0.0, 1391.0, 9000.0, 15_000.0, 30_000.0] {
+            let p = standard(z, 0.0).unwrap().pressure;
+            assert!((pressure_altitude(p).unwrap() - z).abs() < 1e-3, "{z}");
+        }
+        assert!(pressure_altitude(0.0).is_none());
+    }
+
+    #[test]
+    fn altimeters_read_low_on_a_hot_day() {
+        // A standard day needs no correction.
+        assert_eq!(
+            Atmosphere::Standard.height_from_indicated(1391.0, 9270.0),
+            Some(9270.0)
+        );
+        let day = |t: f64| Atmosphere::Launch {
+            altitude: 1391.0,
+            temperature: t,
+            pressure: standard(1391.0, 0.0).unwrap().pressure,
+        };
+        let same = day(standard(1391.0, 0.0).unwrap().temperature);
+        assert!((same.height_from_indicated(1391.0, 9270.0).unwrap() - 9270.0).abs() < 0.01);
+        // Near the ground the error is the ratio of the temperatures.
+        let hot = day(313.15);
+        let t_std = standard(1391.0, 0.0).unwrap().temperature;
+        let low = hot.height_from_indicated(1391.0, 10.0).unwrap() / 10.0;
+        assert!((low / (313.15 / t_std) - 1.0).abs() < 1e-3, "{low}");
+        assert!(day(263.15).height_from_indicated(1391.0, 1000.0).unwrap() < 1000.0);
+        // Round trip through the hot day's own pressure.
+        let z = hot.height_from_indicated(1391.0, 9270.0).unwrap();
+        let site = pressure_altitude(hot.at(1391.0).unwrap().pressure).unwrap();
+        let back = pressure_altitude(hot.at(1391.0 + z).unwrap().pressure).unwrap() - site;
+        assert!((back - 9270.0).abs() < 0.01);
+    }
 
     #[test]
     fn sea_level() {

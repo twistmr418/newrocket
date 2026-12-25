@@ -393,10 +393,10 @@ impl Design {
     ) -> PyResult<Bound<'py, PyDict>> {
         let o = self.options(sim, options)?;
         let text = std::fs::read_to_string(path).map_err(err)?;
-        let log = flightlog::parse(&text).map_err(err)?;
+        let log = flightlog::parse(&text).map_err(err)?.corrected(&o);
         let d = &self.inner;
         let c = py
-            .allow_threads(|| flightlog::compare(d, &o, &log))
+            .allow_threads(|| flightlog::compare_corrected(d, &o, &log))
             .map_err(err)?;
         let summary = |s: &flightlog::Summary| -> PyResult<Bound<'py, PyDict>> {
             let x = PyDict::new_bound(py);

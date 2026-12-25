@@ -1416,6 +1416,7 @@ fn log_overlay(design: &Design, sim: usize, text: &str) -> Result<Value, String>
         .get(sim)
         .map(SimOptions::from_simulation)
         .unwrap_or_default();
+    let log = log.corrected(&opts);
     let summary = |s: &Summary| {
         serde_json::json!({
             "apogee": s.apogee, "time_to_apogee": s.time_to_apogee,
@@ -1423,7 +1424,8 @@ fn log_overlay(design: &Design, sim: usize, text: &str) -> Result<Value, String>
             "drogue_descent": s.drogue_descent, "flight_time": s.flight_time,
         })
     };
-    let cmp = flightlog::compare(design, &opts, &log).ok();
+    // Already corrected: a second pass would do it twice.
+    let cmp = flightlog::compare_corrected(design, &opts, &log).ok();
     Ok(serde_json::json!({
         "time": log.time,
         "altitude": log.height,
