@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from newrocket import plugin
+from rocketcooker import plugin
 
 
 CTX = {
@@ -51,5 +51,5 @@ def test_plugin_errors_exit_non_zero():
 
 
 def test_import_forms():
-    import newrocket.plugin as p2
+    import rocketcooker.plugin as p2
     assert p2 is plugin

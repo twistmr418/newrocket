@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click on a Mac to open the newrocket browser preview (real physics included).
+# Double-click on a Mac to open the RocketCooker browser preview (real physics included).
 # Close this Terminal window (or press Ctrl+C in it) to stop the preview.
 cd "$(dirname "$0")/.." || exit 1
 

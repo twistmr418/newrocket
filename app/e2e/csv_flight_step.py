@@ -1,12 +1,12 @@
 import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/Dual parachute deployment.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/Dual parachute deployment.ork"
 try:
     time.sleep(5); hook(d)
     click(d, "#open"); dialog(EX); time.sleep(6); report(d, "open")
     # CSV import
-    choose(d, "#sim", "import"); dialog("/home/user/newrocket/validation/openrocket/flights/dual-parachute-si.csv"); time.sleep(5); report(d, "csv import")
+    choose(d, "#sim", "import"); dialog("/home/user/rocketcooker/validation/openrocket/flights/dual-parachute-si.csv"); time.sleep(5); report(d, "csv import")
     print("flights:", js(d, "return [...document.querySelectorAll('#sim option')].map(o=>o.value+':'+o.textContent)"))
     xshot("39-after-csv")
     print("verdict:", js(d, "return document.getElementById('verdict').innerText"))

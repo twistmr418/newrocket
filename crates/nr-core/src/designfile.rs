@@ -1,4 +1,4 @@
-//! newrocket's own design file: the design as TOML, one table per part.
+//! RocketCooker's own design file: the design as TOML, one table per part.
 //!
 //! Made to sit in version control beside (or instead of) a `.ork`: plain
 //! text, one `[[components]]` block per part in nose-to-tail order, parents
@@ -16,11 +16,13 @@ use std::path::Path;
 use toml::Value;
 
 /// Format name written at the top of every file.
-pub const FORMAT: &str = "newrocket-design";
+pub const FORMAT: &str = "rocketcooker-design";
+/// The name files carried before the app was called RocketCooker; still read.
+const OLD_FORMAT: &str = "newrocket-design";
 /// Current version. Older versions are read; newer ones are refused.
 pub const VERSION: i64 = 1;
 
-/// Whether a path names a newrocket design file (by extension).
+/// Whether a path names a RocketCooker design file (by extension).
 pub fn is_design_file(path: &Path) -> bool {
     let n = path.to_string_lossy().to_ascii_lowercase();
     n.ends_with(".nr.toml") || n.ends_with(".toml")
@@ -61,7 +63,7 @@ pub fn to_toml(design: &Design) -> Result<String, String> {
     }
     let body = toml::to_string(&Value::Table(root)).map_err(|e| e.to_string())?;
     Ok(format!(
-        "# {} — newrocket design file. Units: m, kg, s, rad; x is from the nose tip.\n# Flight data is not stored: `nr check` flies the design.\n\n{body}",
+        "# {} — RocketCooker design file. Units: m, kg, s, rad; x is from the nose tip.\n# Flight data is not stored: `nr check` flies the design.\n\n{body}",
         design.name
     ))
 }
@@ -73,11 +75,11 @@ pub fn from_toml(text: &str) -> Result<Design, String> {
         .map_err(|e| format!("not valid TOML: {e}"))?;
     let t = v.as_table_mut().ok_or("not a TOML table")?;
     match t.remove("format").as_ref().and_then(Value::as_str) {
-        Some(FORMAT) => {}
-        Some(f) => return Err(format!("this is a '{f}' file, not a newrocket design")),
+        Some(FORMAT | OLD_FORMAT) => {}
+        Some(f) => return Err(format!("this is a '{f}' file, not a RocketCooker design")),
         None => {
             return Err(format!(
-                "no `format = \"{FORMAT}\"` line; not a newrocket design file"
+                "no `format = \"{FORMAT}\"` line; not a RocketCooker design file"
             ))
         }
     }
@@ -87,7 +89,7 @@ pub fn from_toml(text: &str) -> Result<Design, String> {
         .unwrap_or(1);
     if version > VERSION {
         return Err(format!(
-            "written by a newer newrocket (format {version}); this one reads up to {VERSION}"
+            "written by a newer RocketCooker (format {version}); this one reads up to {VERSION}"
         ));
     }
     let comp_ids = ids(t, "components")?;
@@ -115,7 +117,7 @@ pub fn from_toml(text: &str) -> Result<Design, String> {
     Ok(d)
 }
 
-/// Read a design from a `.ork` or a newrocket design file.
+/// Read a design from a `.ork` or a RocketCooker design file.
 pub fn read_path(path: &Path) -> Result<Design, String> {
     if is_design_file(path) {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -245,7 +247,7 @@ mod tests {
         let d = without_flights(crate::ork::read_file(&f).unwrap());
         let text = to_toml(&d).unwrap();
         assert!(text.starts_with("# "));
-        assert!(text.contains("format = \"newrocket-design\""));
+        assert!(text.contains("format = \"rocketcooker-design\""));
         let child = d.components.iter().find(|c| c.parent.is_some()).unwrap();
         let parent_id = &d.components[child.parent.unwrap()].id;
         assert!(text.contains(&format!("parent = \"{parent_id}\"")));
@@ -253,10 +255,21 @@ mod tests {
     }
 
     #[test]
+    fn files_from_before_the_rename_still_open() {
+        let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/openrocket/examples/Dual parachute deployment.ork");
+        let d = without_flights(crate::ork::read_file(&f).unwrap());
+        let text = to_toml(&d).unwrap();
+        let old = text.replacen(FORMAT, "newrocket-design", 1);
+        assert_ne!(old, text);
+        assert_eq!(to_toml(&from_toml(&old).unwrap()).unwrap(), text);
+    }
+
+    #[test]
     fn bad_files_say_what_is_wrong() {
         assert!(from_toml("name = 1").unwrap_err().contains("format"));
         assert!(from_toml("format = \"x\"").unwrap_err().contains("'x'"));
-        assert!(from_toml("format = \"newrocket-design\"\nversion = 99")
+        assert!(from_toml("format = \"rocketcooker-design\"\nversion = 99")
             .unwrap_err()
             .contains("newer"));
         let f = Path::new(env!("CARGO_MANIFEST_DIR"))

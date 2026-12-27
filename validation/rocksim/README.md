@@ -4,7 +4,7 @@ The `.rkt` files are OpenRocket's own RockSim import test files (GPLv3, from
 `core/src/test/resources` of github.com/openrocket/openrocket). Each
 `<name>.or26.ork` is the same file imported by OpenRocket 26 (commit
 e91a3a29) and saved as a `.ork`: `crates/nr-core/tests/rocksim.rs` checks
-that newrocket reads every part where OpenRocket puts it, with the mass
+that RocketCooker reads every part where OpenRocket puts it, with the mass
 OpenRocket gives it.
 
 Known differences, kept on purpose:

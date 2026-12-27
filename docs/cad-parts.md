@@ -16,7 +16,7 @@ Pick a tube in the app, then **Add inside → 3D-printed part (.step file)**.
 - The design stores the part as an OpenRocket mass component with that mass,
   length and centre of mass (`overridecg`), so OpenRocket still flies it. The
   STEP file and axis are kept in the part's comment
-  (`newrocket STEP part: <path> | axis=<axis>`); the app draws the CAD model
+  (`RocketCooker STEP part: <path> | axis=<axis>`); the app draws the CAD model
   from that file and falls back to a plain mass if the file has moved.
 
 Not yet: strength checks of CAD parts (FE on the CAD mesh), and CAD parts as

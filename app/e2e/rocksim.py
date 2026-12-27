@@ -3,7 +3,7 @@ import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 import os, shutil
 d, procs = start()
-SRC = "/home/user/newrocket/validation/rocksim/TubeFins1.rkt"
+SRC = "/home/user/rocketcooker/validation/rocksim/TubeFins1.rkt"
 RKT = "/tmp/e2e-rocksim/TubeFins1.rkt"
 ORK = "/tmp/e2e-rocksim/TubeFins1.ork"
 COPY = "/tmp/e2e-rocksim/copy.rkt"

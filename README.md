@@ -1,4 +1,4 @@
-# newrocket (working name)
+# RocketCooker
 
 An open-source rocket flight simulator that tells you whether each part of
 your rocket will survive the flight: skin temperatures, stresses, fin
@@ -29,7 +29,7 @@ cargo build --release
 `nr check` uses the flights stored in the file (by default the one with the
 highest Mach number; `--sim N` picks another). Flights OpenRocket left
 without data, or a design with no simulations at all, are flown by
-newrocket's own simulator, which matches OpenRocket's apogee within 2 % on
+RocketCooker's own simulator, which matches OpenRocket's apogee within 2 % on
 all its example designs; `--simulate` flies every flight that way. Or
 export a flight from OpenRocket as CSV (Simulation → Export data, all
 variables) and pass it with `--flight flight.csv`. Useful options:
@@ -94,7 +94,7 @@ for multipliers such as `thrust=log_normal:0.03`).
 | `crates/nr-core` (checks) | Per-part mass and CG, flight loads (axial and bending along the airframe), airframe stress, shell buckling, fin root bending, fin flutter, per-part report |
 | `crates/nr-cli` | `nr inspect design.ork`: parts, sizes, materials and stored flights. `nr check design.ork`: per-part verdicts and the 3D viewer. `nr disperse design.ork`: Monte Carlo flights and landing ellipses. `nr log design.ork log.csv`: altimeter log against the simulation |
 | `app` | Desktop app (Tauri): open a `.ork`, pick a flight and materials, run the check and explore the 3D heat, stress and verdict maps |
-| `crates/nr-py` | Python bindings (`import newrocket`) built with maturin |
+| `crates/nr-py` | Python bindings (`import rocketcooker`) built with maturin |
 | `materials/library` | Materials database, one TOML file per material, every value sourced |
 | `validation/cases` | Reference cases run by `cargo test` |
 | `validation/hand_calcs` | Independent Python hand calculations behind the hand-calculation cases |
@@ -113,7 +113,7 @@ python -m pytest python/tests
 ```
 
 ```python
-import newrocket as nr
+import rocketcooker as nr
 nr.recovery_temperature(288.15, mach=2.0)          # 493.8 K
 nr.material_property("materials/library", "west-105-205", "tensile_strength", 360.0)
 # ValueError: no data at 360 K: room-temperature data is never used for a hot part
@@ -176,7 +176,7 @@ it, or import one someone sent you.
 
 ![Materials library](docs/images/app-materials.png)
 
-**Design files.** Besides `.ork`, newrocket reads and writes its own
+**Design files.** Besides `.ork`, RocketCooker reads and writes its own
 `.nr.toml`: the design as plain text, one block per part, parents named by
 id, so it sits well in Git and a change shows as a small diff. Flight data
 is not stored; checks fly the design again. `nr convert rocket.ork

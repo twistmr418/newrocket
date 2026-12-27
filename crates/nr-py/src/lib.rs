@@ -125,7 +125,7 @@ fn material_property(
 }
 
 #[pymodule]
-fn newrocket(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn rocketcooker(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(standard_atmosphere, m)?)?;
     m.add_function(wrap_pyfunction!(recovery_temperature, m)?)?;
     m.add_function(wrap_pyfunction!(flat_plate_heating, m)?)?;
@@ -138,12 +138,12 @@ fn newrocket(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let plugin = PyModule::from_code_bound(
         py,
         include_str!("plugin.py"),
-        "newrocket/plugin.py",
-        "newrocket.plugin",
+        "rocketcooker/plugin.py",
+        "rocketcooker.plugin",
     )?;
     m.add_submodule(&plugin)?;
     py.import_bound("sys")?
         .getattr("modules")?
-        .set_item("newrocket.plugin", &plugin)?;
+        .set_item("rocketcooker.plugin", &plugin)?;
     Ok(())
 }

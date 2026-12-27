@@ -1,6 +1,6 @@
 # Browser preview: try the app, physics included, in your browser
 
-The browser preview runs the real newrocket screens **and the real physics**
+The browser preview runs the real RocketCooker screens **and the real physics**
 in your web browser (Safari or Chrome). You can review changes to the look and
 feel in seconds, and test physics changes too: the checks, flights, heat and
 stress maps and landing spreads are worked out fresh, by the same code as the
@@ -10,7 +10,7 @@ It opens with a sample rocket ("Dual parachute deployment"), checks it and
 starts the 3D flight replay.
 ## Start it (Mac)
 
-1. In Finder, open the newrocket folder, then `app`, then `preview`.
+1. In Finder, open the project folder, then `app`, then `preview`.
 2. Double-click **Start UI preview.command**.
    - The first time, macOS may ask whether to open it. Click **Open**. If it
      won't open, right-click the file, choose **Open**, then **Open** again.

@@ -12,7 +12,7 @@
 //!                             compare a flight log with the simulation and fit
 //!                             drag and parachute factors (nr check --log uses them)
 //! nr convert <design.ork> <design.nr.toml>
-//!                             write the design as newrocket's own text file
+//!                             write the design as RocketCooker's own text file
 //!                             (diff-friendly; every command reads either)
 //! nr disperse <design.ork> [--sim N] [--runs N] [--seed S] [--vary PARAM=DIST:SPREAD]... [--csv OUT]
 //!                             Monte Carlo flights: spread of apogee, speed and
@@ -488,11 +488,11 @@ fn print_design(d: &Design) {
     }
 }
 
-/// Write a design (a `.ork` or a design file) as a newrocket design file.
+/// Write a design (a `.ork` or a design file) as a RocketCooker design file.
 fn convert(from: &Path, to: &Path) -> Result<(), String> {
     if !nr_core::designfile::is_design_file(to) {
         return Err(format!(
-            "{}: write to a .nr.toml file; newrocket can't write .ork files from scratch yet",
+            "{}: write to a .nr.toml file; RocketCooker can't write .ork files from scratch yet",
             to.display()
         ));
     }

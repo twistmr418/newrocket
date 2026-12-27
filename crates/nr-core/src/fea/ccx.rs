@@ -190,7 +190,7 @@ impl Model {
     /// indices plus one.
     pub fn to_inp(&self) -> String {
         let m = &self.mesh;
-        let mut s = String::from("** newrocket shell model\n*NODE, NSET=NALL\n");
+        let mut s = String::from("** RocketCooker shell model\n*NODE, NSET=NALL\n");
         for (i, p) in m.nodes.iter().enumerate() {
             let _ = writeln!(s, "{},{:.12e},{:.12e},{:.12e}", i + 1, p[0], p[1], p[2]);
         }
@@ -469,7 +469,7 @@ fn scratch_dir() -> Result<PathBuf, String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
     let d = std::env::temp_dir().join(format!(
-        "newrocket-ccx-{}-{}",
+        "rocketcooker-ccx-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));

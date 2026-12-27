@@ -2,7 +2,7 @@ import math
 import pathlib
 
 import pytest
-import newrocket as nr
+import rocketcooker as nr
 
 EXAMPLES = pathlib.Path(__file__).resolve().parents[2] / "validation" / "openrocket" / "examples"
 

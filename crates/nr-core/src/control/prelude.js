@@ -1,11 +1,11 @@
 // What a flight script can use. Two styles work side by side:
 //
-//   function step(rocket) { ... }       newrocket's own, in plain units
+//   function step(rocket) { ... }       RocketCooker's own, in plain units
 //   function postStep(status) { ... }   OpenRocket's scripting extension
 //
 // Everything here is ordinary JavaScript over the flight state that Rust
 // passes in; commands collect in `out` and go back after each call.
-var __newrocket = (function () {
+var __rocketcooker = (function () {
   "use strict";
   const DEG = 180 / Math.PI;
   let now = null;
@@ -38,7 +38,7 @@ var __newrocket = (function () {
     if (out.notes.length < 20) out.notes.push(Array.from(arguments).map(String).join(" ").slice(0, 200));
   }
 
-  // ---- newrocket's own ----
+  // ---- RocketCooker's own ----
   const rocket = {
     get time() { return now.time; },
     get altitude() { return now.position[2]; },
@@ -176,7 +176,7 @@ var __newrocket = (function () {
     setup(s) { parts = s.parts; stages = s.stages; },
     check() {
       const no = MISSING.filter(hook);
-      if (no.length) throw new Error("newrocket doesn't call OpenRocket's " + no.join(", "));
+      if (no.length) throw new Error("RocketCooker doesn't call OpenRocket's " + no.join(", "));
       if (!HOOKS.some(hook)) throw new Error("it needs a function called step(rocket)");
     },
     start: (s) => run(s, [["startSimulation", [status]]]),

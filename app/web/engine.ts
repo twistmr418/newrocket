@@ -1,5 +1,5 @@
 /**
- * newrocket's backend in the browser: the desktop app's Rust commands,
+ * RocketCooker's backend in the browser: the desktop app's Rust commands,
  * compiled to WebAssembly (crate app/web-wasm), on an in-memory file system.
  * Used by worker.ts in the browser preview and by scripts/wasm-check.mjs in
  * Node, so both run exactly the same code.
@@ -84,7 +84,7 @@ export class Engine {
       root.contents.set(name, d);
     }
     const eng = new Engine(root);
-    const log = opt.log ?? ((l: string) => console.warn("[newrocket]", l));
+    const log = opt.log ?? ((l: string) => console.warn("[RocketCooker]", l));
     const pre = new PreopenDirectory("/", new Map());
     // Share the one tree, so the page sees what the module writes.
     pre.dir = root;

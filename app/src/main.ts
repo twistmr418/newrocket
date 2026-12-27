@@ -282,7 +282,7 @@ async function openDialog() {
       { name: "Rocket design", extensions: ["ork", "toml", "rkt"] },
       { name: "OpenRocket design", extensions: ["ork"] },
       { name: "RockSim design", extensions: ["rkt"] },
-      { name: "newrocket design", extensions: ["toml"] },
+      { name: "RocketCooker design", extensions: ["toml"] },
     ],
   });
   if (typeof path === "string") await openPath(path);
@@ -299,14 +299,14 @@ async function applyEdit(cmd: string, args: Record<string, unknown>) {
 async function saveDesign(as: boolean) {
   if (!state.ws) return;
   let path: string | null = null;
-  // A RockSim file is saved as a .ork the first time, so nothing newrocket
+  // A RockSim file is saved as a .ork the first time, so nothing RocketCooker
   // or OpenRocket adds is lost; Export writes RockSim copies.
   const fromRocksim = /\.rkt$/i.test(state.ws.path);
   if (as || state.ws.untitled || fromRocksim) {
     const base = state.ws.untitled ? state.ws.name : state.ws.path.replace(/(\.nr)?\.(ork|toml|rkt)$/i, "");
     const filters = [
       { name: "OpenRocket design", extensions: ["ork"] },
-      { name: "newrocket design (text, for version control)", extensions: ["toml"] },
+      { name: "RocketCooker design (text, for version control)", extensions: ["toml"] },
     ];
     path = await save({ defaultPath: state.ws.editable ? `${base}.ork` : `${base}.nr.toml`, filters: state.ws.editable ? filters : [filters[1]] });
     if (!path) return;
@@ -796,7 +796,7 @@ function partPanel(p: PartInfo): string {
   }
   if (state.ws?.editable) out += paintSection(p, appearanceOf(p));
   if (state.ws?.editable) out += buildSection(p);
-  if (state.ws && !state.ws.editable) out += `<p class="note">This is a newrocket design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
+  if (state.ws && !state.ws.editable) out += `<p class="note">This is a RocketCooker design file, so parts are edited in a text editor and checked here. Open the .ork to edit them in the app.</p>`;
   return out;
 }
 

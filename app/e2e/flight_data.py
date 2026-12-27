@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/Dual parachute deployment.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/Dual parachute deployment.ork"
 try:
     time.sleep(5); hook(d)
     click(d, "#open"); dialog(EX); time.sleep(8)

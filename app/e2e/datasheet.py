@@ -2,7 +2,7 @@ import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 import os
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/A simple model rocket.ork"
 OUT1="/tmp/e2e-sheet-plain.md"; OUT2="/tmp/e2e-sheet-checked.md"
 for p in (OUT1, OUT2):
     if os.path.exists(p): os.remove(p)

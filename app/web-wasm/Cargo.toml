@@ -1,6 +1,6 @@
 [package]
 name = "nr-web"
-description = "newrocket's physics and app backend compiled to WebAssembly for the browser preview"
+description = "RocketCooker's physics and app backend compiled to WebAssembly for the browser preview"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

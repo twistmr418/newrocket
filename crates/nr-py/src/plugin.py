@@ -1,10 +1,10 @@
-"""Helpers for newrocket plugins.
+"""Helpers for RocketCooker plugins.
 
-A plugin is a Python script that newrocket runs after its own checks. Write
+A plugin is a Python script that RocketCooker runs after its own checks. Write
 a function that takes the check's context and returns checks, then hand it
 to ``run``::
 
-    from newrocket import plugin
+    from rocketcooker import plugin
 
     def check(ctx):
         for fins in ctx.parts_of("trapezoidfinset"):
@@ -46,7 +46,7 @@ class Check:
 
 
 class Context:
-    """What newrocket hands a plugin: the design and the check's results."""
+    """What RocketCooker hands a plugin: the design and the check's results."""
 
     def __init__(self, data):
         self.data = data
@@ -82,12 +82,12 @@ class Context:
 
 
 def run(fn, stdin=None, stdout=None):
-    """Read the context, call ``fn(ctx)`` and write its checks for newrocket."""
+    """Read the context, call ``fn(ctx)`` and write its checks for RocketCooker."""
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
     ctx = Context(json.load(stdin))
     if ctx.api != API:
-        sys.stderr.write("this plugin helper speaks API %d, newrocket sent %r\n" % (API, ctx.api))
+        sys.stderr.write("this plugin helper speaks API %d, RocketCooker sent %r\n" % (API, ctx.api))
         sys.exit(2)
     try:
         got = fn(ctx) or []

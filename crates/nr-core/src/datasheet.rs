@@ -151,7 +151,7 @@ pub fn markdown(design: &Design, check: Option<&CheckOutput>, site: &LaunchSite)
     let _ = writeln!(s, "# Data sheet: {}\n", design.name);
     let _ = writeln!(
         s,
-        "Made by newrocket {} for review or for an AI assistant. SI units; lengths in mm; positions measured from the nose tip, aft positive. Values come from the design file and newrocket's own models; see the assumptions at the end.\n",
+        "Made by RocketCooker {} for review or for an AI assistant. SI units; lengths in mm; positions measured from the nose tip, aft positive. Values come from the design file and RocketCooker's own models; see the assumptions at the end.\n",
         env!("CARGO_PKG_VERSION")
     );
     if let Some(d) = &design.designer {

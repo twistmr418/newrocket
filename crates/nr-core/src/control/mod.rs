@@ -234,7 +234,7 @@ impl Controls {
             return Ok(all);
         }
         let state = serde_json::to_string(f).map_err(failed)?;
-        let code = format!("__newrocket.{hook}({state})");
+        let code = format!("__rocketcooker.{hook}({state})");
         for s in &mut self.scripts {
             let v = s.eval(Source::from_bytes(&code)).map_err(explain)?;
             let text = v
@@ -265,7 +265,7 @@ fn explain(e: boa_engine::JsError) -> String {
     let text = text.lines().next().unwrap_or("unknown error").trim();
     if text.contains("not a callable function") {
         failed(format!(
-            "{text}. It may use a part of OpenRocket that newrocket doesn't have"
+            "{text}. It may use a part of OpenRocket that RocketCooker doesn't have"
         ))
     } else if text.contains("maximum number of iteration") {
         failed("a loop in it never ends")
@@ -302,10 +302,12 @@ fn load(design: &Design, source: &str) -> Result<Context, String> {
     let stages: Vec<_> = design.stages.iter().map(|s| &s.name).collect();
     let setup = serde_json::json!({ "parts": parts, "stages": stages });
     js.eval(Source::from_bytes(PRELUDE)).map_err(explain)?;
-    js.eval(Source::from_bytes(&format!("__newrocket.setup({setup})")))
-        .map_err(explain)?;
+    js.eval(Source::from_bytes(&format!(
+        "__rocketcooker.setup({setup})"
+    )))
+    .map_err(explain)?;
     js.eval(Source::from_bytes(source)).map_err(explain)?;
-    js.eval(Source::from_bytes("__newrocket.check()"))
+    js.eval(Source::from_bytes("__rocketcooker.check()"))
         .map_err(explain)?;
     Ok(js)
 }

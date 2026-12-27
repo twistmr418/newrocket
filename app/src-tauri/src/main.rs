@@ -1,4 +1,4 @@
-//! newrocket desktop app (see lib.rs).
+//! RocketCooker desktop app (see lib.rs).
 
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

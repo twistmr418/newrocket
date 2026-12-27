@@ -65,14 +65,14 @@ step("library", () => eng.invoke("library"), "library.json");
 step("save_design", () => eng.invoke("save_design", { path: "/out/copy.ork" }));
 console.log(`  saved ${eng.tree("out").get("copy.ork")?.length} bytes`);
 step("disperse", () => eng.invoke("disperse", { sim: 2, runs: 20 }));
-// Every example rocket, along its stored flight and flown by newrocket. The
+// Every example rocket, along its stored flight and flown by RocketCooker. The
 // desktop's answers come from the ignored test `dump_examples`.
 const answers = join(repo, "target/desktop-answers");
 if (!existsSync(answers)) {
   console.log("FAILED: no desktop answers for the example rockets; run `npm run preview:fixtures`");
   process.exit(1);
 }
-// A flight newrocket flies itself takes thousands of steps whose length
+// A flight RocketCooker flies itself takes thousands of steps whose length
 // follows the motion, so a last-digit difference can shift a step. Those
 // checks are compared to 1 part in 1000: the whole report, the flight's events
 // and the highest value of each of its curves. The point-by-point histories

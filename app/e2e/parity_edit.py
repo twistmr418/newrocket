@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/A simple model rocket.ork"
 P = lambda name, k: js(d, f"const p=window.__state.ws.parts.find(p=>p.name==='{name}');const q=p.properties.find(x=>x[0]==='{k}');return q?q[1]:null")
 def change(id_, v):
     js(d, f"const i=document.getElementById('{id_}'); i.value='{v}'; i.dispatchEvent(new Event('change'))"); time.sleep(7)

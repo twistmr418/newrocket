@@ -1,5 +1,5 @@
 /**
- * Browser preview: runs the real newrocket front end in a browser, with the
+ * Browser preview: runs the real RocketCooker front end in a browser, with the
  * real backend too. The desktop app's Rust commands are compiled to
  * WebAssembly (web/nr_web.wasm, crate web-wasm) and run in a Web Worker
  * (web/worker.ts), so checks, flights and landings are fresh calculations.
@@ -106,7 +106,7 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
     case "plugin:dialog|save": {
       // Files the app saves land in /out; the worker hands each one back to
       // be downloaded under this name.
-      const name = (o.defaultPath ?? "newrocket file").split(/[\\/]/).pop();
+      const name = (o.defaultPath ?? "RocketCooker file").split(/[\\/]/).pop();
       return `/out/${name}`;
     }
     case "save_media": {
@@ -212,7 +212,7 @@ addEventListener("DOMContentLoaded", () => {
   const brand = document.querySelector(".bar .brand");
   if (brand) brand.after(b);
   else document.body.append(b);
-  document.title = "newrocket · browser preview";
+  document.title = "RocketCooker · browser preview";
   // Settings that need programs only the desktop app can run.
   for (const [id, why] of [
     ["fea", "Finite-element models run the CalculiX program: they need the desktop app."],

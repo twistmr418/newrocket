@@ -1,7 +1,7 @@
 import sys, glob; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 d, procs = start()
-ex = sorted(glob.glob("/home/user/newrocket/validation/openrocket/examples/*.ork"))
+ex = sorted(glob.glob("/home/user/rocketcooker/validation/openrocket/examples/*.ork"))
 try:
     time.sleep(5); hook(d)
     for i, f in enumerate(ex[int(os.environ.get("FROM","0")):int(os.environ.get("TO","99"))]):

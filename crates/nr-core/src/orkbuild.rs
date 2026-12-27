@@ -1,7 +1,7 @@
 //! Build a rocket from scratch: a starter design, adding and removing
 //! parts, placing them, and choosing the motor. Everything is written as
 //! OpenRocket XML, so a design made here opens in OpenRocket too, and the
-//! rest of newrocket reads it exactly like any other `.ork` file.
+//! rest of RocketCooker reads it exactly like any other `.ork` file.
 
 use crate::orkedit::OrkFile;
 use std::fmt::Write as _;
@@ -88,7 +88,7 @@ pub fn starter(name: &str) -> String {
     let id = new_id;
     format!(
         r#"<?xml version='1.0' encoding='utf-8'?>
-<openrocket version="1.9" creator="newrocket">
+<openrocket version="1.9" creator="RocketCooker">
   <rocket>
     <name>{name}</name>
     <id>{rocket}</id>
@@ -728,7 +728,9 @@ impl OrkFile {
 /// Marks a mass component as a part imported from a STEP file, in the
 /// part's `<comment>` (which OpenRocket keeps): the file and which of its
 /// axes runs along the rocket.
-const STEP_TAG: &str = "newrocket STEP part: ";
+const STEP_TAG: &str = "RocketCooker STEP part: ";
+/// The tag in files saved before the app was called RocketCooker; still read.
+const OLD_STEP_TAG: &str = "newrocket STEP part: ";
 
 /// A part imported from CAD (a STEP file), as measured from its mesh.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -803,7 +805,9 @@ impl OrkFile {
             .text()?
             .trim()
             .to_string();
-        let rest = text.strip_prefix(STEP_TAG)?;
+        let rest = text
+            .strip_prefix(STEP_TAG)
+            .or_else(|| text.strip_prefix(OLD_STEP_TAG))?;
         let (path, axis) = rest.rsplit_once(" | axis=")?;
         Some((path.to_string(), axis.trim().to_string()))
     }
@@ -1589,6 +1593,11 @@ mod tests {
             Some(("C:\\cad\\av bay sled.step".to_string(), "-z".to_string()))
         );
         assert!(f.step_source(&body).is_none());
+        // A file saved before the app was called RocketCooker.
+        let old = f.xml().replace(STEP_TAG, OLD_STEP_TAG);
+        assert!(old.contains("newrocket STEP part: "));
+        let old = OrkFile::open(old.as_bytes()).unwrap();
+        assert_eq!(old.step_source(&id), f.step_source(&id));
     }
 }
 
