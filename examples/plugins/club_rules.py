@@ -1,13 +1,13 @@
-"""Example plugin: a club's own launch rules, checked after newrocket's.
+"""Example plugin: a club's own launch rules, checked after RocketCooker's.
 
 Run it with:  nr check rocket.ork --plugin examples/plugins/club_rules.py
 or copy it into the app's plugins folder (Settings shows where).
 
-Needs the newrocket Python module (pip install newrocket, or maturin develop
+Needs the RocketCooker Python module (pip install rocketcooker, or maturin develop
 in crates/nr-py). The rules below are an example; change them to yours.
 """
 
-from newrocket import plugin
+from rocketcooker import plugin
 
 MIN_RAIL_EXIT_SPEED = 15.0  # m/s
 MAX_LANDING_SPEED = 7.0  # m/s, under the main parachute

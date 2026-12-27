@@ -3,7 +3,7 @@ from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
 from selenium.webdriver.common.by import By
 
-APP = "/home/user/newrocket/target/debug/nr-app"
+APP = "/home/user/rocketcooker/target/debug/nr-app"
 SHOTS = "/tmp/e2e/shots"; os.makedirs(SHOTS, exist_ok=True)
 _driver = None
 

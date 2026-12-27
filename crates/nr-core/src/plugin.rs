@@ -20,7 +20,7 @@
 //!
 //! `part` is a part's name (it must name one part) or its index; `status`
 //! is `pass`, `marginal`, `fail` or `no_data`. The Python module has a
-//! helper, `newrocket.plugin.run(fn)`, that does the reading and writing.
+//! helper, `rocketcooker.plugin.run(fn)`, that does the reading and writing.
 //!
 //! A plugin that fails, times out or writes something else never stops the
 //! check: what went wrong is added to the report's warnings.

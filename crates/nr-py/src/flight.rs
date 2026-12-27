@@ -1,7 +1,7 @@
 //! Designs, flights and dispersion from Python.
 //!
 //! ```python
-//! import newrocket as nr
+//! import rocketcooker as nr
 //! d = nr.load("my_rocket.ork")
 //! flights = d.simulate(wind_speed=4)          # sustainer first, then dropped stages
 //! f = flights[0]
@@ -33,13 +33,13 @@ fn interference(name: &str) -> PyResult<Interference> {
 }
 
 /// A rocket design read from an OpenRocket file.
-#[pyclass(module = "newrocket")]
+#[pyclass(module = "rocketcooker")]
 pub struct Design {
     inner: CoreDesign,
 }
 
 /// One body's flight: the rocket, or a stage after it dropped away.
-#[pyclass(module = "newrocket")]
+#[pyclass(module = "rocketcooker")]
 pub struct Flight {
     #[pyo3(get)]
     name: String,
@@ -422,7 +422,7 @@ impl Design {
 
     fn __repr__(&self) -> String {
         format!(
-            "<newrocket.Design '{}': {} parts, {} stages, {} simulations>",
+            "<rocketcooker.Design '{}': {} parts, {} stages, {} simulations>",
             self.inner.name,
             self.inner.components.len(),
             self.inner.stages.len(),
@@ -498,7 +498,7 @@ impl Flight {
     }
     fn __repr__(&self) -> String {
         format!(
-            "<newrocket.Flight '{}': apogee {:.1} m, max Mach {:.2}, {} samples>",
+            "<rocketcooker.Flight '{}': apogee {:.1} m, max Mach {:.2}, {} samples>",
             self.name,
             self.traj.apogee(),
             self.traj.max_mach(),

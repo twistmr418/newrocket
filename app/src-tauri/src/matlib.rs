@@ -162,7 +162,7 @@ pub(crate) fn save_into(
 
 fn header(m: &Material) -> String {
     format!(
-        "# {} — added in the newrocket app. Every value names its source;\n# check them before sharing.\n\n",
+        "# {} — added in the RocketCooker app. Every value names its source;\n# check them before sharing.\n\n",
         m.name
     )
 }

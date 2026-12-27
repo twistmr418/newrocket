@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/A simple model rocket.ork"
 try:
     time.sleep(5); hook(d)
     js(d, "localStorage.setItem('nr.units','imperial')"); d.refresh(); time.sleep(5); hook(d)

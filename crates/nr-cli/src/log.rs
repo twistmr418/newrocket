@@ -15,7 +15,7 @@ fn read_log(path: &Path) -> Result<flightlog::FlightLog, String> {
 fn ensure_sim(design: &mut Design, i: usize) -> Result<(), String> {
     if design.simulations.is_empty() && i == 0 {
         design.simulations.push(Simulation {
-            name: "newrocket simulation".into(),
+            name: "RocketCooker simulation".into(),
             motor_config: design.default_config.clone(),
             ..Default::default()
         });

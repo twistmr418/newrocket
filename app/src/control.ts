@@ -118,7 +118,7 @@ export function editControl(
         <details><summary>What a script can use</summary>
           <p class="sub small">Read: <code>rocket.time</code> (s), <code>altitude</code> (m), <code>speed</code> and <code>climbRate</code> (m/s), <code>mach</code>, <code>angleOfAttack</code> and <code>tilt</code> (degrees), <code>rollRate</code> (degrees/s), <code>thrust</code> and <code>drag</code> (N), <code>mass</code> (kg), <code>motorBurning</code>, <code>offRail</code>, <code>pastApogee</code>.</p>
           <p class="sub small">Do: <code>rocket.deploy("name")</code>, <code>ignite("motor mount")</code>, <code>separate("stage")</code>, <code>setCant("fins", degrees)</code>, <code>setDrag(factor)</code>, <code>setThrust(factor)</code>, <code>stop()</code>. <code>print(…)</code> adds a line to the check's notes.</p>
-          <p class="sub small">Scripts made for OpenRocket (<code>postStep(status)</code> and so on) mostly work as they are. Scripts using <code>step(rocket)</code> run only in newrocket. A script can't open files or use the internet.</p>
+          <p class="sub small">Scripts made for OpenRocket (<code>postStep(status)</code> and so on) mostly work as they are. Scripts using <code>step(rocket)</code> run only in RocketCooker. A script can't open files or use the internet.</p>
         </details>`)}
       <p class="fc-error" id="fcErr" role="alert"></p>
     </div>

@@ -30,7 +30,7 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(4))
         .timeout(Duration::from_secs(15))
-        .user_agent(concat!("newrocket/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("rocketcooker/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 

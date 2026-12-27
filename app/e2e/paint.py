@@ -4,7 +4,7 @@ from harness import *
 import os, shutil, zipfile
 from PIL import Image
 d, procs = start()
-SRC = "/home/user/newrocket/validation/openrocket/examples/A simple model rocket.ork"
+SRC = "/home/user/rocketcooker/validation/openrocket/examples/A simple model rocket.ork"
 WORK = "/tmp/e2e-paint/simple.ork"
 shutil.rmtree("/tmp/e2e-paint", ignore_errors=True); os.makedirs("/tmp/e2e-paint")
 shutil.copy(SRC, WORK)

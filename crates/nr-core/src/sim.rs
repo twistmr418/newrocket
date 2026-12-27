@@ -463,7 +463,7 @@ pub fn fill_flights(design: &mut Design, all: bool) -> Vec<String> {
     let mut notes = Vec::new();
     if design.simulations.is_empty() {
         design.simulations.push(Simulation {
-            name: "newrocket simulation".into(),
+            name: "RocketCooker simulation".into(),
             motor_config: design.default_config.clone(),
             ..Default::default()
         });
@@ -490,7 +490,7 @@ pub fn fly_into(design: &mut Design, i: usize, opts: &SimOptions, length: f64) -
             let t = &bodies[0].1;
             let s = &mut design.simulations[i];
             notes.push(format!(
-                "'{}' flown by newrocket's simulator: apogee {:.0} m, peak Mach {:.2}",
+                "'{}' flown by RocketCooker's simulator: apogee {:.0} m, peak Mach {:.2}",
                 s.name,
                 t.apogee(),
                 t.max_mach()

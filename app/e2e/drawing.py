@@ -4,7 +4,7 @@ import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 import os, shutil
 d, procs = start()
-ORK = "/home/user/newrocket/validation/openrocket/examples/Dual parachute deployment.ork"
+ORK = "/home/user/rocketcooker/validation/openrocket/examples/Dual parachute deployment.ork"
 OUT = "/tmp/e2e-drawing/drawing.svg"
 shutil.rmtree("/tmp/e2e-drawing", ignore_errors=True); os.makedirs("/tmp/e2e-drawing")
 try:

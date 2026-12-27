@@ -10,7 +10,7 @@ Setup (Ubuntu):
     pip install selenium
     cd app && npx tauri build --debug --no-bundle   # -> target/debug/nr-app
 
-Run with the repository at /home/user/newrocket (paths are fixed in the scripts for now):
+Run with the repository at /home/user/rocketcooker (paths are fixed in the scripts for now):
 
     python3 app/e2e/build_from_scratch.py   # new rocket, parts, motor, ratings, save as, check
     python3 app/e2e/open_examples.py        # open and check every OpenRocket example (FROM/TO env)

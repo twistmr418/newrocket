@@ -1,4 +1,4 @@
-//! newrocket desktop app: open an OpenRocket design, run the survival check
+//! RocketCooker desktop app: open an OpenRocket design, run the survival check
 //! and show the 3D heat and stress maps with the report.
 //!
 //! The window is a web page (`app/src`); these commands are its link to
@@ -41,7 +41,7 @@ pub(crate) struct Materials {
 /// The open design, with undo and redo.
 struct Session {
     path: PathBuf,
-    /// The `.ork` being edited; `None` for a newrocket design file, which
+    /// The `.ork` being edited; `None` for a RocketCooker design file, which
     /// is checked here and edited in a text editor.
     file: Option<OrkFile>,
     design: Design,
@@ -364,7 +364,7 @@ fn with_session<T>(
 }
 
 const NOT_EDITABLE: &str =
-    "This is a newrocket design file: edit it in a text editor, or open the .ork to edit it here.";
+    "This is a RocketCooker design file: edit it in a text editor, or open the .ork to edit it here.";
 
 fn cur_mut(s: &mut Session) -> Result<&mut OrkFile, String> {
     s.file.as_mut().ok_or_else(|| NOT_EDITABLE.to_string())
@@ -1235,10 +1235,9 @@ async fn save_design(path: Option<String>, state: St<'_>) -> Result<Workspace, S
             }
             return Ok(workspace(s, m));
         }
-        let file = s
-            .file
-            .as_ref()
-            .ok_or("newrocket can't write a .ork from a design file yet; save it as a .nr.toml")?;
+        let file = s.file.as_ref().ok_or(
+            "RocketCooker can't write a .ork from a design file yet; save it as a .nr.toml",
+        )?;
         if is_rocksim(&to) {
             // A RockSim copy; the design stays open as it was.
             let text = nr_core::rocksim::from_ork(file.xml(), &s.design)?;
@@ -1710,12 +1709,52 @@ fn find_materials(app: &tauri::App) -> Result<PathBuf, String> {
     ))
 }
 
+/// The app's identifier before it was called RocketCooker, which named the
+/// folder its data was kept in.
+#[cfg(feature = "desktop")]
+const OLD_IDENTIFIER: &str = "org.newrocket.app";
+
+/// Copy the person's own materials, motors and plugins from the folder used
+/// before the app was called RocketCooker. The old folder is left alone, and
+/// anything already in the new one wins.
+#[cfg(feature = "desktop")]
+fn bring_old_data(old: &Path, new: &Path) {
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            let to = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy(&e.path(), &to)?;
+            } else {
+                std::fs::copy(e.path(), &to)?;
+            }
+        }
+        Ok(())
+    }
+    for name in ["materials", "motors", "plugins"] {
+        let (from, to) = (old.join(name), new.join(name));
+        if !from.is_dir() || to.exists() {
+            continue;
+        }
+        // Under another name until it is complete, so a copy cut short is
+        // made again at the next start.
+        let part = new.join(format!("{name}.part"));
+        if let Err(e) = copy(&from, &part).and_then(|()| std::fs::rename(&part, &to)) {
+            eprintln!("could not bring {} over: {e}", from.display());
+        }
+    }
+}
+
 /// Starts the desktop app.
 #[cfg(feature = "desktop")]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Ok(d) = app.path().app_data_dir() {
+                bring_old_data(&d.with_file_name(OLD_IDENTIFIER), &d);
+            }
             let dir = find_materials(app)?;
             let user_dir = app.path().app_data_dir().ok().map(|d| d.join("materials"));
             let m = Materials::load(dir, user_dir)?;
@@ -1800,12 +1839,34 @@ pub fn run() {
             run_check
         ])
         .run(tauri::generate_context!())
-        .expect("error while running newrocket");
+        .expect("error while running RocketCooker");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn data_from_before_the_rename_is_brought_over_once() {
+        let root = std::env::temp_dir().join(format!("nr-old-data-{}", std::process::id()));
+        let (old, new) = (root.join(OLD_IDENTIFIER), root.join("org.rocketcooker.app"));
+        let read = |p: &str| std::fs::read_to_string(new.join(p)).unwrap();
+        std::fs::create_dir_all(old.join("materials/library")).unwrap();
+        std::fs::create_dir_all(old.join("plugins")).unwrap();
+        std::fs::write(old.join("materials/library/mine.toml"), "mine").unwrap();
+        std::fs::write(old.join("plugins/rules.py"), "old").unwrap();
+        bring_old_data(&old, &new);
+        assert_eq!(read("materials/library/mine.toml"), "mine");
+        assert_eq!(read("plugins/rules.py"), "old");
+        assert!(!new.join("motors").exists());
+        // Changes made since are kept, and the old folder is untouched.
+        std::fs::write(new.join("plugins/rules.py"), "new").unwrap();
+        bring_old_data(&old, &new);
+        assert_eq!(read("plugins/rules.py"), "new");
+        assert!(old.join("plugins/rules.py").is_file());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[cfg(feature = "desktop")]
     #[test]
@@ -2074,7 +2135,7 @@ mod fixtures {
         };
         let mut d = s.design.clone();
         let mut out = check::run(&mut d, &m.lib, &m.aliases, &options).unwrap();
-        // The example plugin, when a Python with the newrocket module is named.
+        // The example plugin, when a Python with the RocketCooker module is named.
         let examples = if std::env::var("NR_PYTHON").is_ok() {
             nr_core::plugin::discover(
                 &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins"),
@@ -2090,7 +2151,7 @@ mod fixtures {
     }
 
     /// What the desktop app answers for every example rocket, along its
-    /// stored flight and flown by newrocket, for `npm run check:wasm`.
+    /// stored flight and flown by RocketCooker, for `npm run check:wasm`.
     #[test]
     #[ignore]
     fn dump_examples() {

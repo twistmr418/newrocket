@@ -23,7 +23,7 @@ formula (Apogee *Peak of Flight* 291) comes from Martin's chart, NACA
 effective shear modulus, 6 J/(c t³) times the material's, which is 1 for a
 thin aerofoil and 2 for a flat plate. The hobby constant has the plate's 2
 in it. Bennett reported the same factor in 2023. Flat fins are unaffected.
-For `airfoil` fins newrocket now leaves the 2 out.
+For `airfoil` fins RocketCooker now leaves the 2 out.
 
 | Wing | Fluttered at | Formula before | Formula now |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ formula, because Martin's chart was drawn with wings of this kind.
 theory in RM L50I29, extended to tapered fins and corrected for finite span
 and compressibility.
 
-| | Report's calculation | newrocket | Measured |
+| | Report's calculation | RocketCooker | Measured |
 | --- | --- | --- | --- |
 | Model D, body free, v/(b ω) | 9.6 | 8.97 | |
 | Model D, body held | 22.5 | 22.5 | |

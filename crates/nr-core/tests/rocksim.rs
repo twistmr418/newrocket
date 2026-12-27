@@ -1,4 +1,4 @@
-//! RockSim files read by newrocket against the same files read by
+//! RockSim files read by RocketCooker against the same files read by
 //! OpenRocket 26 (source e91a3a29) and saved as .ork (validation/rocksim/*.or26.ork):
 //! the same parts, in the same places, with the same masses.
 //!

@@ -1,4 +1,4 @@
-//! The browser build of newrocket: the same commands as the desktop app,
+//! The browser build of RocketCooker: the same commands as the desktop app,
 //! compiled for `wasm32-wasip1` and driven by `app/web/worker.ts`.
 //! Build with `npm run build:wasm` in `app/`.
 

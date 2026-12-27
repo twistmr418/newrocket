@@ -279,7 +279,7 @@ pub fn to_ork_xml(rkt: &str) -> Result<(String, Vec<String>), String> {
         configs
     };
     let xml = format!(
-        "<?xml version='1.0' encoding='utf-8'?>\n<openrocket version=\"1.9\" creator=\"newrocket (from RockSim)\"><rocket><name>{}</name><id>{}</id><axialoffset method=\"absolute\">0.0</axialoffset><position type=\"absolute\">0.0</position>{configs}<referencetype>maximum</referencetype><subcomponents>{stages}</subcomponents></rocket>{}</openrocket>\n",
+        "<?xml version='1.0' encoding='utf-8'?>\n<openrocket version=\"1.9\" creator=\"RocketCooker (from RockSim)\"><rocket><name>{}</name><id>{}</id><axialoffset method=\"absolute\">0.0</axialoffset><position type=\"absolute\">0.0</position>{configs}<referencetype>maximum</referencetype><subcomponents>{stages}</subcomponents></rocket>{}</openrocket>\n",
         escape(&name),
         crate::orkbuild::new_id(),
         if sims.is_empty() {

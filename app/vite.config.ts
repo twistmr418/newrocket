@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from "vite";
  */
 function uiPreview(): Plugin {
   return {
-    name: "newrocket-ui-preview",
+    name: "rocketcooker-ui-preview",
     apply: "serve",
     transformIndexHtml: {
       order: "pre",

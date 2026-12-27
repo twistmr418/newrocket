@@ -154,7 +154,7 @@ fn default_wind_direction() -> f64 {
 }
 
 /// A file's `<winddirection>`, rad. OpenRocket stores radians; rockets
-/// started in newrocket before December 2026 were saved with degrees here.
+/// started in RocketCooker before December 2026 were saved with degrees here.
 pub(crate) fn wind_from(stored: f64) -> f64 {
     if stored.abs() > std::f64::consts::TAU + 1e-6 {
         stored.to_radians()

@@ -1,7 +1,7 @@
 # Skin heating against NASA free-flight tests
 
 Two rocket-propelled models flown by NASA Langley at Wallops Island, with
-skin temperatures measured by thermocouples, are used to check newrocket's
+skin temperatures measured by thermocouples, are used to check RocketCooker's
 heating model at supersonic speed. `crates/nr-core/tests/nasa_flight_heating.rs`
 drives the same correlations `nr check` uses along the measured trajectory
 and compares the simulated skin temperature with the measured one.

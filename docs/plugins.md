@@ -20,21 +20,21 @@ App: put scripts in the app's `plugins` folder. Settings shows where it
 is and which plugins it found, and has a switch to turn them off. They run
 after every check.
 
-newrocket runs each plugin with `python3` (`python` on Windows). Set
+RocketCooker runs each plugin with `python3` (`python` on Windows). Set
 `NR_PYTHON` to use another interpreter, such as a virtual environment's.
 
-A plugin that fails, takes more than 60 s, or writes something newrocket
+A plugin that fails, takes more than 60 s, or writes something RocketCooker
 can't read never stops the check. What went wrong is listed in the
 report's warnings (and in a message in the app), and none of that
 plugin's checks are added.
 
 ## Writing one
 
-With the `newrocket` Python module installed, the helper does the reading
+With the `rocketcooker` Python module installed, the helper does the reading
 and writing:
 
 ```python
-from newrocket import plugin
+from rocketcooker import plugin
 
 def check(ctx):
     for fins in ctx.parts_of("trapezoidfinset"):
@@ -75,7 +75,7 @@ time the check is about, in seconds. The check is shown as
 The helper is a convenience: any program that speaks the protocol works,
 and a script that only uses `json` needs nothing installed.
 
-newrocket writes one JSON document to the plugin's stdin:
+RocketCooker writes one JSON document to the plugin's stdin:
 
 ```json
 { "api": 1,

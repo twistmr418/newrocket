@@ -2,7 +2,7 @@ import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from harness import *
 import os
 d, procs = start()
-EX="/home/user/newrocket/validation/openrocket/examples/Dual parachute deployment.ork"
+EX="/home/user/rocketcooker/validation/openrocket/examples/Dual parachute deployment.ork"
 OUT="/tmp/e2e-export.step"
 if os.path.exists(OUT): os.remove(OUT)
 try:

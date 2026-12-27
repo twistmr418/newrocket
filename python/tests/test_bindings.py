@@ -1,6 +1,6 @@
 import pathlib
 import pytest
-import newrocket as nr
+import rocketcooker as nr
 
 LIB = str(pathlib.Path(__file__).resolve().parents[2] / "materials" / "library")
 

@@ -462,11 +462,11 @@ pub fn export(design: &Design) -> StepExport {
     let _ = writeln!(head, "ISO-10303-21;\nHEADER;");
     let _ = writeln!(
         head,
-        "FILE_DESCRIPTION(('{name}: solid parts from newrocket'),'2;1');"
+        "FILE_DESCRIPTION(('{name}: solid parts from RocketCooker'),'2;1');"
     );
     let _ = writeln!(
         head,
-        "FILE_NAME('{name}.step','',(''),(''),'newrocket {}','newrocket','');",
+        "FILE_NAME('{name}.step','',(''),(''),'RocketCooker {}','RocketCooker','');",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(

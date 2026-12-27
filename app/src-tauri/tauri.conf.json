@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "newrocket",
+  "productName": "RocketCooker",
   "version": "0.2.0",
-  "identifier": "org.newrocket.app",
+  "identifier": "org.rocketcooker.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "newrocket",
+        "title": "RocketCooker",
         "width": 1400,
         "height": 900,
         "minWidth": 900,

@@ -1,5 +1,5 @@
 /**
- * The browser preview's backend: runs newrocket's Rust commands (compiled to
+ * The browser preview's backend: runs RocketCooker's Rust commands (compiled to
  * WebAssembly) in a Web Worker, so a long check never freezes the page.
  *
  * Messages from the page:
@@ -24,6 +24,8 @@ const enc = new TextEncoder();
 
 // ---------- the person's own files, kept between visits (IndexedDB) ----------
 
+// The app's name before it was RocketCooker: kept so files saved in the
+// preview before the rename are still there.
 const DB = "newrocket-preview";
 const db = (): Promise<IDBDatabase> =>
   new Promise((ok, fail) => {
@@ -102,7 +104,7 @@ async function start() {
     {
       emit: (event, payload) => post({ event, payload }),
       http,
-      log: (line) => console.warn("[newrocket]", line),
+      log: (line) => console.warn("[RocketCooker]", line),
     },
   );
   out = engine.tree("out");
@@ -160,7 +162,7 @@ self.onmessage = async (e: MessageEvent) => {
     }
     // A Rust panic or other trap: the module can't be trusted after it, so
     // start a fresh one (the open design is lost) and say so.
-    console.error("[newrocket] engine stopped:", err);
+    console.error("[RocketCooker] engine stopped:", err);
     post({ id: m.id, err: `The physics engine hit an internal error on "${m.cmd}" and was restarted. Open your design again. (${err})` });
     post({ crashed: true });
     await start();
